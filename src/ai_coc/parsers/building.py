@@ -558,6 +558,20 @@ MENU_HALF_WIDTH = 80
 MENU_ROW_BOX = (250, 600, 1170, 800)
 MENU_ROW_GREEN = ((0, 185), (200, 255), (0, 110))
 MENU_ROW_PATCH = 800
+# **A unit list open under 我的軍隊** (troops, spells or siege machines, and the
+# same lists under a saved army's 編輯軍隊設定) sits in a flat grey-brown frame
+# across the whole bottom of the screen, whichever list it is, with the window
+# shifted up above it. Its blue cards are what the blue plate test above reads
+# as gems, and the red siege machines what `in_battle` reads as the battle's
+# plate. Two rails of that frame are read, the upper one and the bottom one. On
+# the 227 list frames recorded on 2026-11-29 and 11-30 both matched on 0.999 of
+# their pixels or more; on the other 1,378 committed and recorded frames
+# neither rail passed 0.23.
+ARMY_LIST_RAILS = (
+    ((40, 478, 1560, 490), ((97, 121), (88, 112), (79, 103))),
+    ((40, 885, 1560, 897), ((73, 97), (65, 89), (60, 84))),
+)
+ARMY_LIST_SHARE = 0.9
 # **Nothing a plain tap needs is a big green button**, and every way to spend
 # gems by mistake is one: 確認 itself (which `confirm` presses), 立即完成, and
 # 所有建築工人都在忙碌中's offer to finish a job for gems, which the game raises
@@ -1506,6 +1520,20 @@ def menu_spends_gems(png: bytes, point: tuple[int, int]) -> bool:
     ]
     image = open_frame(png)
     return any(_on_gem_plate(image, middle) or _on_finish_plate(image, middle) for middle in near)
+
+
+def army_list(png: bytes) -> bool:
+    """Whether one of 我的軍隊's unit lists is open along the bottom of the screen.
+
+    Nothing on it is paid for: a card adds one unit to the army, free and at
+    once, and the red minus above takes one away.
+    """
+    image = open_frame(png)
+    for box, colour in ARMY_LIST_RAILS:
+        rail = mask(image.crop(box), colour)
+        if rail.count(255) / len(rail) < ARMY_LIST_SHARE:
+            return False
+    return True
 
 
 def _panel_menu_spends_gems(png: bytes, point: tuple[int, int], rise: int) -> bool:
