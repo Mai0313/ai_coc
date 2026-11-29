@@ -177,7 +177,7 @@ from ai_coc.models import (
     TurnaroundOutcome,
     labelled,
 )
-from ai_coc.drawing import GHOST, legend, row_line, draw_plan
+from ai_coc.drawing import GHOST, legend, row_line, draw_plan, icon_overview
 from ai_coc.constants import (
     LOG_DIR,
     STATE_PATH,
@@ -3041,6 +3041,8 @@ ICONS_LINES: dict[IconsOutcome, str] = {
 }
 # The textures `sc/ui.sc` draws from, numbered as it numbers them.
 ICON_TEXTURE = re.compile(r"sc/ui_(\d+)\.sctx")
+# The sheet of every icon a run wrote, beside its manifest, for a person to look over.
+ICON_OVERVIEW = "overview.png"
 
 
 def icons_text(report: IconsReport) -> str:
@@ -3058,6 +3060,7 @@ def icons_text(report: IconsReport) -> str:
             ]
             if kinds:
                 lines.append(f"{name}: " + "、".join(kinds) + " (英雄的技能圖算在英雄裡)")
+        lines.append(f"全部排在一張總覽圖: {report.folder / ICON_OVERVIEW}")
     if report.missing:
         lines.append("表裡有、sc/ui.sc 畫不出來的圖: " + "、".join(report.missing))
     lines.append(ICONS_LINES[report.outcome])
@@ -3110,6 +3113,7 @@ def icons(options: IconsOptions, frames: FrameLog) -> IconsReport:
             (scratch / "manifest.json").write_text(
                 manifest.model_dump_json(indent=1), encoding="utf-8"
             )
+            icon_overview(scratch, written).save(scratch / ICON_OVERVIEW)
             _swap_in(scratch, target)
     except OSError:
         logger.warning("The icons would not write to %s", target, exc_info=True)

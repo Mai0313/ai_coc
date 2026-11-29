@@ -1,4 +1,4 @@
-"""Draw a plan's steps and a pointing grid on a battle frame, for a person to look at.
+"""Draw a plan's steps and a pointing grid on a battle frame, and the card icons on one sheet, for a person to look at.
 
 Pure: a frame and what to mark go in, a PNG comes out. Where a plan lands is
 `ui.attack.planned_drops`'s and where the grid sits `parsers.boundary`'s; this
@@ -18,15 +18,16 @@ from typing import TYPE_CHECKING
 import logging
 import itertools
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageOps, ImageDraw, ImageFont
 
 from ai_coc.parsers.frame import open_frame
 from ai_coc.parsers.boundary import MAP_SLOPE, PLAYFIELD
 
 if TYPE_CHECKING:
+    from pathlib import Path
     from collections.abc import Iterable
 
-    from ai_coc.models import CardRow, BaseGrid, HeroKind, GridCorner, PlannedDrop
+    from ai_coc.models import CardRow, BaseGrid, HeroKind, IconFile, GridCorner, PlannedDrop
 
 logger = logging.getLogger(__name__)
 
@@ -397,3 +398,60 @@ def draw_plan(
     out = io.BytesIO()
     drawn.convert("RGB").save(out, format="PNG")
     return out.getvalue()
+
+
+# The contact sheet `dataset icons` writes beside its manifest, laid out as the
+# one the user asked to have every run (2026-11-29): a block per village and
+# folder in this order, any other folder after them, each a header over a grid
+# of plain cells, no names on them.
+OVERVIEW_ORDER = (
+    "day/heroes",
+    "day/troops",
+    "day/super_troops",
+    "day/spells",
+    "day/siege_machines",
+    "day/event",
+    "night/troops",
+    "night/heroes",
+)
+OVERVIEW_CELL = 72
+OVERVIEW_PER_ROW = 18
+OVERVIEW_GAP = 4
+OVERVIEW_MARGIN = 12
+OVERVIEW_HEADER = 28
+OVERVIEW_BACKGROUND: Colour = (24, 24, 24)
+# Mid-grey behind each icon, which is transparent and drawn in both dark and light.
+OVERVIEW_TILE: Colour = (128, 128, 128)
+
+
+def icon_overview(folder: Path, icons: list[IconFile]) -> Image.Image:
+    """Every icon in `icons`, read from its file under `folder`, on one sheet."""
+    blocks: dict[str, list[IconFile]] = {key: [] for key in OVERVIEW_ORDER}
+    for icon in icons:
+        blocks.setdefault(f"{icon.world}/{icon.kind}", []).append(icon)
+    blocks = {key: found for key, found in blocks.items() if found}
+    pitch = OVERVIEW_CELL + OVERVIEW_GAP
+    width = 2 * OVERVIEW_MARGIN + OVERVIEW_PER_ROW * pitch - OVERVIEW_GAP
+    rows = [math.ceil(len(found) / OVERVIEW_PER_ROW) for found in blocks.values()]
+    height = OVERVIEW_MARGIN + sum(
+        OVERVIEW_HEADER + count * pitch + OVERVIEW_MARGIN for count in rows
+    )
+    sheet = Image.new("RGB", (width, height), OVERVIEW_BACKGROUND)
+    draw = ImageDraw.Draw(sheet)
+    font = _font(18)
+    top = OVERVIEW_MARGIN
+    for (key, found), count in zip(blocks.items(), rows, strict=True):
+        draw.text((OVERVIEW_MARGIN, top), f"{key} ({len(found)})", fill=WHITE, font=font)
+        top += OVERVIEW_HEADER
+        for index, icon in enumerate(found):
+            x = OVERVIEW_MARGIN + index % OVERVIEW_PER_ROW * pitch
+            y = top + index // OVERVIEW_PER_ROW * pitch
+            draw.rectangle(
+                (x, y, x + OVERVIEW_CELL - 1, y + OVERVIEW_CELL - 1), fill=OVERVIEW_TILE
+            )
+            with Image.open(folder / icon.file) as picture:
+                fitted = ImageOps.contain(picture.convert("RGBA"), (OVERVIEW_CELL, OVERVIEW_CELL))
+            offset = ((OVERVIEW_CELL - fitted.width) // 2, (OVERVIEW_CELL - fitted.height) // 2)
+            sheet.paste(fitted, (x + offset[0], y + offset[1]), fitted)
+        top += count * pitch + OVERVIEW_MARGIN
+    return sheet
