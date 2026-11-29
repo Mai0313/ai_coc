@@ -73,6 +73,7 @@ dependencies = [
     "adbutils>=2.10",
     "filelock>=3.32.0",
     "google-genai>=2.3.0",
+    "onnxruntime>=1.32.0",
     "pillow>=11.0",
     "psutil>=7.2.2",
     "pydantic>=2.12",

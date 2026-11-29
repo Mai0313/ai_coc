@@ -3760,6 +3760,76 @@ class DrawReport(BaseModel):
     tactic: PlannedTactic | None = None
 
 
+class ModelInput(BaseModel):
+    """The picture size a model takes, as its label file states it."""
+
+    model_config = TOLERANT
+
+    height: int
+    width: int
+
+
+class ModelClass(BaseModel):
+    """One class a model answers, in the order of its output: what it is, its village and its kind."""
+
+    model_config = TOLERANT
+
+    key: str
+    en: str
+    zh: str
+    world: World
+    # As coc-vision names it: `troops`, `super_troops`, `spells`,
+    # `siege_machines`, `heroes` and `event` for the unit model.
+    kind: str
+
+
+class ModelLabels(BaseModel):
+    """The label file coc-vision's export writes beside a model (`coc-cards.labels.json` for the unit model)."""
+
+    model_config = TOLERANT
+
+    game_version: str
+    input: ModelInput
+    classes: list[ModelClass]
+
+
+# `detected` looked over the frame, whether or not it found anything;
+# `no_model` found the model's two files missing from `models`; `no_frame`
+# found no file at `--frame`.
+DetectOutcome = Literal["detected", "no_model", "no_frame"]
+
+
+class Detection(BaseModel):
+    """One thing `ai_coc detect` found on the screen: where, what, and how sure."""
+
+    # Left, top, right and bottom, in 1600x900 screen pixels.
+    box: tuple[int, int, int, int]
+    key: str
+    en: str
+    zh: str
+    world: World
+    kind: str
+    # The model's softmax over the classes kept, at the one named.
+    score: float
+    # A battle card's `xN`, read as the attack loop reads it; None where there
+    # is no count or it would not read.
+    count: int | None = None
+
+
+class DetectReport(BaseModel):
+    """What `ai_coc detect` found: the frame, the picture of it with every box drawn, the village whose classes were kept, and each thing found."""
+
+    outcome: DetectOutcome
+    # Where the model's two files are looked for.
+    models: Path
+    frame: Path | None = None
+    annotated: Path | None = None
+    # None keeps both villages' classes: no `--day` or `--night`, and no home
+    # village loot panel on the frame.
+    world: World | None = None
+    found: list[Detection] = Field(default_factory=list)
+
+
 class FrameReading(BaseModel):
     """What the parsers a loop leans on make of one frame, for the `read` command.
 

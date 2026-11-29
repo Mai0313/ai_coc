@@ -35,6 +35,7 @@ from ai_coc.models import (
     DrawOptions,
     UpgradeRole,
     AttackSeries,
+    DetectReport,
     ExportReport,
     HelperAction,
     IconsOptions,
@@ -119,11 +120,11 @@ NO_SCREEN = (
 # drives the emulator, that one invocation of it does not. So is `world`
 # without `--day` or `--night`.
 #
-# `capture` only looks, and so does a plain `world`: both take screenshots and
-# nothing else, and the file is a lock now, so a claim there would stand a
-# farming loop down for one screenshot (#290). `hold` is the one command that
-# captures nothing and still claims, since the claim is all it does.
-WITHOUT_CLAIM = (*(name for name in NO_SCREEN if name != "hold"), "capture")
+# `capture` only looks, and so do `detect` and a plain `world`: they take
+# screenshots and nothing else, and the file is a lock now, so a claim there
+# would stand a farming loop down for one screenshot (#290). `hold` is the one
+# command that captures nothing and still claims, since the claim is all it does.
+WITHOUT_CLAIM = (*(name for name in NO_SCREEN if name != "hold"), "capture", "detect")
 
 # The sub-commands whose stdout is text shaped like the report a skill hands the
 # user, and which take `--json` for the model instead. Text is the default
@@ -143,6 +144,7 @@ TEXT_ANSWERS = (
     "note",
     "decision",
     "draw",
+    "detect",
 )
 
 
@@ -260,6 +262,11 @@ COMMANDS = (
         (
             ("read", "不碰遊戲，把一張截圖交給每個判讀器，印出各自讀到什麼"),
             (
+                "detect",
+                "用模型認出畫面上的東西（現在是兵種模型認戰鬥畫面下面那排卡片）：每個印出框、名稱、種類、分數和數量，"
+                "存一張框好的圖；給 --frame 讀存下的截圖，不給就截現在的畫面，只看不佔模擬器",
+            ),
+            (
                 "draw",
                 "不碰遊戲，在一張下兵前的戰鬥截圖上畫出一份戰術每一步會點在哪裡，跟對齊村莊紅線的九宮格，"
                 "印出圖檔的路徑；討論戰術時拿來指位置",
@@ -297,12 +304,24 @@ def _picture_flags(
     reader: argparse.ArgumentParser,
     asker: argparse.ArgumentParser,
     drawer: argparse.ArgumentParser,
+    finder: argparse.ArgumentParser,
 ) -> None:
-    """The commands that work on a picture off the disk: `read`, `decision` and `draw`.
+    """The commands that work on a picture off the disk: `read`, `decision`, `draw`, and `detect` when given one.
 
     Its own function only because `_parser` is at Ruff's statement limit.
     """
     reader.add_argument("png", type=Path, help="要判讀的截圖")
+    finder.add_argument(
+        "--frame",
+        type=Path,
+        metavar="圖",
+        help="讀這張存下的戰鬥或偵察截圖（1600x900）；不給就截一張現在的畫面，存進這次的紀錄資料夾",
+    )
+    _village_flags(
+        finder,
+        "只認日世界的；兩個都不給時，畫面上讀得到日世界的可掠奪資源面板就只認日世界的，讀不到就兩個世界的都認",
+        "只認夜世界的",
+    )
     # One or the other, never both: a run's log says which of its frames and
     # how far the camera had gone, which a lone frame cannot.
     source = drawer.add_mutually_exclusive_group(required=True)
@@ -769,7 +788,9 @@ def _parser() -> argparse.ArgumentParser:
     shot = sub.choices["capture"]
     shot.add_argument("--count", type=int, default=1, help="存幾張")
     shot.add_argument("--gap", type=float, default=1.5, metavar="秒", help="每張間隔幾秒")
-    _picture_flags(sub.choices["read"], sub.choices["decision"], sub.choices["draw"])
+    _picture_flags(
+        sub.choices["read"], sub.choices["decision"], sub.choices["draw"], sub.choices["detect"]
+    )
     sub.choices["hold"].add_argument(
         "--for",
         dest="seconds",
@@ -947,6 +968,7 @@ def _answer(arguments: argparse.Namespace, run: RunLog) -> BaseModel | str:
             str(path) for path in commands.capture(run.frames, a.count, a.gap)
         ),
         "read": lambda: commands.read(a.png.read_bytes()),
+        "detect": lambda: commands.detect(a.frame, a.world, run.frames),
         "draw": lambda: commands.draw(
             DrawOptions(
                 png=a.png,
@@ -1052,9 +1074,10 @@ def _run_command(arguments: argparse.Namespace, run: RunLog) -> int:
     # Nor is a note edit refused for want of the current revision, so whoever
     # chained work after it reads the list first.
     refused = isinstance(answer, NoteReport) and answer.outcome in ("unread", "stale")
-    # Nor is a picture that was not drawn.
+    # Nor is a picture that was not drawn, or one with no model or frame to look at it.
     undrawn = isinstance(answer, DrawReport) and answer.outcome != "drawn"
-    code = 1 if cancelled or unanswered or refused or undrawn else 0
+    unseen = isinstance(answer, DetectReport) and answer.outcome != "detected"
+    code = 1 if cancelled or unanswered or refused or undrawn or unseen else 0
     # An attack keeps its last round alone, the others having `round` lines.
     last = (
         answer.model_copy(update={"rounds": AttackSeries(answer.rounds.root[-1:])})
