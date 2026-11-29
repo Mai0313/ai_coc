@@ -1,12 +1,12 @@
 ---
 name: dataset
 description: >-
-  Collect pictures for the user's Clash of Clans detector datasets with `ai_coc dataset`, nothing attacked: `dataset scout` searches home village opponent after opponent and keeps each fully drawn scout screen as a lossless PNG for a building detector, paying a search fee in gold each time; `dataset cards` opens the profile window's 我的個人資料 tab and keeps a clean 64x64 picture of every home village hero, troop, pet, spell, guardian and siege machine card, named from the newest village export, spending nothing. Covers when to run each, the gold floor for scouting, running it beside other sessions' work, how each run ends and what to report, how sure the card names are, and keeping the dataset folders safe. Use it when the user asks for scout frames, card pictures, a reference set for unit recognition, a dataset batch or more training images, or has said to collect them while the game is idle.
+  Collect pictures for the user's Clash of Clans detector datasets with `ai_coc dataset`, nothing attacked: `dataset scout` searches home village opponent after opponent and keeps each fully drawn scout screen as a lossless PNG for a building detector, paying a search fee in gold each time; `dataset icons` cuts every battle card's own picture out of the installed game's files, both villages (troops, squads, super troops, spells, siege machines, heroes with their abilities, event troops), named from the game's tables, touching no screen and spending nothing. Covers when to run each, the gold floor for scouting, running it beside other sessions' work, how each run ends and what to report, and keeping the dataset folders safe. Use it when the user asks for scout frames, card pictures, a reference set for unit recognition, a dataset batch or more training images, has said to collect them while the game is idle, or when the game updated or a unit's picture is missing.
 ---
 
 # Collecting the datasets
 
-`ai_coc dataset` has one sub-command per kind of picture, and each run's result is files in the user's dataset folder plus a report of what was kept. Neither runs inside `takeover`: a batch is its own piece of work, started when the user asks for one.
+`ai_coc dataset` has one sub-command per kind of picture, and each run's result is files in the user's dataset folder plus a report of what was kept. Neither runs inside `takeover`: each is its own piece of work, started when its When below says.
 
 **Nothing drives the game while the user is playing on the emulator or has said not to**, and a run that meets another device's login (`session_taken`) means nothing touches the emulator again until he says so (`AGENTS.md`'s Driving the game). Read `~/.ai_coc/state.json` before the first command, as `share-emulator`'s 開工先讀 `state.json` says.
 
@@ -14,9 +14,9 @@ From the main checkout every command is `uv run --no-sync ai_coc …` (`AGENTS.m
 
 ## The folders are the user's dataset
 
-He keeps them off the C: drive, under `F:/Desktop/CoC-AI-Controller/data/` (git-ignored as `/data/`): `data/scout` for scout frames and `data/cards` for cards. Pass those as `--dir` unless he names another. Without `--dir` they go to `~/.ai_coc/dataset/scout/` and `~/.ai_coc/dataset/cards/`, which nothing culls. A missing folder is created.
+He keeps them off the C: drive, under `F:/Desktop/CoC-AI-Controller/data/` (git-ignored as `/data/`): `data/scout` for scout frames and `data/icons` for card pictures. Pass those as `--dir` unless he names another. Without `--dir` they go to `~/.ai_coc/dataset/scout/` and `~/.ai_coc/dataset/icons/`, which nothing culls. A missing folder is created.
 
-Never delete, move or thin out what is in them, and never commit any of it or copy it into `tests/frames/`: scout frames show player and clan names, and a cards run keeps the frames its tiles came from, the top of the tab among them showing the user's own name and clan. The repository is public.
+Never delete, move or thin out what is in them, and never commit any of it or copy it into `tests/frames/`: scout frames show player and clan names, and the card pictures are the game's own art. The repository is public.
 
 ## Scout frames (`dataset scout`)
 
@@ -60,35 +60,31 @@ The answer prints the frames saved and where, the gold before and after with wha
 
 Each frame is named for its run's directory and its number in the run (`2026-11-29-153000-dataset-scout-0001.png`), and each has a `scout` line in `~/.ai_coc/runs.jsonl` with its path, the loot on offer and the village's own gold on that frame, which is how a frame's loot is found again without `logs/`.
 
-## Unit cards (`dataset cards`)
+## Card pictures (`dataset icons`)
 
-The profile window's 我的個人資料 tab, on 家鄉, lists every home village unit as a small square card with its default portrait: no hero skins, in colour whether maxed or not, grey while locked. That makes it the one place showing every unit the way a battle's card row draws it, so it is the reference set for recognising cards. Super troops and event troops are not in the tab, so a run has none of them; their pictures have to come from somewhere else.
+Every troop, spell and hero row in the game's tables names the icon its battle card shows, drawn in the game's own sprite file `sc/ui.sc`. `dataset icons` reads that file and its textures out of the asset pack on the emulator, the way `ai_coc gamedata` reads the tables, and draws each icon at the game's own size (about 170 px) on a transparent background, the card's frame, count and level left off. It touches no screen and takes no claim, so it runs beside a loop without borrowing it, from either village and while the game is closed, as long as the emulator is up. It takes about two minutes, most of it reading the pack.
 
-A run opens the window by the avatar the way `status` does, presses the 我的個人資料 tab and 家鄉 (the window reopens on whichever tab was last open), swipes the tab to its bottom and closes it with its X. It spends nothing and taps nothing else, works from either village, and takes about half a minute in the foreground; a slower run is normal. It claims the emulator like any command that touches the screen, so beside a running loop it borrows it (`share-emulator`'s 借, 用完還).
+### When
 
-### Before the run
-
-The names come from the newest saved village export, with levels: a card is named by its place in the tab's order (the game's tables give it: the barracks' troops, then the dark barracks', then the squad barracks'; spells likewise) and confirmed by the level its badge reads against the export's. So an export older than the village's latest upgrades or unlocks leaves those cards `unsure`. `ai_coc status --last` dates the newest export in its head line; when it predates upgrades that finished since, run `ai_coc status` (or `ai_coc export`) first.
+After a game update (the installed version has no folder under `--dir` yet), when a unit or an event troop the user needs has no picture, or when he asks for the card set. A run on a version already done replaces that version's folder whole, so there is no reason to run it twice for one version.
 
 ### Running it
 
 ```
-ai_coc dataset cards --dir F:/Desktop/CoC-AI-Controller/data/cards --agent <name> --session <id> --mission "<what for>"
+ai_coc dataset icons --dir F:/Desktop/CoC-AI-Controller/data/icons --agent <name> --session <id> --mission "<what for>"
 ```
 
-Each run writes a folder of its own under `--dir`, named for its run directory: a PNG per card (`<section>-<NN>.png`, `section` being the export's name for it: `heroes`, `units`, `pets`, `spells`, `guardians`, `siege_machines`), the frames they were cut from (`frame-<N>.png`), and `manifest.json` with each card's section, file, data id, zh and en names, the level its badge read, whether it is locked, how sure its name is, and its source frame and box. A second run never touches the first one's folder.
+It writes `<dir>/<game version>/day/{troops,super_troops,spells,siege_machines,heroes,event}/` and `night/{troops,heroes}/`, one PNG per card named for its English name (`Barbarian.png`, `Barbarian_King_ability.png` beside its hero), and `manifest.json` listing each file's village, folder, internal, English and Chinese names, data id and the export that drew it. Squads are in `troops`, as the everyday troops they are; `event` holds the troops and spells the game fields only during an event. Pets and guardians have no battle card and are left out.
 
 ### How it ends and what to report
 
-The answer prints how many cards of each section were kept and where, how many are locked, each unlocked card whose name is not certain (its file, the unit its place names, the level its badge read), which export they were checked against, then why it stopped; `result.json` holds the same as fields, and the run's `end` line in `runs.jsonl` carries it. Report it in the user's language, with the folder.
+The answer prints how many pictures went into each village and folder and where, any card whose icon the file could not draw, then why it stopped; `result.json` holds the same as fields. Report it in the user's language with the folder.
 
-A card's `certainty` is `certain` when its badge reads the level the export gives the unit at its place, `unsure` when it is named by its place alone (the badge did not read or disagreed, or the card is locked and has no badge), and `unknown` when no unit lines up with it. Locked cards are always `unsure` and are only counted; an unlocked card listed as not certain means the export is stale or its badge misread, so report those cards by name rather than calling the run clean.
+| `outcome`      | What it means                                                                                            | What next                                                                                         |
+| -------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `collected`    | the version's folder was written                                                                         | report; a card listed as not drawn means the game moved that icon, which `game-update` looks into |
+| `stale_tables` | the installed version's tables could not be read, so nothing could be named                              | `ai_coc gamedata --refresh`; if that fails too, the tables reader needs `game-update`             |
+| `no_icons`     | the asset pack holds no `sc/ui.sc` or one of its textures, or not one icon the tables name draws from it | the game moved its sprites: `game-update`                                                         |
+| `unwritable`   | the folder refused the files; the version's old folder is untouched                                      | report the folder                                                                                 |
 
-| `outcome`                                  | What it means                                                           | What next                                                                                                              |
-| ------------------------------------------ | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `collected`                                | all six sections cut                                                    | report                                                                                                                 |
-| `partial`                                  | some sections never stood whole on screen; `missing` names them         | report what was kept; run it again, and send frames of the tab to `watch-and-fix` if the same section is missing twice |
-| `no_village`                               | the game was on no village to start from                                | `ai_coc launch`, or look at a frame first if the user may be playing                                                   |
-| `window_shut`, `profile_shut`, `home_shut` | the window, its tab or 家鄉 did not show after its tap; nothing was cut | look at a frame (`ai_coc capture`): a popup over the village, or the user mid-game                                     |
-| `no_bottom`, `lost_scroll`                 | the swipes never reached the bottom, or two frames would not line up    | run it again with `--debug` and look at the `cards` frames; a repeat is `watch-and-fix`'s                              |
-| `unwritable`                               | the folder refused the files                                            | report the folder                                                                                                      |
+A crash naming an SC file or a texture format means the game changed its sprite format, which is `game-update`'s too.

@@ -94,12 +94,12 @@ ai_coc attack --plan used.json     # play that one again, edits included
 ```bash
 ai_coc dataset scout --count 200                                   # home village only: keep each opponent's scout screen and press next, attacking nobody
 ai_coc dataset scout --dir D:/dataset/scout --count 200 --keep-gold 2000000  # into a folder of your own, on any drive, stopping before a search would take the gold under 2,000,000
-ai_coc dataset cards --dir D:/dataset/cards                        # a named picture of every home village unit card in the profile window
+ai_coc dataset icons --dir D:/dataset/icons                        # every battle card's picture, both villages, cut from the game's own files
 ```
 
 `dataset scout` keeps the whole 1600x900 scout screen, lossless, once the loot panel has finished painting, as `<run directory>-0001.png` and on into `--dir` (`~/.ai_coc/dataset/scout/` when it is left out). Every frame also gets a line in `~/.ai_coc/runs.jsonl` with its path and the loot on offer. Every next costs a search fee in gold, so `--keep-gold` is the floor the run keeps. If a scout countdown runs out, the battle it starts is waited out with nothing deployed. `--yield` makes the run lendable background work, like farming.
 
-`dataset cards` opens the profile window's 我的個人資料 tab on 家鄉, which shows every hero, troop, pet, spell, guardian and siege machine with its default portrait, and cuts each card out as a 64x64 PNG into a folder of its own under `--dir` (`~/.ai_coc/dataset/cards/` when it is left out), with a `manifest.json` naming each card from the newest saved village export and saying how sure each name is: certain where the level on its badge matches. It spends nothing. Super troops and event troops are not in that window. Nothing culls either folder.
+`dataset icons` touches no screen: it reads the game's own sprite file and textures off the emulator and draws every icon a battle card shows, at the game's own size on a transparent background, for both villages: troops and squads, super troops, spells, siege machines, heroes with their ability icons, and event troops. They go into `--dir` (`~/.ai_coc/dataset/icons/` when it is left out) under a folder named for the game version, sorted by village and kind and named in English, with a `manifest.json` giving each one's English and Chinese names and data id from the game's tables. Run it after a game update; a second run on the same version replaces that folder. Nothing culls either folder.
 
 ### Spending what you farmed
 

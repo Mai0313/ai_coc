@@ -11,12 +11,12 @@ import csv
 import lzma
 from typing import TYPE_CHECKING
 
-from ai_coc.models import GameLevel, GameEntity, GameEntities, GameTableSpec
+from ai_coc.models import CardIcon, GameLevel, GameEntity, GameEntities, GameTableSpec
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from ai_coc.models import Hall, GameTable, UpgradeRole
+    from ai_coc.models import Hall, World, IconKind, GameTable, UpgradeRole
 
 # A logic table opens with `Sig:` and a 64-byte signature ahead of its data;
 # the localization tables have neither.
@@ -215,6 +215,17 @@ SPEEDS: dict[str, UpgradeRole] = {"BUILDER": "builder", "RESEARCHER": "lab"}
 READING = 4
 # A table with no `GlobalID` numbers its entities from its class times this.
 CLASS_SIZE = 1_000_000
+# What `card_icons` reads: the tables whose rows a battle card shows, the
+# sprite file every one of their icons sits in on 19.32.4, and the flags that
+# keep a row off the battlefield. A squad trains in its own barracks and is an
+# ordinary troop, while an event's troop carries the calendar flag; a super
+# troop carries the licence flag and a siege machine names its workshop.
+ICON_TABLES: tuple[GameTable, ...] = ("characters", "spells", "heroes")
+ICON_SWF = "sc/ui.sc"
+FIELDED_NOT = ("DisableProduction", "Deprecated", "IsSecondaryTroop")
+SPELL_ICON = "icon_spell_"
+SQUAD_BARRACKS = "Squad Barracks"
+SIEGE_WORKSHOP = "Siege Workshop"
 
 Row = dict[str, str]
 
@@ -451,6 +462,69 @@ def _entities(
                 speeds=SPEEDS.get(first.get(spec.speeds, "")) if spec.speeds else None,
             ),
         )
+
+
+def card_icons(zh: str, en: str, tables: dict[GameTable, str]) -> list[CardIcon]:
+    """Every battle card the tables name an icon in `ICON_SWF` for, both villages, sorted into `dataset icons`' folders.
+
+    A row the game will not field is left out: disabled, deprecated, a troop's
+    secondary unit (a golemite), and a spell whose icon is not a spell's (the
+    debris placeholders and pets' rows carry `icon_unit_*`). Rows sharing an
+    export within a village (Spell Tower Rage's is Rage's, an event's variant
+    of a troop) keep the first.
+    """
+    names, texts = _texts(zh), _texts(en)
+    specs = {spec.table: spec for spec in TABLES}
+    icons: list[CardIcon] = []
+    seen: set[tuple[World, str]] = set()
+    for table in ICON_TABLES:
+        spec = specs[table]
+        for index, group in enumerate(_groups(_rows(tables[table])[1])):
+            row = group[0]
+            export = row.get("IconExportName", "").strip()
+            if (
+                row.get("IconSWF") != ICON_SWF
+                or not export
+                or any(row.get(flag) == "TRUE" for flag in FIELDED_NOT)
+                or (table == "spells" and not export.startswith(SPELL_ICON))
+            ):
+                continue
+            world: World = (
+                "night"
+                if row.get("VillageType") == NIGHT_VILLAGE or row["Name"].startswith(NIGHT_PREFIX)
+                else "day"
+            )
+            if (world, export) in seen:
+                continue
+            seen.add((world, export))
+            kind: IconKind
+            if table == "heroes":
+                kind = "heroes"
+            elif world == "night" or row.get("ProductionBuilding") == SQUAD_BARRACKS:
+                kind = "troops"
+            elif row.get("EnabledBySuperLicence") == "TRUE":
+                kind = "super_troops"
+            elif row.get("EnabledByCalendar") == "TRUE":
+                kind = "event"
+            elif row.get("ProductionBuilding") == SIEGE_WORKSHOP:
+                kind = "siege_machines"
+            else:
+                kind = "spells" if table == "spells" else "troops"
+            icons.append(
+                CardIcon(
+                    world=world,
+                    kind=kind,
+                    name=row["Name"],
+                    en=texts.get(row["TID"]),
+                    zh=names.get(row["TID"]),
+                    data_id=spec.prefix * CLASS_SIZE + index
+                    if spec.prefix is not None
+                    else int(row["GlobalID"]),
+                    export=export,
+                    ability=row.get("AbilityIcon", "").strip() or None,
+                )
+            )
+    return icons
 
 
 def build(version: str, zh: str, en: str, tables: dict[GameTable, str]) -> GameEntities:

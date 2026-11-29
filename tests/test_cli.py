@@ -56,7 +56,7 @@ FRAMES = Path(__file__).parent / "frames"
 MINIMAL: dict[str, list[str]] = {
     "attack": [],
     "dataset-scout": [],
-    "dataset-cards": [],
+    "dataset-icons": [],
     "stop": [],
     "giveback": [],
     "hold": [],

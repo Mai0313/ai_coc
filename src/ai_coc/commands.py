@@ -10,6 +10,7 @@ import os
 import re
 import math
 import time
+import shutil
 from typing import TYPE_CHECKING, Self, Literal
 import hashlib
 import logging
@@ -37,16 +38,18 @@ from ai_coc.models import (
     Caller,
     MapEdge,
     Sailing,
+    ScMovie,
     BaseGrid,
-    CardTile,
+    CardIcon,
     FrameLog,
     HoldStop,
+    IconFile,
+    IconKind,
     LoanStop,
     OreStock,
     ProbeRay,
     AppConfig,
     AttackRun,
-    CardPanel,
     ExportRow,
     LockEvent,
     LostLogin,
@@ -58,7 +61,6 @@ from ai_coc.models import (
     StateFile,
     WatchStop,
     AttackPlan,
-    CardColumn,
     CartReport,
     DrawReport,
     HelperName,
@@ -75,13 +77,12 @@ from ai_coc.models import (
     WaitReport,
     AdbEndpoint,
     BoostReport,
-    CardSection,
-    CardsReport,
     CartOutcome,
     DrawOptions,
     DrawOutcome,
     GoblinOffer,
     GoblinSlots,
+    IconsReport,
     JournalLine,
     LevelChange,
     LevelsTotal,
@@ -100,9 +101,6 @@ from ai_coc.models import (
     AttackReport,
     AttackSeries,
     BoostOutcome,
-    CardManifest,
-    CardsOptions,
-    CardsOutcome,
     DonateReport,
     EmulatorStop,
     ExportReport,
@@ -112,6 +110,9 @@ from ai_coc.models import (
     GrowthReport,
     HelperAction,
     HelperReport,
+    IconManifest,
+    IconsOptions,
+    IconsOutcome,
     JournalRound,
     LaunchReport,
     LegacyExport,
@@ -181,10 +182,11 @@ from ai_coc.constants import (
     LOG_DIR,
     STATE_PATH,
     COC_PACKAGE,
-    CARDS_DATASET,
+    ICONS_DATASET,
     SCOUT_DATASET,
     ACCOUNT_JSON_DIR,
 )
+from ai_coc.parsers.sc import render, read_movie, read_texture
 from ai_coc.adapters.ai import GeminiClient
 from ai_coc.adapters.adb import ZOOM_PINCHES, AdbController, AdbControlError
 from ai_coc.parsers.clan import donatable_cards
@@ -241,19 +243,6 @@ from ai_coc.parsers.scout import (
 )
 from ai_coc.parsers.world import current_world
 from ai_coc.adapters.config import ConfigStore, gemini_key
-from ai_coc.parsers.profile import (
-    HOME_TAB,
-    PROFILE_TAB,
-    home_open,
-    card_units,
-    name_cards,
-    read_cards,
-    card_panels,
-    profile_open,
-    scroll_shift,
-    card_pictures,
-    scrolled_to_end,
-)
 from ai_coc.parsers.village import (
     ROLES,
     SPEED_UPS,
@@ -322,9 +311,10 @@ from ai_coc.parsers.building import (
     research_running,
     helper_stop_prompt,
 )
+from ai_coc.parsers.gamedata import ICON_SWF, ICON_TABLES, card_icons
 from ai_coc.parsers.settings import export_row, window_open, settings_open, more_settings_open
 from ai_coc.adapters.emulator import Emulator, EmulatorError
-from ai_coc.adapters.gamedata import game_data, newest_kept
+from ai_coc.adapters.gamedata import game_data, attachments, newest_kept
 from ai_coc.adapters.ldplayer import LDPlayerAdapter
 from ai_coc.adapters.clipboard import read_clipboard, clear_clipboard, write_clipboard
 
@@ -365,6 +355,8 @@ from .ui.scouting import SEARCH_MISSES, WRITE_FAILURES, ScoutCollector
 if TYPE_CHECKING:
     from pathlib import Path
     from collections.abc import Callable, Iterable, Iterator, Generator
+
+    from PIL import Image
 
 logger = logging.getLogger(__name__)
 
@@ -3029,254 +3021,172 @@ def scout(
     ).collect()
 
 
-# `dataset cards` reaches the profile window the way `status` does, by the
-# avatar, and reads its 我的個人資料 tab on 家鄉. Measured by hand on
-# 2026-11-29, one swipe of this brings 部隊 and 英雄 whole on screen and a
-# second the bottom of the scroll; more cost nothing, since the walk stops at
-# the first swipe that moves nothing.
-CARD_SWIPE = ((1050, 800), (1050, 360))
-CARD_SWIPES = 6
-# The sections each column of the tab holds, top to bottom. Whatever stands
-# above them (the town hall, the profile's head) is no section, so they are the
-# last three in each column, counted up from the bottom of the scroll.
-CARD_COLUMNS: dict[CardColumn, tuple[CardSection, ...]] = {
-    "left": ("heroes", "pets", "guardians"),
-    "right": ("units", "spells", "siege_machines"),
-}
-# The sections as the tab heads them, in the order an answer lists them.
-CARD_SECTION_NAMES: dict[CardSection, str] = {
-    "heroes": "英雄",
-    "units": "部隊",
-    "pets": "戰寵",
-    "spells": "法術",
-    "guardians": "守衛",
+# The folders `dataset icons` sorts each village's cards into, as an answer
+# names them, in the order it lists them.
+ICON_KINDS: dict[IconKind, str] = {
+    "troops": "部隊",
+    "super_troops": "超級部隊",
     "siege_machines": "攻城機器",
+    "spells": "法術",
+    "heroes": "英雄",
+    "event": "活動",
 }
-# Why a `dataset cards` run ended, for whoever reads its answer.
-CARDS_LINES: dict[CardsOutcome, str] = {
-    "collected": "六區都切到了",
-    "partial": "有幾區沒有整區出現在畫面上,沒切到",
-    "no_village": "遊戲沒有停在村莊畫面,沒有打開個人資料",
-    "window_shut": "點了頭像,但個人資料視窗沒有打開",
-    "profile_shut": "點了「我的個人資料」分頁,但它沒有打開",
-    "home_shut": "點了「家鄉」,但畫面沒有換到家鄉",
-    "no_bottom": f"滑了 {CARD_SWIPES} 次還沒到底,認不出哪一區是哪一區,沒有切",
-    "lost_scroll": "滑動前後的兩張畫面對不起來,可能有東西蓋住了視窗,沒有切",
-    "unwritable": "資料夾寫不進去",
+ICON_WORLDS: dict[World, str] = {"day": "日世界", "night": "夜世界"}
+# Why a `dataset icons` run ended, for whoever reads its answer.
+ICONS_LINES: dict[IconsOutcome, str] = {
+    "collected": "這個版本的卡片圖都換成新切的了",
+    "stale_tables": "讀不到模擬器上這個遊戲版本的表,沒有名字可以對,什麼都沒寫",
+    "no_icons": "遊戲的素材包裡找不到 sc/ui.sc 或它的貼圖,或表指名的圖一張都畫不出來,什麼都沒寫",
+    "unwritable": "資料夾寫不進去,原本的圖沒動",
 }
+# The textures `sc/ui.sc` draws from, numbered as it numbers them.
+ICON_TEXTURE = re.compile(r"sc/ui_(\d+)\.sctx")
 
 
-def cards_text(report: CardsReport) -> str:
-    """A `dataset cards` run as its answer prints it: how many cards of each section and where, how sure their names are, and why it ended."""
-    lines = [f"存了 {sum(report.sections.values())} 張卡片到 {report.folder}"]
-    if report.sections:
+def icons_text(report: IconsReport) -> str:
+    """A `dataset icons` run as its answer prints it: how many pictures of each village and kind, where, and what the file lacked."""
+    lines = []
+    if report.folder is not None:
         lines.append(
-            "、".join(
-                f"{name} {report.sections[section]}"
-                for section, name in CARD_SECTION_NAMES.items()
-                if section in report.sections
-            )
+            f"存了 {sum(report.counts.values())} 張 {report.game_version} 的卡片圖到 {report.folder}"
         )
+        for world, name in ICON_WORLDS.items():
+            kinds = [
+                f"{kind_name} {report.counts[f'{world}/{kind}']}"
+                for kind, kind_name in ICON_KINDS.items()
+                if f"{world}/{kind}" in report.counts
+            ]
+            if kinds:
+                lines.append(f"{name}: " + "、".join(kinds) + " (英雄的技能圖算在英雄裡)")
     if report.missing:
-        lines.append(
-            "沒切到: " + "、".join(CARD_SECTION_NAMES[section] for section in report.missing)
-        )
-    if report.locked:
-        lines.append(f"其中 {report.locked} 張還沒解鎖,是灰色的")
-    if report.doubtful:
-        lines.append(f"{len(report.doubtful)} 張已解鎖的名字不確定:")
-        lines.extend(
-            f"  {tile.file}: "
-            + (f"照順序是 {tile.zh or tile.en} ({tile.en})" if tile.data_id else "對不上任何單位")
-            + f",徽章讀到 {'讀不到' if tile.level is None else tile.level}"
-            for tile in report.doubtful
-        )
-    if report.sections:
-        lines.append(
-            f"名字跟等級對照 {report.exported_at} 的村莊匯出"
-            if report.exported_at
-            else "沒有存下的村莊匯出可以對照等級,名字只照順序排"
-        )
-    lines.append(CARDS_LINES[report.outcome])
+        lines.append("表裡有、sc/ui.sc 畫不出來的圖: " + "、".join(report.missing))
+    lines.append(ICONS_LINES[report.outcome])
     return "\n".join(lines)
 
 
-def cards(options: CardsOptions, frames: FrameLog) -> CardsReport:
-    """Keep a picture of every home village unit card the profile window shows, each named from the newest saved export.
+def icons(options: IconsOptions, frames: FrameLog) -> IconsReport:
+    """Draw every battle card's icon out of the installed game's own files, named from its tables.
 
-    The window's 我的個人資料 tab lists every unit with its default portrait,
-    in colour unless locked, which makes it the reference set for a card
-    detector. Nothing is spent and nothing is tapped but the avatar, the tab,
-    家鄉 and the window's X; the swipes scroll the tab. Each run gets a folder
-    of its own under `options.folder`, named for its run directory, holding a
-    PNG per card, the frames they were cut from and `manifest.json`.
+    The tables say which icon each troop, spell and hero shows (`card_icons`);
+    `sc/ui.sc` and its textures, out of the asset pack, draw it. It reads files
+    over ADB and never the screen, so it takes no claim and starts nothing
+    (`_attached`). The version's folder under `options.folder` is written
+    whole beside the old one and then takes its place, so a run that fails
+    leaves the last one as it was.
     """
-    folder = (options.folder or CARDS_DATASET) / frames.directory.parent.name
-    adb = _controller(frames)
-    display = _settle_game(adb, WORLD_SETTLE_POLLS, park=False)
-    if display is None:
-        return CardsReport(outcome="no_village", folder=folder)
+    adb = _attached(frames)
+    data = game_data(lambda: adb)
+    version = data.game_version
+    if version != data.installed:
+        return IconsReport(outcome="stale_tables", game_version=data.installed)
+    cards = card_icons(
+        (data.directory / "cnt.csv").read_text(encoding="utf-8"),
+        (data.directory / "texts.csv").read_text(encoding="utf-8"),
+        {
+            table: (data.directory / "logic" / f"{table}.csv").read_text(encoding="utf-8")
+            for table in ICON_TABLES
+        },
+    )
+    files = attachments(
+        adb, lambda path: path == ICON_SWF or ICON_TEXTURE.fullmatch(path) is not None
+    )
+    textures = {
+        int(found[1]): blob
+        for path, blob in files.items()
+        if (found := ICON_TEXTURE.fullmatch(path))
+    }
+    if ICON_SWF not in files:
+        return IconsReport(outcome="no_icons", game_version=version)
+    movie = read_movie(files[ICON_SWF])
+    if set(range(movie.textures)) - textures.keys():
+        return IconsReport(outcome="no_icons", game_version=version)
+    target = (options.folder or ICONS_DATASET) / version
+    scratch = target.with_name(f"{version}.partial")
     try:
-        shots, shifts, failed = _card_frames(adb, display)
-    finally:
-        # Only where it is up: with none, that place is the gold bar.
-        if window_open(adb.screenshot(display, "profile-left")):
-            adb.tap(*CLOSE_SETTINGS, display)
-    if failed is not None:
-        report = CardsReport(outcome=failed, folder=folder)
-    else:
-        found = _card_sections(shots, shifts)
-        missing = [section for section in CARD_SECTION_NAMES if section not in found]
-        outcome: CardsOutcome = "partial" if missing else "collected"
-        try:
-            manifest = (
-                _keep_cards(folder, shots, found, _last_export().export, _tables(adb))
-                if found
-                else None
+        shutil.rmtree(scratch, ignore_errors=True)
+        written, missing = _write_icons(scratch, cards, movie, textures)
+        if written:
+            manifest = IconManifest(game_version=version, icons=written)
+            (scratch / "manifest.json").write_text(
+                manifest.model_dump_json(indent=1), encoding="utf-8"
             )
-        except OSError:
-            logger.warning("The cards would not write to %s", folder, exc_info=True)
-            manifest, outcome = None, "unwritable"
-        tiles = manifest.tiles if manifest else []
-        report = CardsReport(
-            outcome=outcome,
-            folder=folder,
-            manifest=folder / "manifest.json" if manifest else None,
-            sections={
-                section: sum(tile.section == section for tile in tiles)
-                for section in CARD_SECTION_NAMES
-                if section in found and manifest
-            },
-            missing=missing,
-            locked=sum(tile.locked for tile in tiles),
-            doubtful=[tile for tile in tiles if tile.certainty != "certain" and not tile.locked],
-            exported_at=manifest.exported_at if manifest else None,
-        )
-    logger.info("Cards: %s", cards_text(report).replace("\n", "; "))
+            _swap_in(scratch, target)
+    except OSError:
+        logger.warning("The icons would not write to %s", target, exc_info=True)
+        return IconsReport(outcome="unwritable", game_version=version)
+    if not written:
+        return IconsReport(outcome="no_icons", game_version=version, missing=missing)
+    report = IconsReport(
+        outcome="collected",
+        game_version=version,
+        folder=target,
+        counts=dict(Counter(f"{one.world}/{one.kind}" for one in written)),
+        missing=missing,
+    )
+    logger.info("Icons: %s", icons_text(report).replace("\n", "; "))
     return report
 
 
-def _card_frames(
-    adb: AdbController, display: DisplayTarget
-) -> tuple[list[bytes], list[int], CardsOutcome | None]:
-    """Open the profile window on 我的個人資料's 家鄉 and swipe it to the bottom, keeping a frame at each stop.
+def _swap_in(scratch: Path, target: Path) -> None:
+    """Put `scratch` where `target` is: the old folder moves aside first and is deleted only once the new one stands, so a failure leaves it whole.
 
-    Every tap is confirmed before the next, since each aims at a fixed place on
-    a window that may not have opened, and the window keeps whichever tab and
-    button were last open. The frames come back with how far the content moved
-    between each two; the bottom is a swipe that moves nothing onto a frame
-    showing the picture that closes the tab, and a swipe that moves nothing
-    elsewhere was ignored and is made again.
+    Deleting it first lost every file Windows would let go of while one held
+    open kept the new folder from taking its place.
     """
-    adb.tap(*PROFILE_AVATAR, display)
-    time.sleep(PAGE_SETTLE)
-    if not window_open(adb.screenshot(display, "profile")):
-        return [], [], "window_shut"
-    adb.tap(*PROFILE_TAB, display)
-    time.sleep(PAGE_SETTLE)
-    if not profile_open(adb.screenshot(display, "profile-tab")):
-        return [], [], "profile_shut"
-    adb.tap(*HOME_TAB, display)
-    time.sleep(PAGE_SETTLE)
-    shots = [adb.screenshot(display, "cards")]
-    if not home_open(shots[0]):
-        return [], [], "home_shut"
-    shifts: list[int] = []
-    for _ in range(CARD_SWIPES):
-        adb.swipe(*CARD_SWIPE, SWIPE_TIME, display)
-        time.sleep(PRESS_SETTLE)
-        shot = adb.screenshot(display, "cards")
-        shift = scroll_shift(shots[-1], shot)
-        if shift is None:
-            return shots, shifts, "lost_scroll"
-        if shift == 0 and scrolled_to_end(shot):
-            return shots, shifts, None
-        if shift:
-            shots.append(shot)
-            shifts.append(shift)
-    return shots, shifts, "no_bottom"
+    old = target.with_name(f"{target.name}.old")
+    shutil.rmtree(old, ignore_errors=True)
+    if target.exists():
+        target.rename(old)
+    try:
+        scratch.rename(target)
+    except OSError:
+        if old.exists():
+            old.rename(target)
+        raise
+    shutil.rmtree(old, ignore_errors=True)
 
 
-def _card_sections(
-    shots: list[bytes], shifts: list[int]
-) -> dict[CardSection, tuple[int, CardPanel]]:
-    """Which section each section seen whole is, and on which frame, counted up from the bottom of each column.
+def _write_icons(
+    folder: Path, cards: list[CardIcon], movie: ScMovie, textures: dict[int, bytes]
+) -> tuple[list[IconFile], list[str]]:
+    """Draw each card's icon, and a hero's ability beside it, into `folder`: what was written, and the exports that drew nothing.
 
-    Every frame's sections are put where they stand on the last frame, which
-    shows the bottom of the scroll, so the views of one section on several
-    frames overlap and fold into one; the last three in each column are its
-    sections. One never seen whole, or seen whole with no tile cut from it, is
-    left out.
+    A file is named for the card's English name; a second card of one folder
+    with the same name gets its data_id after it. A texture is decoded the
+    first time a card needs it.
     """
-    seen = [
-        (index, panel, panel.top - sum(shifts[index:]), panel.bottom - sum(shifts[index:]))
-        for index, png in enumerate(shots)
-        for panel in card_panels(png)
-    ]
-    found: dict[CardSection, tuple[int, CardPanel]] = {}
-    for column, sections in CARD_COLUMNS.items():
-        slots: list[tuple[int, tuple[int, CardPanel] | None]] = []
-        for index, panel, top, bottom in sorted(
-            (one for one in seen if one[1].column == column), key=lambda one: one[2]
-        ):
-            view = (index, panel) if panel.boxes else None
-            if slots and top < slots[-1][0]:
-                slots[-1] = (max(slots[-1][0], bottom), slots[-1][1] or view)
-            else:
-                slots.append((bottom, view))
-        for section, (_, view) in zip(reversed(sections), reversed(slots), strict=False):
-            if view is not None:
-                found[section] = view
-    return found
+    decoded: dict[int, Image.Image] = {}
 
+    def texture(index: int) -> Image.Image:
+        if index not in decoded:
+            decoded[index] = read_texture(textures[index])
+        return decoded[index]
 
-def _keep_cards(
-    folder: Path,
-    shots: list[bytes],
-    found: dict[CardSection, tuple[int, CardPanel]],
-    export: VillageExport | None,
-    tables: GameEntities | None,
-) -> CardManifest:
-    """Write each card, the frames they were cut from and the manifest naming them into the run's folder."""
-    folder.mkdir(parents=True, exist_ok=True)
-    tiles: list[CardTile] = []
-    for section in CARD_SECTION_NAMES:
-        if section not in found:
-            continue
-        index, panel = found[section]
-        frame = f"frame-{index}.png"
-        if not (folder / frame).exists():
-            (folder / frame).write_bytes(shots[index])
-        reads = read_cards(shots[index], panel.boxes)
-        named = name_cards(reads, card_units(section, export, tables))
-        pictures = card_pictures(shots[index], panel.boxes)
-        for n, (box, (locked, level), (unit, certainty), picture) in enumerate(
-            zip(panel.boxes, reads, named, pictures, strict=True), 1
-        ):
-            file = f"{section}-{n:02d}.png"
-            (folder / file).write_bytes(picture)
-            tiles.append(
-                CardTile(
-                    section=section,
+    written: list[IconFile] = []
+    missing: list[str] = []
+    for card in cards:
+        stem = re.sub(r"[^A-Za-z0-9]+", "_", card.en or card.name).strip("_")
+        if any(one.file.startswith(f"{card.world}/{card.kind}/{stem}.") for one in written):
+            stem = f"{stem}_{card.data_id}"
+        for export, ability in ((card.export, False), (card.ability, True)):
+            if export is None:
+                continue
+            picture = render(movie, export, texture) if export in movie.exports else None
+            if picture is None:
+                missing.append(export)
+                continue
+            file = f"{card.world}/{card.kind}/{stem}{'_ability' if ability else ''}.png"
+            (folder / file).parent.mkdir(parents=True, exist_ok=True)
+            picture.save(folder / file)
+            written.append(
+                IconFile(
                     file=file,
-                    data_id=unit.data_id if unit else None,
-                    zh=unit.zh if unit else None,
-                    en=unit.en if unit else None,
-                    level=level,
-                    locked=locked,
-                    certainty=certainty,
-                    frame=frame,
-                    box=box,
+                    ability=ability,
+                    export=export,
+                    **card.model_dump(exclude={"ability", "export"}),
                 )
             )
-    manifest = CardManifest(
-        run=folder.name,
-        exported_at=export.exported_at if export else None,
-        game_version=tables.game_version if tables else None,
-        tiles=tiles,
-    )
-    (folder / "manifest.json").write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
-    return manifest
+    return written, missing
 
 
 # Only ever used to build the line a person reads; `outcome` is what a caller
@@ -5665,7 +5575,7 @@ def answer_text(answer: BaseModel, within: int | None = None) -> str | None:
     texts: dict[type[BaseModel], Callable[..., str]] = {
         AttackRun: attack_text,
         ScoutReport: scout_text,
-        CardsReport: cards_text,
+        IconsReport: icons_text,
         FarmedReport: farmed_report_text,
         TendedReport: tended_text,
         GrowthReport: growth_text,
