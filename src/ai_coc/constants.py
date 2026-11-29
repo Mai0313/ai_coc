@@ -64,7 +64,9 @@ JOURNAL_PATH = data_root() / "runs.jsonl"
 # them. Created on the first extraction, not here.
 GAME_DATA_DIR = data_root() / "game_data"
 
-# Where `ai_coc scout` keeps its frames when not told `--dir`: the user's
-# dataset, outside `logs/` so the frame cull never reaches it, and culled by
-# nothing. Created by its first frame.
+# Where `ai_coc dataset scout` keeps its frames and `ai_coc dataset cards` its
+# runs' folders when not told `--dir`: the user's dataset, outside `logs/` so
+# the frame cull never reaches it, and culled by nothing. Created by the first
+# file written.
 SCOUT_DATASET = data_root() / "dataset" / "scout"
+CARDS_DATASET = data_root() / "dataset" / "cards"

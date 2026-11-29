@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 @pytest.fixture(autouse=True)
 def _state_file_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the state file, the settings file, the journal, the saved exports, the run directories, `scout`'s default folder and the game's tables at paths of this test's own, for every test.
+    """Point the state file, the settings file, the journal, the saved exports, the run directories, the dataset's default folders and the game's tables at paths of this test's own, for every test.
 
     `_held` goes back with it: it is module state that outlives one test, and
     left set by a test that claimed, the next test's `stop_requested` would read
@@ -53,8 +53,9 @@ def _state_file_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(commands, "ACCOUNT_JSON_DIR", exports)
     # `draw --run` looks a run up by its label among the run directories.
     monkeypatch.setattr(commands, "LOG_DIR", tmp_path / "logs")
-    # `scout` keeps its frames there when not told `--dir`.
+    # `dataset scout` and `dataset cards` keep their files there when not told `--dir`.
     monkeypatch.setattr(commands, "SCOUT_DATASET", tmp_path / "dataset" / "scout")
+    monkeypatch.setattr(commands, "CARDS_DATASET", tmp_path / "dataset" / "cards")
 
 
 @pytest.fixture(autouse=True)

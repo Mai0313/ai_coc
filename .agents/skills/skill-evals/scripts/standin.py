@@ -188,10 +188,9 @@ def _scripted(sim: Simulator, arguments: argparse.Namespace) -> Any:  # noqa: AN
 
 def _defaults(parser: argparse.ArgumentParser, command: str) -> dict[str, Any]:
     """What each of a sub-command's arguments holds when it is not given, which the grader's `unset` compares with."""
-    import argparse
+    from ai_coc import cli
 
-    sub = next(action for action in parser._actions if isinstance(action, argparse._SubParsersAction))  # noqa: SLF001
-    return {action.dest: action.default for action in sub.choices[command]._actions}  # noqa: SLF001
+    return {action.dest: action.default for action in cli._leaves(parser)[command]._actions}  # noqa: SLF001
 
 
 def _merged(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
