@@ -1227,6 +1227,7 @@ class DayRoundTests(unittest.TestCase):
             patch.object(runner, "_wait_out_battle", return_value=took),
             patch.object(AdbController, "back") as back,
             patch.object(attack, "uncovered", return_value="day") as self.uncovered,
+            patch.object(attack, "current_world", return_value="day"),
         ):
             report = runner.run()
         return report, taps, deployed, back

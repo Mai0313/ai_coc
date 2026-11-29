@@ -1403,6 +1403,8 @@ class ScoutReport(BaseModel):
     `gold_after` the last reading, either None where the gold was not known.
     `forced` is the battles a scout countdown started, waited out with
     nothing deployed; `unwritten` the frames that would not write.
+    `stranded` says the run left a search and no village came back, so the
+    game may still be on a scout screen whose countdown ends in a battle.
     """
 
     outcome: ScoutOutcome
@@ -1412,6 +1414,7 @@ class ScoutReport(BaseModel):
     gold_after: int | None = None
     forced: int = 0
     unwritten: int = 0
+    stranded: bool = False
 
 
 class FarmedVillage(BaseModel):

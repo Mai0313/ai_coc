@@ -14,9 +14,16 @@ from pathlib import Path
 
 from pydantic import PrivateAttr
 
-from ai_coc.models import World, LootOffer, ScoutKept, ScoutReport, ScoutOutcome, AttackOutcome
+from ai_coc.models import (
+    World,
+    LootOffer,
+    ScoutKept,
+    ScoutReport,
+    ScoutOutcome,
+    VillageStock,
+    AttackOutcome,
+)
 from ai_coc.ui.attack import (
-    END_BATTLE,
     FIND_MATCH,
     ARMY_ATTACK,
     NEXT_TARGET,
@@ -78,8 +85,13 @@ class ScoutCollector(AttackRunner):
 
     **The bars count up from nothing as an opponent's screen paints**: on the
     live check of 2026-11-29 one kept frame had all three at 81.4% of their
-    values, and read as nothing. One that does read understates the gold and
-    makes the fee the whole gap, which can only stop a run early.
+    values, and read as nothing. One that does read gives itself away by its
+    elixir or dark, which no search spends (`_read_gold`).
+
+    **Leaving is confirmed**: 結束戰鬥 is pressed until the village is back
+    (`_end_search`), and a run that could not get it back says so
+    (`ScoutReport.stranded`), since the scout screen it stood on starts a
+    battle when its countdown ends.
     """
 
     world: World | None = "day"
@@ -95,9 +107,12 @@ class ScoutCollector(AttackRunner):
     _failed_row: int = PrivateAttr(default=0)
     _gold_before: int | None = PrivateAttr(default=None)
     _gold: int | None = PrivateAttr(default=None)
+    # The last storages believed, which a frame still counting up reads under.
+    _held: VillageStock | None = PrivateAttr(default=None)
     _fee: int = PrivateAttr(default=0)
     # `_swapped` as the last reading left it.
     _swaps_seen: int = PrivateAttr(default=0)
+    _stranded: bool = PrivateAttr(default=False)
 
     def collect(self) -> ScoutReport:
         """Keep frames until `count`, the gold floor or a stop ends the run, and say which."""
@@ -121,6 +136,7 @@ class ScoutCollector(AttackRunner):
             gold_after=self._gold,
             forced=self._forced,
             unwritten=self._unwritten,
+            stranded=self._stranded,
         )
 
     def _collect(self) -> ScoutOutcome:
@@ -133,8 +149,7 @@ class ScoutCollector(AttackRunner):
             home = self._open_attack_menu()
             if home is None:
                 return STUCK.get(self._stuck, "no_attack_menu")
-            held = read_stock(home)
-            self._read_gold(None if held is None else held.gold, pressed=0)
+            self._read_gold(read_stock(home), pressed=0)
             if first:
                 self._gold_before, first = self._gold, False
             if (short := self._short_of_gold()) is not None:
@@ -148,7 +163,7 @@ class ScoutCollector(AttackRunner):
             if ended is None:
                 misses = 0
                 continue
-            if ended != "no_opponent":
+            if ended != "no_opponent" or self._stranded:
                 return ended
             # Only searches that found nobody at all count toward giving up.
             misses = 0 if self._saved > kept else misses + 1
@@ -162,11 +177,11 @@ class ScoutCollector(AttackRunner):
         while True:
             scouted = self._scout(SEARCH_PATIENCE, leaving=leaving)
             if scouted is None:
-                self._give_up_search()
+                self._stranded = not self._give_up_search()
                 return "no_opponent"
             view, png = scouted
             if view is None:
-                self._tap(END_BATTLE)
+                self._leave()
                 return "unreadable"
             # The same opponent once `NEXT_SETTLE` has passed is the tap having
             # missed: its frame is kept already and no fee was paid.
@@ -175,9 +190,7 @@ class ScoutCollector(AttackRunner):
                 self._tap(NEXT_TARGET)
                 continue
             if new:
-                held = read_stock(png)
-                gold = None if held is None else held.gold
-                self._read_gold(gold, pressed=1)
+                gold = self._read_gold(read_stock(png), pressed=1)
                 self._keep(png, view.loot, gold)
             if not view.can_skip:
                 logger.info("The countdown ran out; waiting the battle out with nothing deployed")
@@ -186,28 +199,55 @@ class ScoutCollector(AttackRunner):
                 # Back on the village, where the frame it kept may have been the last asked for.
                 return self._ended()
             if (ended := self._ended()) is not None:
-                self._tap(END_BATTLE)
+                self._leave()
                 return ended
             self._tap(NEXT_TARGET)
             leaving = view.loot
 
-    def _read_gold(self, gold: int | None, pressed: int) -> None:
-        """Take a frame's gold, `pressed` being the searches this run pressed for since the last reading.
+    def _read_gold(self, held: VillageStock | None, pressed: int) -> int | None:
+        """Take a frame's storages, `pressed` being the searches this run pressed for since the last reading, and answer the gold believed off it.
 
         The fees since the last reading are those and the ones `_scout`
         paid on its own, and the drop is shared among them. An unread frame
         paid them at the last fee; before any fee has been seen, what it paid
         is not known, and neither is the gold.
+
+        **A search costs gold and nothing else**, so a frame whose elixir or
+        dark reads lower than the last is the bars still counting up, and
+        its gold is not believed: on 2026-11-30 one read all three at 93.2%
+        of the village's (gold 27 012 361 against 28 969 400) and was
+        reported as a fee of nearly two million.
         """
+        last = self._held
+        if (
+            held is not None
+            and last is not None
+            and (held.elixir < last.elixir or held.dark < last.dark)
+        ):
+            logger.info(
+                "The village's bars are still counting up (elixir %d, dark %d against %d, %d); "
+                "that gold is not believed",
+                held.elixir,
+                held.dark,
+                last.elixir,
+                last.dark,
+            )
+            held = None
         paid = pressed + self._swapped - self._swaps_seen
         self._swaps_seen = self._swapped
-        if gold is None:
+        if held is None:
             if self._gold is not None and paid:
                 self._gold = self._gold - self._fee * paid if self._fee else None
-            return
-        if self._gold is not None and paid and gold < self._gold:
-            self._fee = (self._gold - gold) // paid
-        self._gold = gold
+            return None
+        self._held = held
+        if self._gold is not None and paid and held.gold < self._gold:
+            self._fee = (self._gold - held.gold) // paid
+        self._gold = held.gold
+        return held.gold
+
+    def _leave(self) -> None:
+        """Leave the opponent on screen through 結束戰鬥, remembering when no village came back."""
+        self._stranded = not self._end_search()
 
     def _short_of_gold(self) -> ScoutOutcome | None:
         """Why the next search may not be paid for, or None when it may."""

@@ -1,7 +1,7 @@
 ---
 name: dataset
 description: >-
-  Collect pictures for the user's Clash of Clans detector datasets with `ai_coc dataset`, nothing attacked: `dataset scout` searches home village opponent after opponent and keeps each fully drawn scout screen as a lossless PNG for a building detector, paying a search fee in gold each time; `dataset icons` cuts every battle card's own picture out of the installed game's files, both villages (troops, squads, super troops, spells, siege machines, heroes with their abilities, event troops), named from the game's tables, touching no screen and spending nothing. Covers when to run each, the gold floor for scouting, running it beside other sessions' work, how each run ends and what to report, and keeping the dataset folders safe. Use it when the user asks for scout frames, card pictures, a reference set for unit recognition, a dataset batch or more training images, has said to collect them while the game is idle, or when the game updated or a unit's picture is missing.
+  Collect pictures for the user's Clash of Clans detector datasets with `ai_coc dataset`, nothing attacked: `dataset scout` searches home village opponent after opponent and keeps each drawn scout screen as a lossless PNG, for a building detector or, with an army the agent picks, as labelled real battle cards, paying a search fee in gold each time; `dataset icons` cuts every battle card's own picture out of the installed game's files, both villages (troops, spells, siege machines, heroes and their abilities, event troops), named from the game's tables, touching no screen and spending nothing. Covers when to run each, the gold floor, running beside other sessions' work, changing the army and putting it back, how runs end and what to report, and keeping the folders safe. Use it when the user asks for scout frames, card pictures, a reference set for unit recognition, a dataset batch or more training images, has said to collect them while the game is idle, or when the game updated or a unit's picture is missing.
 ---
 
 # Collecting the datasets
@@ -14,7 +14,7 @@ From the main checkout every command is `uv run --no-sync ai_coc …` (`AGENTS.m
 
 ## The folders are the user's dataset
 
-He keeps them off the C: drive, under `F:/Desktop/CoC-AI-Controller/data/` (git-ignored as `/data/`): `data/scout` for scout frames and `data/icons` for card pictures. Pass those as `--dir` unless he names another. Without `--dir` they go to `~/.ai_coc/dataset/scout/` and `~/.ai_coc/dataset/icons/`, which nothing culls. A missing folder is created.
+All training data lives in his `coc-vision` repository, which trains the models ai_coc only uses (his decision, 2026-11-30): scout frames go to `F:/Desktop/coc-vision/data/coc/scout/day` and card pictures to `F:/Desktop/coc-vision/data/coc/icons`, where `dataset icons` writes a folder per game version. Pass those as `--dir` unless he names another. Without `--dir` they go to `~/.ai_coc/dataset/scout/` and `~/.ai_coc/dataset/icons/`, which nothing culls. A missing folder is created.
 
 Never delete, move or thin out what is in them, and never commit any of it or copy it into `tests/frames/`: scout frames show player and clan names, and the card pictures are the game's own art. The repository is public.
 
@@ -36,7 +36,7 @@ Run a batch when the user asks for one, with the count he gives, or when he has 
 ### Running it
 
 ```
-ai_coc dataset scout --dir F:/Desktop/CoC-AI-Controller/data/scout --count 200 --keep-gold <gold to leave> --yield --agent <name> --session <id> --mission "<what for>"
+ai_coc dataset scout --dir F:/Desktop/coc-vision/data/coc/scout/day --count 200 --keep-gold <gold to leave> --yield --agent <name> --session <id> --mission "<what for>"
 ```
 
 Send it to the background the way `share-emulator`'s 背景跑 says and wait on it with `ai_coc wait <run directory or --label> --for <seconds>`: the first frame comes after the search (17 s in the run measured on 2026-11-29) and each after it 2 to 5 s later, so a batch of 200 takes a quarter of an hour or more, and slower is normal.
@@ -45,20 +45,41 @@ Send it to the background the way `share-emulator`'s 背景跑 says and wait on 
 
 ### How it ends and what to report
 
-The answer prints the frames saved and where, the gold before and after with what the searches took, any battle a countdown forced (waited out with nothing deployed, so it cost only its fee and a few minutes) and any frame that would not write, then why it stopped. Report that in the user's language. `result.json` holds the same as fields (`outcome`, `saved`, `gold_before`, `gold_after`, `forced`, `unwritten`).
+The answer prints the frames saved and where, the gold before and after with what the searches took, any battle a countdown forced (waited out with nothing deployed, so it cost only its fee and a few minutes), any frame that would not write, and a line when it left a search and no village came back, then why it stopped. Report that in the user's language. `result.json` holds the same as fields (`outcome`, `saved`, `gold_before`, `gold_after`, `forced`, `unwritten`, `stranded`). With `stranded` true the game may still be on a scout screen, whose countdown starts a battle with nothing deployed: take a frame with `ai_coc capture`, send it with the report, and treat a repeat as `watch-and-fix`'s.
 
-| `outcome`                                                                                                          | What it means                                                                                                | What next                                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `collected`                                                                                                        | `--count` frames kept                                                                                        | report                                                                                                                                                                                  |
-| `gold_floor`                                                                                                       | the next search could take the gold under `--keep-gold`                                                      | report; more needs a lower floor or more gold. A drop in gold far beyond what its searches cost is a frame caught while the bars still counted up, which stopped it early: run it again |
-| `gold_unread`                                                                                                      | a floor was set but the gold is not known: it never read, or a frame's did not before the first fee was seen | report; the storage bars may need `watch-and-fix`                                                                                                                                       |
-| `stopped`                                                                                                          | `ai_coc stop`, or another command borrowed the emulator                                                      | after a loan, start it again as above; after a stop, report                                                                                                                             |
-| `session_taken`                                                                                                    | another device logged in                                                                                     | report and drive nothing until he says so                                                                                                                                               |
-| `on_night`                                                                                                         | the game was on the builder base                                                                             | `world --day`, then run again                                                                                                                                                           |
-| `unwritable`                                                                                                       | the folder refused several frames in a row                                                                   | report the folder; nothing more is paid for                                                                                                                                             |
-| `unreadable`, `no_opponent`, `no_attack_menu`, `server_loading`, `server_flapping`, `emulator_silent`, `game_left` | the search itself failed                                                                                     | report it; a repeated one is `watch-and-fix`'s                                                                                                                                          |
+| `outcome`                                                                                                          | What it means                                                                                                | What next                                                   |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| `collected`                                                                                                        | `--count` frames kept                                                                                        | report                                                      |
+| `gold_floor`                                                                                                       | the next search could take the gold under `--keep-gold`                                                      | report; more needs a lower floor or more gold               |
+| `gold_unread`                                                                                                      | a floor was set but the gold is not known: it never read, or a frame's did not before the first fee was seen | report; the storage bars may need `watch-and-fix`           |
+| `stopped`                                                                                                          | `ai_coc stop`, or another command borrowed the emulator                                                      | after a loan, start it again as above; after a stop, report |
+| `session_taken`                                                                                                    | another device logged in                                                                                     | report and drive nothing until he says so                   |
+| `on_night`                                                                                                         | the game was on the builder base                                                                             | `world --day`, then run again                               |
+| `unwritable`                                                                                                       | the folder refused several frames in a row                                                                   | report the folder; nothing more is paid for                 |
+| `unreadable`, `no_opponent`, `no_attack_menu`, `server_loading`, `server_flapping`, `emulator_silent`, `game_left` | the search itself failed                                                                                     | report it; a repeated one is `watch-and-fix`'s              |
 
 Each frame is named for its run's directory and its number in the run (`2026-11-29-153000-dataset-scout-0001.png`), and each has a `scout` line in `~/.ai_coc/runs.jsonl` with its path, the loot on offer and the village's own gold on that frame, which is how a frame's loot is found again without `logs/`.
+
+## Real battle cards with known labels (changing the army)
+
+The scout screen draws the army's own card row along its bottom, so scouting with an army the agent chose gives real card-row pictures of units the user does not normally bring, each card labelled for free by that choice. Every search of one army shows the same row, so one `dataset scout --count 3` per army is enough, about 5,000 gold per army. Each frame has to stay traceable to the army it shows: a `--label` per army puts the army's name into every frame's file name, and the report lists which units each label held. Cutting and labelling the cards is the `coc-vision` repository's job, not ai_coc's; the frames of 2026-11-30 are under `F:/Desktop/coc-vision/data/coc/cardrec/frames`.
+
+**The army is put back exactly afterwards**, because the farming loop plays whatever army is set: picture 我的軍隊 before changing anything, note every troop, spell and siege machine with its count, and check the restored window against that picture. Heroes and their equipment are left alone.
+
+What the army window does (measured 2026-11-30):
+
+- 戰鬥 (105, 830), then 尋找對戰目標 (245, 665), opens 我的軍隊 without searching. Tapping its troop box (about (1000, 300)), spell box (about (1100, 530)) or siege machine box (about (1480, 520)) opens that kind's list along the bottom of the screen.
+- A card in the list adds one unit; the red minus on the first card in the box above removes one: in the troop box at about (796, 263), and with the spell or siege list open the window shifts up, putting the minus at about (796, 335) for spells and (1369, 335) for siege machines. A tap above a list closes it, and a list scrolls sideways by a swipe along its bottom edge (y about 862). The window's red X at (1545, 80) closes it once no list is open. None of this costs anything, and a change takes effect at once.
+- A card's (i) opens that unit's info window, which also holds an upgrade button; its X is at (1413, 68).
+
+What the frames show:
+
+- The scout screen's row reads troops, then the siege machine, then heroes, then spells, about 121 px apart.
+- With several siege machines in the army the row shows only the first one's picture, so bring one per army.
+- A boosted super troop's card (red, with a gold frame) is drawn but not found by ai_coc's card row reader (`card_groups`): the Rocket Balloon at x about 1405 on `2026-11-30-011943-dataset-scout-army3-0001.png`.
+- A hero being upgraded cannot be brought.
+
+Six armies of up to 12 units covered every home village troop (43), all 18 spells, 5 of the 9 siege machines, 4 heroes and 1 super troop on 2026-11-30; the siege machines, one per army, are what takes the most armies.
 
 ## Card pictures (`dataset icons`)
 
@@ -71,7 +92,7 @@ After a game update (the installed version has no folder under `--dir` yet), whe
 ### Running it
 
 ```
-ai_coc dataset icons --dir F:/Desktop/CoC-AI-Controller/data/icons --agent <name> --session <id> --mission "<what for>"
+ai_coc dataset icons --dir F:/Desktop/coc-vision/data/coc/icons --agent <name> --session <id> --mission "<what for>"
 ```
 
 It writes `<dir>/<game version>/day/{troops,super_troops,spells,siege_machines,heroes,event}/` and `night/{troops,heroes}/`, one PNG per card named for its English name (`Barbarian.png`, `Barbarian_King_ability.png` beside its hero), and `manifest.json` listing each file's village, folder, internal, English and Chinese names, data id and the export that drew it, and `overview.png`, every picture of the run on one sheet, a block per village and folder. Squads are in `troops`, as the everyday troops they are; `event` holds the troops and spells the game fields only during an event. Pets and guardians have no battle card and are left out.

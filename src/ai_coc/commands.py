@@ -290,6 +290,7 @@ from ai_coc.parsers.building import (
     SHEET_CLOSE_BOX,
     HELPER_PROMPT_CLOSE,
     reel_ore,
+    army_list,
     free_boost,
     helper_hut,
     sheet_open,
@@ -2994,6 +2995,8 @@ def scout_text(report: ScoutReport) -> str:
         lines.append(f"有 {report.forced} 場倒數跑完被迫開打,沒有出兵,等打完才回營")
     if report.unwritten:
         lines.append(f"有 {report.unwritten} 張沒寫進去")
+    if report.stranded:
+        lines.append("離開搜尋後沒等到村莊,遊戲可能還停在偵察畫面,倒數跑完會開打")
     lines.append(SCOUT_LINES[report.outcome])
     return "\n".join(lines)
 
@@ -5664,8 +5667,14 @@ def _refused(png: bytes, point: tuple[int, int]) -> PressOutcome | None:
     hero's, a pet's or a research's 正在將X升至N級 is a sheet, and a building's
     menu carries 立即完成 on the row its 取消 sits in. The agent opens a hero's ahead of
     time, because that sheet turns into the next level's as its countdown ends.
+
+    **A unit list under 我的軍隊 is neither a battle nor a menu row**, and
+    nothing on it is paid for, so the two tests its cards fool are not asked
+    there: the red siege machines read as the battle's plate, and the blue
+    troop and spell cards as the menu row's gem plate. Everything else is.
     """
-    if in_battle(png):
+    editing = army_list(png)
+    if not editing and in_battle(png):
         return "in_battle"
     # The sheet before the dialog: the builder base's sheet is pale enough to
     # pass for one, and its X is the only way out of it. The lab's 升級部隊
@@ -5694,8 +5703,11 @@ def _refused(png: bytes, point: tuple[int, int]) -> PressOutcome | None:
         (
             "menu_gems",
             lambda: (
-                menu_spends_gems(png, point)
-                or (_inside(point, MENU_ROW_BOX) and green_button_row(png))
+                not editing
+                and (
+                    menu_spends_gems(png, point)
+                    or (_inside(point, MENU_ROW_BOX) and green_button_row(png))
+                )
             ),
         ),
     )

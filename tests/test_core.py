@@ -5658,6 +5658,85 @@ class AttackTests(unittest.TestCase):
         assert scouted is not None
         assert scouted[0] == still
 
+    def test_a_panel_misread_as_it_goes_is_still_the_opponent_just_skipped(self) -> None:
+        """The panel going away reads a row or two differently, mostly the small dark one.
+
+        Twice on 2026-11-30 a reading like this one, taken in the same second
+        as 下一個, was taken for a new opponent: `dataset scout` kept the same
+        village again and pressed 結束戰鬥 into the game's answer, which lost
+        the press and left the next opponent's countdown running.
+        """
+        runner = self._runner()
+        left = LootOffer(gold=858938, elixir=858723, dark=93)
+        misread = ScoutView(loot=LootOffer(gold=858938, elixir=858723, dark=9384), can_skip=True)
+        following = ScoutView(loot=LootOffer(gold=423617, elixir=574313, dark=9627), can_skip=True)
+        with (
+            patch.object(AttackRunner, "_frame", return_value=b""),
+            patch.object(AttackRunner, "_tap"),
+            patch.object(attack, "read_scout", side_effect=[misread, following]),
+            patch.object(attack, "skip_offered", return_value=True),
+            patch.object(attack, "panel_peak", return_value=247),
+            patch.object(attack.time, "sleep"),
+        ):
+            scouted = runner._scout(timeout=60, leaving=left)
+        assert scouted is not None
+        assert scouted[0] == following
+
+    def _left(
+        self, frames: list[str], clock: list[float], uncovers: str | None = None
+    ) -> tuple[bool, list[tuple[int, int]], MagicMock]:
+        """`_end_search` over committed frames and a clock: whether it got home, its taps, and `uncovered`."""
+        runner = self._runner()
+        taps: list[tuple[int, int]] = []
+        with (
+            patch.object(AttackRunner, "_tap", side_effect=taps.append),
+            patch.object(
+                AttackRunner,
+                "_frame",
+                side_effect=[(FRAMES / name).read_bytes() for name in frames],
+            ),
+            patch.object(attack, "uncovered", return_value=uncovers) as uncovered,
+            patch.object(attack.time, "sleep"),
+            patch.object(attack.time, "monotonic", side_effect=clock),
+        ):
+            left = runner._end_search()
+        return left, taps, uncovered
+
+    def test_leaving_a_search_waits_for_the_village(self) -> None:
+        left, taps, uncovered = self._left(["hud_day.png"], [0, 1])
+        assert (left, taps) == (True, [END_BATTLE])
+        uncovered.assert_not_called()
+
+    def test_an_opponent_still_on_offer_after_the_press_gets_another(self) -> None:
+        """A press lost to the game's answer to 下一個 leaves the next opponent's countdown running.
+
+        The screen the press was made on can still be up for a moment, so it
+        is pressed again only past `NEXT_SETTLE`.
+        """
+        left, taps, _ = self._left(
+            ["hud_scout.png", "hud_scout.png", "hud_day.png"], [0, 1, 1, 4, 4, 5, 6]
+        )
+        assert (left, taps) == (True, [END_BATTLE, END_BATTLE])
+
+    def test_an_opponent_whose_loot_will_not_read_gets_the_press_too(self) -> None:
+        """Two of the ways out leave exactly such an opponent on screen; 下一個 is what says one is on offer."""
+        with patch.object(attack, "read_scout", return_value=None):
+            left, taps, _ = self._left(["hud_scout.png", "hud_day.png"], [0, 4, 4, 5, 6])
+        assert (left, taps) == (True, [END_BATTLE, END_BATTLE])
+
+    def test_a_battle_the_countdown_started_is_never_pressed(self) -> None:
+        """Its loot panel reads like a scout screen's, and this spot is 放棄 there."""
+        left, taps, uncovered = self._left(["hud_battle.png"], [0, 4, 4, 11])
+        assert (left, taps) == (False, [END_BATTLE])
+        uncovered.assert_called_once()
+
+    def test_a_screen_that_is_neither_is_left_to_uncovered(self) -> None:
+        """The search screen, a popup: nothing there is 結束戰鬥 to press again."""
+        for uncovers, home in ((None, False), ("day", True)):
+            left, taps, uncovered = self._left(["searching_home.png"], [0, 1, 1, 11], uncovers)
+            assert (left, taps) == (home, [END_BATTLE])
+            uncovered.assert_called_once()
+
     def test_a_skip_tells_the_next_search_which_opponent_it_left(self) -> None:
         runner = AttackRunner(
             adb=AdbController(endpoint=AdbEndpoint(port=16384)),
@@ -5821,6 +5900,7 @@ class AttackTests(unittest.TestCase):
             patch.object(attack, "skip_offered", return_value=True),
             # An opponent that is on screen and drawn, whose loot will not read.
             patch.object(attack, "panel_peak", return_value=247),
+            patch.object(attack, "current_world", return_value="day"),
             patch.object(attack.time, "sleep"),
             # The deadline as well as the sleeps, or the poll spins for a real
             # thirty seconds: the first reading sets it and the rest walk past it.
