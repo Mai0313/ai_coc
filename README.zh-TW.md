@@ -145,7 +145,7 @@ ai_coc capture --count 30             # 從活著的遊戲連續抓畫面,存進
 ai_coc <任何指令> --label baseline    # 給這次的資料夾取名字,之後找得回來
 ai_coc <任何指令> --agent codex --session <id> --mission "打資源"  # 誰叫的; agent 一律要帶, 沒帶會在 log 留 warning
 ai_coc read shot.png                  # 每個判讀器從這張圖讀到什麼
-ai_coc detect --frame shot.png        # 用 coc-vision 的模型認出畫面上的東西 (現在是兵種模型認戰鬥畫面那排卡片): 印出每個都框起來的圖 (frames/annotated.png), 接著一個一行, 框 (畫面像素)、名稱、種類、模型的分數跟數量; 不給 --frame 就讀現在的畫面, 不佔模擬器; --day / --night 只認那個世界的, 兩個都不給時畫面上有日世界的可掠奪資源面板就只認日世界的, 沒有就兩個世界的都認. ~/.ai_coc/models/ 裡要有 coc-cards.onnx 跟 coc-cards.labels.json
+ai_coc detect --frame shot.png        # 用 coc-vision 的單位圖示偵測器找出畫面上每個單位圖示, 不論遊戲畫在哪裡、多大 (戰鬥卡片列、軍隊編輯、已儲存的軍隊、增援視窗、聊天請求): 印出每個都框起來的圖 (frames/annotated.png), 接著一個一行, 由上到下、每排由左到右, 框 (畫面像素)、名稱、種類、分數, 戰鬥卡片再加數量; 不給 --frame 就讀現在的畫面, 不佔模擬器; --day / --night 只認那個世界的, 兩個都不給時認畫面看得出的那個世界 (村莊自己的按鈕, 或日世界戰鬥的可掠奪資源面板), 看不出來就兩個世界的都認, 像選單畫面. ~/.ai_coc/models/ 裡要有 coc-unit-icons.onnx 跟 coc-unit-icons.labels.json
 ai_coc draw shot.png                  # 在一張下兵前的戰鬥截圖上畫出一份戰術每一步會點在哪裡 (標第幾步跟第幾秒), 加上對齊村莊紅線、拿來指位置的九宮格; 印出圖檔路徑, 接著是它從卡片列數到的軍隊、每一步跟它讀不到的東西. --plan <名稱或 JSON> 選戰術 (預設 flat, 夜世界那一份加 --night), --against <戰術> 標出另一份不一樣的落點, --only plan|grid 只畫其中一樣, --camera DX DY 是戰鬥鏡頭已經被拖了多少; 改給 --run <標籤> 就用那次 `attack` 最新一場下兵前留下的那張圖跟鏡頭拖了多少. 不碰遊戲
 ai_coc decision --prompt "<是非題>" --image-path shot.png  # 拿一張圖問 Gemini Decisions API 一個是非題: 印 yes 或 no 跟那次呼叫花了幾秒; 模型跟金鑰設在設定檔的 `gemini.decision`; --ground-truth yes|no 把你自己的答案記在旁邊; 不碰遊戲, 獨立一支、試用中, 沒有任何流程用它
 ai_coc export                         # 從遊戲裡取出整個村莊,對照過名稱,吐 JSON

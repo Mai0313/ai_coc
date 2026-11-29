@@ -3764,7 +3764,7 @@ class DrawReport(BaseModel):
 
 
 class ModelInput(BaseModel):
-    """The picture size a model takes, as its label file states it."""
+    """The picture size a model takes, as its label file states it: the whole screen resized to it."""
 
     model_config = TOLERANT
 
@@ -3786,13 +3786,24 @@ class ModelClass(BaseModel):
     kind: str
 
 
+class ModelOutput(BaseModel):
+    """How a model's outputs are read, as its label file states it."""
+
+    model_config = TOLERANT
+
+    # The least score (the model's confidence that a picture is there times the
+    # class's softmax) of a find that counts as a picture.
+    score_threshold: float
+
+
 class ModelLabels(BaseModel):
-    """The label file coc-vision's export writes beside a model (`coc-cards.labels.json` for the unit model)."""
+    """The label file coc-vision's export writes beside a model (`coc-unit-icons.labels.json` for the unit model)."""
 
     model_config = TOLERANT
 
     game_version: str
     input: ModelInput
+    output: ModelOutput
     classes: list[ModelClass]
 
 
@@ -3812,10 +3823,12 @@ class Detection(BaseModel):
     zh: str
     world: World
     kind: str
-    # The model's softmax over the classes kept, at the one named.
+    # The model's confidence that a picture is there times its softmax over the
+    # classes kept, at the one named.
     score: float
-    # A battle card's `xN`, read as the attack loop reads it; None where there
-    # is no count or it would not read.
+    # A battle card's `xN`, read as the attack loop reads it, for a box on the
+    # card row alone; None elsewhere, or where there is no count or it would
+    # not read.
     count: int | None = None
 
 
@@ -3827,8 +3840,8 @@ class DetectReport(BaseModel):
     models: Path
     frame: Path | None = None
     annotated: Path | None = None
-    # None keeps both villages' classes: no `--day` or `--night`, and no home
-    # village loot panel on the frame.
+    # None keeps both villages' classes: no `--day` or `--night`, and neither a
+    # village nor a home village loot panel on the frame.
     world: World | None = None
     found: list[Detection] = Field(default_factory=list)
 
