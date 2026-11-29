@@ -2991,6 +2991,8 @@ def scout_text(report: ScoutReport) -> str:
     if report.unwritten:
         lines.append(f"有 {report.unwritten} 張沒寫進去")
     lines.append(SCOUT_LINES[report.outcome])
+    if report.stranded:
+        lines.append("離開搜尋後沒等到村莊,遊戲可能還停在偵察畫面,倒數跑完會開打")
     return "\n".join(lines)
 
 

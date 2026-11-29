@@ -61,18 +61,26 @@ def _collector(
 def _collect(
     collector: ScoutCollector,
     scouted: list[object] | Callable[..., object],
-    golds: list[int | None],
+    golds: list[int | VillageStock | None],
     opened: Callable[[], bytes | None] | list[object] | None = None,
+    home: bool = True,
 ) -> tuple[ScoutReport, list[tuple[int, int]], MagicMock, MagicMock]:
     """Run `collect` against canned opponents and gold readings: the report, the taps, the battle wait and `back`.
 
     `golds` is what `read_stock` reads, in order: the village before each
-    search, then each new opponent's frame.
+    search, then each new opponent's frame. `home` is whether leaving a
+    search brings the village back; 結束戰鬥 is among the taps either way.
     """
     taps: list[tuple[int, int]] = []
     stocks = [
-        None if gold is None else VillageStock(gold=gold, elixir=0, dark=0) for gold in golds
+        VillageStock(gold=gold, elixir=0, dark=0) if isinstance(gold, int) else gold
+        for gold in golds
     ]
+
+    def leave() -> bool:
+        taps.append(END_BATTLE)
+        return home
+
     with (
         patch.object(
             ScoutCollector,
@@ -81,7 +89,8 @@ def _collect(
         ),
         patch.object(ScoutCollector, "_tap", side_effect=taps.append),
         patch.object(ScoutCollector, "_scout", side_effect=scouted),
-        patch.object(ScoutCollector, "_give_up_search"),
+        patch.object(ScoutCollector, "_end_search", side_effect=leave),
+        patch.object(ScoutCollector, "_give_up_search", return_value=home),
         patch.object(ScoutCollector, "_wait_out_battle", return_value=False) as waited,
         patch.object(scouting, "read_stock", side_effect=stocks),
         patch.object(scouting.time, "sleep"),
@@ -191,6 +200,52 @@ def test_the_fees_scout_paid_on_its_own_are_counted(tmp_path: Path) -> None:
 
     report, _, _, _ = _collect(collector, scouted, [100_000, 98_200, 94_600, None])
     assert (report.outcome, report.gold_after) == ("collected", 92_800)
+
+
+def test_a_frame_whose_bars_are_still_counting_up_is_not_believed(tmp_path: Path) -> None:
+    """The run of 2026-11-30 that reported 2 897 萬 → 2 701 萬 while the village held 28 969 400.
+
+    Its last frame caught the bars at 93.2% of the village's, gold, elixir and
+    dark alike, and no search spends elixir or dark.
+    """
+    folder = tmp_path / "scout"
+
+    def held(gold: int, elixir: int = 31_000_000, dark: int = 500_000) -> VillageStock:
+        return VillageStock(gold=gold, elixir=elixir, dark=dark)
+
+    report, _, _, _ = _collect(
+        _collector(folder, count=3),
+        [_opponent(1), _opponent(2), _opponent(3)],
+        [
+            held(28_974_800),
+            held(28_973_000),
+            held(28_971_200),
+            held(27_012_361, 28_905_783, 466_222),
+        ],
+    )
+    assert (report.outcome, report.gold_before, report.gold_after) == (
+        "collected",
+        28_974_800,
+        28_969_400,
+    )
+
+
+def test_a_run_that_cannot_get_the_village_back_says_so(tmp_path: Path) -> None:
+    """A scout screen left up starts a battle when its countdown ends."""
+    report, taps, _, _ = _collect(
+        _collector(tmp_path / "scout", count=1), [_opponent(1)], [10_000, 8_200], home=False
+    )
+    assert (report.outcome, report.stranded) == ("collected", True)
+    assert taps[-1] == END_BATTLE
+    assert commands.scout_text(report).splitlines()[-2].startswith("離開搜尋後沒等到村莊")
+
+
+def test_a_search_given_up_on_without_the_village_back_searches_no_more(tmp_path: Path) -> None:
+    report, taps, _, _ = _collect(
+        _collector(tmp_path / "scout"), [None] * scouting.SEARCH_MISSES, [10_000] * 3, home=False
+    )
+    assert (report.outcome, report.stranded) == ("no_opponent", True)
+    assert taps.count(FIND_MATCH) == 1
 
 
 def test_a_floor_whose_gold_never_read_is_not_gambled_on(tmp_path: Path) -> None:
