@@ -94,6 +94,7 @@ from ai_coc.ui.attack import (
     merged,
     spaced,
     push_out,
+    day_cards,
     push_line,
     deploy_line,
     drop_points,
@@ -6739,6 +6740,44 @@ class AttackTests(unittest.TestCase):
             rest = [slot for group in groups[1:] for slot in group]
             assert counted_cards(png, rest) == spells, name
             assert [slot for slot in rest if slot not in spells] == singles, name
+
+    def test_a_level_one_card_on_a_dark_badge_is_still_a_card(self) -> None:
+        """The crate card's badge is a dark plate holding a thin white 1, too little white for the other line.
+
+        It was missing from the row in three battles, so its troops never went
+        down. Blacked out outside the card row, like `cards_dark_hero.png`.
+        """
+        for name, crate in [
+            ("cards_crate_pekka.png", 541),
+            ("cards_crate_pekka_two_troops.png", 420),
+        ]:
+            groups = card_groups((FRAMES / name).read_bytes())
+            assert [crate] in groups, name
+
+    def test_the_crate_card_after_the_troops_is_poured_with_them(self) -> None:
+        """A counted card ahead of the siege machine and heroes is a troop, not a spell.
+
+        Read as a spell, the hog riders went down at the rage points and the
+        card never emptied. Blacked out outside the card row, like
+        `cards_dark_hero.png`.
+        """
+        for name, troops, singles, spells in [
+            ("cards_crate_pekka.png", [165, 285, 406, 541], [685, 811, 932, 1055], [1188, 1309]),
+            (
+                "cards_crate_pekka_two_troops.png",
+                [165, 285, 420],
+                [564, 690, 811, 934],
+                [1067, 1188],
+            ),
+            ("cards_crate_hog.png", [165, 285, 406, 541], [685, 811, 932, 1055], [1188, 1309]),
+        ]:
+            png = (FRAMES / name).read_bytes()
+            assert day_cards(png, card_groups(png)) == (troops, spells, singles), name
+        # With no siege machine or hero to stand ahead of, the spells follow the
+        # troops, and they stay spells.
+        png = (FRAMES / "cards_crate_pekka.png").read_bytes()
+        groups = [[165, 285, 406], [1188, 1309]]
+        assert day_cards(png, groups) == ([165, 285, 406], [1188, 1309], [])
 
     def test_pieces_either_side_of_the_space_between_cards_stay_apart(self) -> None:
         """Each of the gap's width, its ground and the pieces' width is needed to keep two cards apart."""

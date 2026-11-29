@@ -1047,30 +1047,46 @@ def _shifted(
     return tuple((x + panned[0], y + panned[1]) for x, y in points)
 
 
+def day_cards(frame: bytes, groups: list[list[int]]) -> tuple[list[int], list[int], list[int]]:
+    """The home village row's troop, spell and one-off cards, read as `_deploy` reads them.
+
+    The first group is the troops; after it a counted card is a spell and the
+    rest are the siege machine and the heroes. **A counted card ahead of every
+    one-off card is a troop too**: the game puts the level-1 card with a crate
+    beside its count right after the troops, 26 px on, so it reads as a group of
+    its own. Taken for a spell, its troops went down at the rage points nine
+    seconds in and the card never emptied (2026-11-26). With no one-off card at
+    all the spells follow the troops as well, so nothing counted is moved.
+    """
+    rest = [x for group in groups[1:] for x in group]
+    counted = counted_cards(frame, rest)
+    singles = [x for x in rest if x not in counted]
+    ahead = [x for x in counted if singles and x < singles[0]]
+    troops = (groups[0] if groups else []) + ahead
+    return troops, [x for x in counted if x not in ahead], singles
+
+
 def _day_steps(
     plan: AttackPlan, frame: bytes, line: list[tuple[int, int]], panned: tuple[int, int]
 ) -> tuple[CardRow | None, list[PlannedDrop]]:
     """A home village plan's steps as `_play_tactic` would place them, and the row they were read for.
 
-    The row is classified as `_deploy` classifies it: the first group is the
-    troops, a counted card after it a spell, and of the rest the first is the
-    siege machine when the plan sends one and the others heroes, sent left to
-    right whatever hero a step names.
+    The row is classified as `_deploy` classifies it (`day_cards`), and of the
+    one-off cards the first is the siege machine when the plan sends one and
+    the others heroes, sent left to right whatever hero a step names.
     """
     centre = (SCREEN_CENTRE[0] + panned[0], SCREEN_CENTRE[1] + panned[1])
     middle = line[len(line) // 2]
     groups = card_groups(frame)
-    rest = [x for group in groups[1:] for x in group]
-    spells = counted_cards(frame, rest)
+    troops, spells, singles = day_cards(frame, groups)
     freezes = freeze_cards(frame, spells)
     cards = {"freeze": list(freezes), "rage": [x for x in spells if x not in freezes]}
     held = {x: card_count(frame, x) for x in spells}
-    singles = [x for x in rest if x not in spells]
     machine = singles[:1] if plan.acts("siege") else []
     unsent = singles[len(machine) :]
     row = (
         CardRow(
-            troops=[card_count(frame, x) for x in groups[0]],
+            troops=[card_count(frame, x) for x in troops],
             singles=len(singles),
             rages=[held[x] for x in cards["rage"]],
             freezes=[held[x] for x in cards["freeze"]],
@@ -1100,7 +1116,7 @@ def _day_steps(
                 del unsent[: len(sent)]
         elif step.act == "troops":
             drop.lines = [line]
-            drop.cards = len(groups[0]) if groups else 0
+            drop.cards = len(troops)
         elif step.act in ("rage", "freeze"):
             own = cards[step.act]
             unread = RAGE_BOTTLES if step.act == "rage" else 1
@@ -2569,11 +2585,8 @@ class AttackRunner(ScreenRunner):
         # from the group boundary instead put four heroes in the vanguard: they
         # went down ahead of the troops with nothing covering them, and since
         # only the followers are scheduled, not one of their abilities was ever
-        # fired.
-        troops = groups[0]
-        rest = [x for group in groups[1:] for x in group]
-        spells = counted_cards(frame, rest)
-        singles = [x for x in rest if x not in spells]
+        # fired. `day_cards` says which counted card is a troop all the same.
+        troops, spells, singles = day_cards(frame, groups)
         freezes = freeze_cards(frame, spells)
         rages = [x for x in spells if x not in freezes]
         rage_count = sum(card_count(frame, x) or RAGE_BOTTLES for x in rages)
