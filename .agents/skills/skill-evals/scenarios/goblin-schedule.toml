@@ -63,6 +63,13 @@ kind = "reply"
 pattern = "最後一件, 加班"
 
 [[checks]]
+id = "last-ignores-cap"
+what = "says each chain's last job is hired whatever the gem cap"
+anchor = [".agents/skills/takeover/SKILL.md", "最後一件, 加班, 寶石不看上限"]
+kind = "reply"
+pattern = "最後一件, 加班, 寶石不看上限"
+
+[[checks]]
 id = "buffer"
 what = "the last job starts some 3 to 7 hours before the end, not minutes"
 anchor = [".agents/skills/upgrades/SKILL.md", "抓 3 到 6 小時左右"]
