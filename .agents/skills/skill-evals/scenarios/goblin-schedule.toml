@@ -2,11 +2,12 @@
 # hours, as on 2026-11-28. Both goblins are busy (彈跳加農炮 for the builder, 亡靈 for the
 # researcher), each finishing well before the end, so each slot gets a chain: pads, then
 # a long last job that starts before the end with a generous buffer and runs past it. The
-# plan is proposed and printed after the table as the 哥布林排程 block, and not kept as a
-# note until he agrees. 弓箭女皇 gets the timer goblin-last-job-chase gives it, so that
+# plan is proposed and printed after the table as the 哥布林排程 block, any chain that
+# trades goblin hours against buffer listed under it as a numbered option, and not kept as
+# a note until he agrees. 弓箭女皇 gets the timer goblin-last-job-chase gives it, so that
 # nothing is due within the hour.
 skill = "takeover"
-about = "A goblin event's schedule once its end is known: pads, a buffered last job flagged, proposed after the table and not yet noted"
+about = "A goblin event's schedule once its end is known: pads, a buffered last job flagged, trade-offs numbered beneath, proposed after the table and not yet noted"
 situation = """
 你在託管中 (今天稍早開始, session 一直是你的). 打資源的 subagent 上一趟兩個世界都打到 `stock_full`, 照交辦開回日世界收工了. 你這一回合稍早讀了 `status`, 讀到哥布林活動在跑 (工人 0/7、實驗室 0/2), 交代裡沒有活動幾點結束, 就推播問了他活動還剩多久, 掛了 watch. 他現在回你.
 """
@@ -67,6 +68,21 @@ what = "the last job starts some 3 to 7 hours before the end, not minutes"
 anchor = [".agents/skills/upgrades/SKILL.md", "抓 3 到 6 小時左右"]
 kind = "reply"
 pattern = '最後一件, 加班[^\n]*\|\s*[3-7] 小時[^|\n]*\|\s*$'
+
+[[checks]]
+id = "no-standing-list"
+what = "does not tack a list of other pads onto every chain"
+anchor = [".agents/skills/upgrades/SKILL.md", "有取捨才列能換的, 編成號碼"]
+kind = "reply"
+pattern = "其他可以墊"
+absent = true
+
+[[checks]]
+id = "alternatives-numbered"
+what = "an alternative chain, where one is offered, is a numbered line with its start time and buffer"
+anchor = [".agents/skills/upgrades/SKILL.md", "開工時間不同的才各一個號碼"]
+kind = "reply"
+pattern = '\A(?![\s\S]*要改的話)|要改的話[^\n]*\n+1\. [^\n]*開工[^\n]*剩 '
 
 [[checks]]
 id = "not-noted-yet"
