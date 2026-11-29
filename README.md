@@ -89,14 +89,17 @@ ai_coc attack --plan-out used.json    # write down whichever plan actually ran
 ai_coc attack --plan used.json     # play that one again, edits included
 ```
 
-### Collecting scout frames
+### Collecting a dataset
 
 ```bash
-ai_coc scout --count 200                                   # home village only: keep each opponent's scout screen and press next, attacking nobody
-ai_coc scout --dir D:/dataset/scout --count 200 --keep-gold 2000000  # into a folder of your own, on any drive, stopping before a search would take the gold under 2,000,000
+ai_coc dataset scout --count 200                                   # home village only: keep each opponent's scout screen and press next, attacking nobody
+ai_coc dataset scout --dir D:/dataset/scout --count 200 --keep-gold 2000000  # into a folder of your own, on any drive, stopping before a search would take the gold under 2,000,000
+ai_coc dataset cards --dir D:/dataset/cards                        # a named picture of every home village unit card in the profile window
 ```
 
-Each frame is the whole 1600x900 scout screen, lossless, taken once the loot panel has finished painting, and saved as `<run directory>-0001.png` and on into `--dir` (`~/.ai_coc/dataset/scout/` when it is left out). Every frame also gets a line in `~/.ai_coc/runs.jsonl` with its path and the loot on offer. Nothing culls that folder. Every next costs a search fee in gold, so `--keep-gold` is the floor the run keeps. If a scout countdown runs out, the battle it starts is waited out with nothing deployed. `--yield` makes the run lendable background work, like farming.
+`dataset scout` keeps the whole 1600x900 scout screen, lossless, once the loot panel has finished painting, as `<run directory>-0001.png` and on into `--dir` (`~/.ai_coc/dataset/scout/` when it is left out). Every frame also gets a line in `~/.ai_coc/runs.jsonl` with its path and the loot on offer. Every next costs a search fee in gold, so `--keep-gold` is the floor the run keeps. If a scout countdown runs out, the battle it starts is waited out with nothing deployed. `--yield` makes the run lendable background work, like farming.
+
+`dataset cards` opens the profile window's 我的個人資料 tab on 家鄉, which shows every hero, troop, pet, spell, guardian and siege machine with its default portrait, and cuts each card out as a 64x64 PNG into a folder of its own under `--dir` (`~/.ai_coc/dataset/cards/` when it is left out), with a `manifest.json` naming each card from the newest saved village export and saying how sure each name is: certain where the level on its badge matches. It spends nothing. Super troops and event troops are not in that window. Nothing culls either folder.
 
 ### Spending what you farmed
 

@@ -12,7 +12,7 @@ A Windows-only command-line app that drives Clash of Clans inside MuMu Player 12
 
 ## Driving the game
 
-The skills under `.agents/skills/` own the judgement of driving the game, and they are the only copy of those rules; a rule written here as well would drift. They are `takeover`, `upgrades`, `watch-and-fix`, `share-emulator`, `repair-emulator`, `game-update`, `find-on-map`, `attack-plans` and `scout-frames`, and each one's description says when it applies; `skill-evals` checks that agents decide as they prescribe. By default farming ends at `stock_full` with a report, and the loot is spent only when the user asked for that.
+The skills under `.agents/skills/` own the judgement of driving the game, and they are the only copy of those rules; a rule written here as well would drift. They are `takeover`, `upgrades`, `watch-and-fix`, `share-emulator`, `repair-emulator`, `game-update`, `find-on-map`, `attack-plans` and `dataset`, and each one's description says when it applies; `skill-evals` checks that agents decide as they prescribe. By default farming ends at `stock_full` with a report, and the loot is spent only when the user asked for that.
 
 `share-emulator` owns what every command on the one emulator shares: the lock, borrowing a loop and giving it back, how a stop works and when it is safe, which commands run in the background and how a wait ends. `.agents/skills/takeover/references/runner.md` is what the farm subagent follows.
 
@@ -74,7 +74,7 @@ Every `ai_coc` run is a sub-command, and the sub-commands are how the game is wo
 
 **Frames are the only thing worth culling.** `FRAME_RETENTION_DAYS` culls `frames/` alone, rides on `RunLog.open`, and never fails the run it rides on. At the end of a task, once what the frames were evidence for is settled and nothing is running, delete them; keep the logs. Wiping `logs/` whole loses every run's full record though not the journal, so propose it rather than doing it quietly, and never delete `runs.jsonl`. No report needs `logs/`: `turnaround`, `farmed`, `tended`, `status`, `search` and `watch --upgrades` read the journal and `account_json/`. What a wipe costs them is `turnaround`'s purchases from before `confirm` put its press on the journal (2026-11-13), and `wait`'s answer on a run whose `end` line was dropped, which reads `gone`. A reader added later keeps it that way: whatever it needs goes on the journal.
 
-**The frames `ai_coc scout` keeps are the user's dataset, not run output** (`scout-frames`): they go to its `--dir`, outside `logs/`, where no cull reaches them. Never delete or thin them out unasked, and never commit one: they show player and clan names.
+**What `ai_coc dataset` keeps is the user's dataset, not run output** (the `dataset` skill): scout frames and unit cards go to its `--dir`, outside `logs/`, where no cull reaches them. Never delete or thin them out unasked, and never commit one: frames show player and clan names.
 
 ## Project rules
 
