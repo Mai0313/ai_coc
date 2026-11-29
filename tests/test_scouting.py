@@ -1,4 +1,4 @@
-"""`ai_coc scout`: opponent after opponent kept as a frame, none of them attacked."""
+"""`ai_coc dataset scout`: opponent after opponent kept as a frame, none of them attacked."""
 
 from __future__ import annotations
 

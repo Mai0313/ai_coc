@@ -38,6 +38,7 @@ from ai_coc.models import (
     MapEdge,
     Sailing,
     BaseGrid,
+    CardTile,
     FrameLog,
     HoldStop,
     LoanStop,
@@ -45,6 +46,7 @@ from ai_coc.models import (
     ProbeRay,
     AppConfig,
     AttackRun,
+    CardPanel,
     ExportRow,
     LockEvent,
     LostLogin,
@@ -56,6 +58,7 @@ from ai_coc.models import (
     StateFile,
     WatchStop,
     AttackPlan,
+    CardColumn,
     CartReport,
     DrawReport,
     HelperName,
@@ -72,6 +75,8 @@ from ai_coc.models import (
     WaitReport,
     AdbEndpoint,
     BoostReport,
+    CardSection,
+    CardsReport,
     CartOutcome,
     DrawOptions,
     DrawOutcome,
@@ -95,6 +100,9 @@ from ai_coc.models import (
     AttackReport,
     AttackSeries,
     BoostOutcome,
+    CardManifest,
+    CardsOptions,
+    CardsOutcome,
     DonateReport,
     EmulatorStop,
     ExportReport,
@@ -169,7 +177,14 @@ from ai_coc.models import (
     labelled,
 )
 from ai_coc.drawing import GHOST, legend, row_line, draw_plan
-from ai_coc.constants import LOG_DIR, STATE_PATH, COC_PACKAGE, SCOUT_DATASET, ACCOUNT_JSON_DIR
+from ai_coc.constants import (
+    LOG_DIR,
+    STATE_PATH,
+    COC_PACKAGE,
+    CARDS_DATASET,
+    SCOUT_DATASET,
+    ACCOUNT_JSON_DIR,
+)
 from ai_coc.adapters.ai import GeminiClient
 from ai_coc.adapters.adb import ZOOM_PINCHES, AdbController, AdbControlError
 from ai_coc.parsers.clan import donatable_cards
@@ -226,6 +241,19 @@ from ai_coc.parsers.scout import (
 )
 from ai_coc.parsers.world import current_world
 from ai_coc.adapters.config import ConfigStore, gemini_key
+from ai_coc.parsers.profile import (
+    HOME_TAB,
+    PROFILE_TAB,
+    home_open,
+    card_units,
+    name_cards,
+    read_cards,
+    card_panels,
+    profile_open,
+    scroll_shift,
+    card_pictures,
+    scrolled_to_end,
+)
 from ai_coc.parsers.village import (
     ROLES,
     SPEED_UPS,
@@ -2939,7 +2967,7 @@ def attack(
     return AttackRun(ending=ending, rounds=series)
 
 
-# Why a `scout` run ended, for the person or agent reading its answer.
+# Why a `dataset scout` run ended, for the person or agent reading its answer.
 SCOUT_LINES: dict[ScoutOutcome, str] = {
     "collected": "存到要的張數了",
     "gold_floor": "再搜一次,金幣就會低於 --keep-gold,先停",
@@ -2959,7 +2987,7 @@ SCOUT_LINES: dict[ScoutOutcome, str] = {
 
 
 def scout_text(report: ScoutReport) -> str:
-    """A `scout` run as its answer prints it: what it kept and where, the gold it took, and why it ended."""
+    """A `dataset scout` run as its answer prints it: what it kept and where, the gold it took, and why it ended."""
     lines = [f"存了 {report.saved} 張偵察畫面到 {report.folder}"]
     if report.gold_before is not None and report.gold_after is not None:
         lines.append(
@@ -2999,6 +3027,256 @@ def scout(
         keep_gold=options.keep_gold,
         should_stop=should_stop,
     ).collect()
+
+
+# `dataset cards` reaches the profile window the way `status` does, by the
+# avatar, and reads its 我的個人資料 tab on 家鄉. Measured by hand on
+# 2026-11-29, one swipe of this brings 部隊 and 英雄 whole on screen and a
+# second the bottom of the scroll; more cost nothing, since the walk stops at
+# the first swipe that moves nothing.
+CARD_SWIPE = ((1050, 800), (1050, 360))
+CARD_SWIPES = 6
+# The sections each column of the tab holds, top to bottom. Whatever stands
+# above them (the town hall, the profile's head) is no section, so they are the
+# last three in each column, counted up from the bottom of the scroll.
+CARD_COLUMNS: dict[CardColumn, tuple[CardSection, ...]] = {
+    "left": ("heroes", "pets", "guardians"),
+    "right": ("units", "spells", "siege_machines"),
+}
+# The sections as the tab heads them, in the order an answer lists them.
+CARD_SECTION_NAMES: dict[CardSection, str] = {
+    "heroes": "英雄",
+    "units": "部隊",
+    "pets": "戰寵",
+    "spells": "法術",
+    "guardians": "守衛",
+    "siege_machines": "攻城機器",
+}
+# Why a `dataset cards` run ended, for whoever reads its answer.
+CARDS_LINES: dict[CardsOutcome, str] = {
+    "collected": "六區都切到了",
+    "partial": "有幾區沒有整區出現在畫面上,沒切到",
+    "no_village": "遊戲沒有停在村莊畫面,沒有打開個人資料",
+    "window_shut": "點了頭像,但個人資料視窗沒有打開",
+    "profile_shut": "點了「我的個人資料」分頁,但它沒有打開",
+    "home_shut": "點了「家鄉」,但畫面沒有換到家鄉",
+    "no_bottom": f"滑了 {CARD_SWIPES} 次還沒到底,認不出哪一區是哪一區,沒有切",
+    "lost_scroll": "滑動前後的兩張畫面對不起來,可能有東西蓋住了視窗,沒有切",
+    "unwritable": "資料夾寫不進去",
+}
+
+
+def cards_text(report: CardsReport) -> str:
+    """A `dataset cards` run as its answer prints it: how many cards of each section and where, how sure their names are, and why it ended."""
+    lines = [f"存了 {sum(report.sections.values())} 張卡片到 {report.folder}"]
+    if report.sections:
+        lines.append(
+            "、".join(
+                f"{name} {report.sections[section]}"
+                for section, name in CARD_SECTION_NAMES.items()
+                if section in report.sections
+            )
+        )
+    if report.missing:
+        lines.append(
+            "沒切到: " + "、".join(CARD_SECTION_NAMES[section] for section in report.missing)
+        )
+    if report.locked:
+        lines.append(f"其中 {report.locked} 張還沒解鎖,是灰色的")
+    if report.doubtful:
+        lines.append(f"{len(report.doubtful)} 張已解鎖的名字不確定:")
+        lines.extend(
+            f"  {tile.file}: "
+            + (f"照順序是 {tile.zh or tile.en} ({tile.en})" if tile.data_id else "對不上任何單位")
+            + f",徽章讀到 {'讀不到' if tile.level is None else tile.level}"
+            for tile in report.doubtful
+        )
+    if report.sections:
+        lines.append(
+            f"名字跟等級對照 {report.exported_at} 的村莊匯出"
+            if report.exported_at
+            else "沒有存下的村莊匯出可以對照等級,名字只照順序排"
+        )
+    lines.append(CARDS_LINES[report.outcome])
+    return "\n".join(lines)
+
+
+def cards(options: CardsOptions, frames: FrameLog) -> CardsReport:
+    """Keep a picture of every home village unit card the profile window shows, each named from the newest saved export.
+
+    The window's 我的個人資料 tab lists every unit with its default portrait,
+    in colour unless locked, which makes it the reference set for a card
+    detector. Nothing is spent and nothing is tapped but the avatar, the tab,
+    家鄉 and the window's X; the swipes scroll the tab. Each run gets a folder
+    of its own under `options.folder`, named for its run directory, holding a
+    PNG per card, the frames they were cut from and `manifest.json`.
+    """
+    folder = (options.folder or CARDS_DATASET) / frames.directory.parent.name
+    adb = _controller(frames)
+    display = _settle_game(adb, WORLD_SETTLE_POLLS, park=False)
+    if display is None:
+        return CardsReport(outcome="no_village", folder=folder)
+    try:
+        shots, shifts, failed = _card_frames(adb, display)
+    finally:
+        # Only where it is up: with none, that place is the gold bar.
+        if window_open(adb.screenshot(display, "profile-left")):
+            adb.tap(*CLOSE_SETTINGS, display)
+    if failed is not None:
+        report = CardsReport(outcome=failed, folder=folder)
+    else:
+        found = _card_sections(shots, shifts)
+        missing = [section for section in CARD_SECTION_NAMES if section not in found]
+        outcome: CardsOutcome = "partial" if missing else "collected"
+        try:
+            manifest = (
+                _keep_cards(folder, shots, found, _last_export().export, _tables(adb))
+                if found
+                else None
+            )
+        except OSError:
+            logger.warning("The cards would not write to %s", folder, exc_info=True)
+            manifest, outcome = None, "unwritable"
+        tiles = manifest.tiles if manifest else []
+        report = CardsReport(
+            outcome=outcome,
+            folder=folder,
+            manifest=folder / "manifest.json" if manifest else None,
+            sections={
+                section: sum(tile.section == section for tile in tiles)
+                for section in CARD_SECTION_NAMES
+                if section in found and manifest
+            },
+            missing=missing,
+            locked=sum(tile.locked for tile in tiles),
+            doubtful=[tile for tile in tiles if tile.certainty != "certain" and not tile.locked],
+            exported_at=manifest.exported_at if manifest else None,
+        )
+    logger.info("Cards: %s", cards_text(report).replace("\n", "; "))
+    return report
+
+
+def _card_frames(
+    adb: AdbController, display: DisplayTarget
+) -> tuple[list[bytes], list[int], CardsOutcome | None]:
+    """Open the profile window on 我的個人資料's 家鄉 and swipe it to the bottom, keeping a frame at each stop.
+
+    Every tap is confirmed before the next, since each aims at a fixed place on
+    a window that may not have opened, and the window keeps whichever tab and
+    button were last open. The frames come back with how far the content moved
+    between each two; the bottom is a swipe that moves nothing onto a frame
+    showing the picture that closes the tab, and a swipe that moves nothing
+    elsewhere was ignored and is made again.
+    """
+    adb.tap(*PROFILE_AVATAR, display)
+    time.sleep(PAGE_SETTLE)
+    if not window_open(adb.screenshot(display, "profile")):
+        return [], [], "window_shut"
+    adb.tap(*PROFILE_TAB, display)
+    time.sleep(PAGE_SETTLE)
+    if not profile_open(adb.screenshot(display, "profile-tab")):
+        return [], [], "profile_shut"
+    adb.tap(*HOME_TAB, display)
+    time.sleep(PAGE_SETTLE)
+    shots = [adb.screenshot(display, "cards")]
+    if not home_open(shots[0]):
+        return [], [], "home_shut"
+    shifts: list[int] = []
+    for _ in range(CARD_SWIPES):
+        adb.swipe(*CARD_SWIPE, SWIPE_TIME, display)
+        time.sleep(PRESS_SETTLE)
+        shot = adb.screenshot(display, "cards")
+        shift = scroll_shift(shots[-1], shot)
+        if shift is None:
+            return shots, shifts, "lost_scroll"
+        if shift == 0 and scrolled_to_end(shot):
+            return shots, shifts, None
+        if shift:
+            shots.append(shot)
+            shifts.append(shift)
+    return shots, shifts, "no_bottom"
+
+
+def _card_sections(
+    shots: list[bytes], shifts: list[int]
+) -> dict[CardSection, tuple[int, CardPanel]]:
+    """Which section each section seen whole is, and on which frame, counted up from the bottom of each column.
+
+    Every frame's sections are put where they stand on the last frame, which
+    shows the bottom of the scroll, so the views of one section on several
+    frames overlap and fold into one; the last three in each column are its
+    sections. One never seen whole, or seen whole with no tile cut from it, is
+    left out.
+    """
+    seen = [
+        (index, panel, panel.top - sum(shifts[index:]), panel.bottom - sum(shifts[index:]))
+        for index, png in enumerate(shots)
+        for panel in card_panels(png)
+    ]
+    found: dict[CardSection, tuple[int, CardPanel]] = {}
+    for column, sections in CARD_COLUMNS.items():
+        slots: list[tuple[int, tuple[int, CardPanel] | None]] = []
+        for index, panel, top, bottom in sorted(
+            (one for one in seen if one[1].column == column), key=lambda one: one[2]
+        ):
+            view = (index, panel) if panel.boxes else None
+            if slots and top < slots[-1][0]:
+                slots[-1] = (max(slots[-1][0], bottom), slots[-1][1] or view)
+            else:
+                slots.append((bottom, view))
+        for section, (_, view) in zip(reversed(sections), reversed(slots), strict=False):
+            if view is not None:
+                found[section] = view
+    return found
+
+
+def _keep_cards(
+    folder: Path,
+    shots: list[bytes],
+    found: dict[CardSection, tuple[int, CardPanel]],
+    export: VillageExport | None,
+    tables: GameEntities | None,
+) -> CardManifest:
+    """Write each card, the frames they were cut from and the manifest naming them into the run's folder."""
+    folder.mkdir(parents=True, exist_ok=True)
+    tiles: list[CardTile] = []
+    for section in CARD_SECTION_NAMES:
+        if section not in found:
+            continue
+        index, panel = found[section]
+        frame = f"frame-{index}.png"
+        if not (folder / frame).exists():
+            (folder / frame).write_bytes(shots[index])
+        reads = read_cards(shots[index], panel.boxes)
+        named = name_cards(reads, card_units(section, export, tables))
+        pictures = card_pictures(shots[index], panel.boxes)
+        for n, (box, (locked, level), (unit, certainty), picture) in enumerate(
+            zip(panel.boxes, reads, named, pictures, strict=True), 1
+        ):
+            file = f"{section}-{n:02d}.png"
+            (folder / file).write_bytes(picture)
+            tiles.append(
+                CardTile(
+                    section=section,
+                    file=file,
+                    data_id=unit.data_id if unit else None,
+                    zh=unit.zh if unit else None,
+                    en=unit.en if unit else None,
+                    level=level,
+                    locked=locked,
+                    certainty=certainty,
+                    frame=frame,
+                    box=box,
+                )
+            )
+    manifest = CardManifest(
+        run=folder.name,
+        exported_at=export.exported_at if export else None,
+        game_version=tables.game_version if tables else None,
+        tiles=tiles,
+    )
+    (folder / "manifest.json").write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
+    return manifest
 
 
 # Only ever used to build the line a person reads; `outcome` is what a caller
@@ -5387,6 +5665,7 @@ def answer_text(answer: BaseModel, within: int | None = None) -> str | None:
     texts: dict[type[BaseModel], Callable[..., str]] = {
         AttackRun: attack_text,
         ScoutReport: scout_text,
+        CardsReport: cards_text,
         FarmedReport: farmed_report_text,
         TendedReport: tended_text,
         GrowthReport: growth_text,

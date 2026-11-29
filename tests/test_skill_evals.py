@@ -21,7 +21,7 @@ import importlib.util
 
 import pytest
 
-from ai_coc import commands
+from ai_coc import cli, commands
 from ai_coc.models import StatusReport
 
 if TYPE_CHECKING:
@@ -348,3 +348,9 @@ def test_a_brief_file_is_found_by_its_pattern_and_judged_line_by_line(tmp_path: 
         tmp_path,
     )[0]
     assert evals.judge(_check(kind="exists", file="push.md", absent=True), [], "", tmp_path)[0]
+
+
+def test_the_stand_in_knows_the_defaults_of_a_dataset_sub_command() -> None:
+    """A run goes by `dataset-<name>`, which is no top-level sub-command."""
+    assert standin._defaults(cli._parser(), "dataset-cards")["folder"] is None
+    assert standin._defaults(cli._parser(), "dataset-scout")["count"] == 100

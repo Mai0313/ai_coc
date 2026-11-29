@@ -35,6 +35,7 @@ from ai_coc.models import (
     DrawOptions,
     UpgradeRole,
     AttackSeries,
+    CardsOptions,
     ExportReport,
     HelperAction,
     RestartScope,
@@ -130,7 +131,8 @@ WITHOUT_CLAIM = (*(name for name in NO_SCREEN if name != "hold"), "capture")
 # reads `result.json`, which is the model whatever the terminal was shown.
 TEXT_ANSWERS = (
     "attack",
-    "scout",
+    "dataset-scout",
+    "dataset-cards",
     "status",
     "growth",
     "turnaround",
@@ -152,10 +154,6 @@ COMMANDS = (
         "操作遊戲",
         (
             ("attack", "進攻遊戲當下所在的村莊，預設打一輪"),
-            (
-                "scout",
-                "只在日世界搜尋、不進攻：每個對手的偵察畫面存一張，再按下一個，存到 --count 張；每按一次付一次搜尋費",
-            ),
             ("collect", "收掉採集器裡的資源；在夜世界收的是聖水車"),
             ("donate", "部落有人要兵就捐"),
             ("world", "看遊戲停在日世界還是夜世界，加 --day 或 --night 就開船過去"),
@@ -271,7 +269,22 @@ COMMANDS = (
                 "decision",
                 "不碰遊戲，拿一張圖問 Gemini Decisions API 一個是非題，印 yes 或 no 跟花了幾秒；試用中，沒有任何流程用它",
             ),
+            ("dataset", "收集訓練用的圖：scout 存對手的偵察畫面，cards 存個人資料裡每張兵種卡片"),
         ),
+    ),
+)
+
+# `dataset`'s own sub-commands, one per kind of picture collected. A run of one
+# goes by `dataset-<name>`: its run directory, its claim and its journal lines.
+DATASET = (
+    (
+        "scout",
+        "只在日世界搜尋、不進攻：每個對手的偵察畫面存一張，再按下一個，存到 --count 張；每按一次付一次搜尋費",
+    ),
+    (
+        "cards",
+        "打開個人資料的「我的個人資料」，家鄉的英雄、部隊、戰寵、法術、守衛、攻城機器每張卡片存一張圖，"
+        "對上最新那份村莊匯出的名稱和等級；不花資源",
     ),
 )
 
@@ -420,8 +433,22 @@ def _watch_flags(
     )
 
 
-def _scout_flags(scouter: argparse.ArgumentParser) -> None:
-    """`scout` searches like `attack` and keeps frames instead of fighting; its own function for the reason `_watch_flags` is."""
+def _dataset_flags(collector: argparse.ArgumentParser) -> None:
+    """`dataset` is a heading over its own sub-commands: `scout` searches like `attack` and keeps frames instead of fighting, `cards` reads the profile window.
+
+    Its own function for the reason `_watch_flags` is.
+    """
+    ways = collector.add_subparsers(dest="dataset", metavar="<收集>", required=True)
+    for name, note in DATASET:
+        ways.add_parser(name, help=note, description=note).set_defaults(command=f"dataset-{name}")
+    scouter, carder = ways.choices["scout"], ways.choices["cards"]
+    carder.add_argument(
+        "--dir",
+        dest="folder",
+        type=Path,
+        metavar="資料夾",
+        help="在這裡為這一次開一個資料夾，放卡片圖、切圖用的畫面跟 manifest.json；不給是 ~/.ai_coc/dataset/cards/",
+    )
     scouter.add_argument(
         "--dir",
         dest="folder",
@@ -667,7 +694,8 @@ def _parser() -> argparse.ArgumentParser:
         "開船到夜世界",
     )
     _watch_flags(sub.choices["watch"], sub.choices["stop"], sub.choices["wait"])
-    _scout_flags(sub.choices["scout"])
+    _dataset_flags(sub.choices["dataset"])
+    leaves = _leaves(parser)
     _note_flags(sub.choices["note"])
     _growth_flags(sub.choices["growth"])
     _search_flags(sub.choices["search"])
@@ -725,7 +753,7 @@ def _parser() -> argparse.ArgumentParser:
         "--within", type=int, metavar="小時", help="表上只列這麼多小時內好的，之後的併成一行"
     )
     for name in TEXT_ANSWERS:
-        sub.choices[name].add_argument(
+        leaves[name].add_argument(
             "--json", action="store_true", help="印 JSON（跟 result.json 一樣），不印給人看的文字"
         )
     sub.choices["gamedata"].add_argument(
@@ -745,9 +773,24 @@ def _parser() -> argparse.ArgumentParser:
         metavar="秒",
         help="這次之後保留多久；不給是兩分鐘，最多十分鐘",
     )
-    for name, one in sub.choices.items():
+    for name, one in leaves.items():
         _shared_flags(name, one)
     return parser
+
+
+def _leaves(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
+    """Every sub-command that runs, by the name its run goes by: `dataset`'s own as `dataset-<name>`."""
+    leaves = _sub_commands(parser)
+    leaves.update({
+        f"dataset-{name}": one for name, one in _sub_commands(leaves.pop("dataset")).items()
+    })
+    return leaves
+
+
+def _sub_commands(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
+    """A parser's sub-commands by name."""
+    [sub] = [one for one in parser._actions if isinstance(one, argparse._SubParsersAction)]  # noqa: SLF001 - argparse has no public way to list sub-commands
+    return dict(sub.choices)
 
 
 def _shared_flags(name: str, command: argparse.ArgumentParser) -> None:
@@ -844,9 +887,10 @@ def _answer(arguments: argparse.Namespace, run: RunLog) -> BaseModel | str:
             ),
             run.frames,
         ),
-        "scout": lambda: commands.scout(
+        "dataset-scout": lambda: commands.scout(
             ScoutOptions(folder=a.folder, count=a.count, keep_gold=a.keep_gold), run.frames
         ),
+        "dataset-cards": lambda: commands.cards(CardsOptions(folder=a.folder), run.frames),
         "stop": lambda: commands.stop(_caller(a), a.target),
         "hold": lambda: commands.hold(a.seconds),
         "giveback": lambda: commands.giveback(_caller(a)),
@@ -1088,8 +1132,8 @@ def _check_attack(parser: argparse.ArgumentParser, arguments: argparse.Namespace
     """`--since` counts stars toward `--until-stars`, so alone it would count toward nothing."""
     if arguments.command == "attack" and arguments.since and not arguments.until_stars:
         parser.error("attack 的 --since 要跟 --until-stars 一起給")
-    if arguments.command == "scout" and arguments.count < 1:
-        parser.error("scout 的 --count 至少要 1")
+    if arguments.command == "dataset-scout" and arguments.count < 1:
+        parser.error("dataset scout 的 --count 至少要 1")
 
 
 def main() -> int:

@@ -1358,7 +1358,7 @@ class AttackRun(BaseModel):
 
 
 class ScoutOptions(BaseModel):
-    """What one `scout` command was told: where its frames go, how many, and the gold it keeps.
+    """What one `dataset scout` command was told: where its frames go, how many, and the gold it keeps.
 
     `folder` None is `SCOUT_DATASET`. `keep_gold` is the gold no search may
     take the village under; 0 keeps none.
@@ -1369,7 +1369,7 @@ class ScoutOptions(BaseModel):
     keep_gold: int = 0
 
 
-# How a `scout` run ended. `collected` is the frames asked for kept,
+# How a `dataset scout` run ended. `collected` is the frames asked for kept,
 # `gold_floor` the next search's fee about to take the gold under `keep_gold`,
 # `gold_unread` a run with a floor whose gold is not known (never read, or not
 # read before any fee was seen), `stopped` the state
@@ -1397,7 +1397,7 @@ ScoutOutcome = Literal[
 
 
 class ScoutReport(BaseModel):
-    """What one `scout` command answers: the frames it kept, where, and the gold its searches took.
+    """What one `dataset scout` command answers: the frames it kept, where, and the gold its searches took.
 
     `gold_before` is the gold on the village before the first search and
     `gold_after` the last reading, either None where the gold was not known.
@@ -1412,6 +1412,117 @@ class ScoutReport(BaseModel):
     gold_after: int | None = None
     forced: int = 0
     unwritten: int = 0
+
+
+# The profile tab's two columns of unit cards.
+CardColumn = Literal["left", "right"]
+# A section of unit cards, by the name its rows carry in the village export.
+CardSection = Literal["heroes", "units", "pets", "spells", "guardians", "siege_machines"]
+# How sure a card's name is. `certain` is a card whose badge reads the level the
+# export gives the unit its place in the order names; `unsure` one named by its
+# place alone (its badge did not read or disagreed, or it is locked and has
+# none); `unknown` one no unit's place lines up with.
+CardCertainty = Literal["certain", "unsure", "unknown"]
+
+
+class CardPanel(BaseModel):
+    """One section of unit cards as a frame of the profile tab shows it.
+
+    `top` and `bottom` are its first row's top and last row's bottom on
+    screen, `whole` whether the frame shows all of its rows, and `boxes` its
+    tiles (64x64, on screen, row by row) where it does.
+    """
+
+    column: CardColumn
+    top: int
+    bottom: int
+    whole: bool
+    boxes: list[tuple[int, int, int, int]] = Field(default_factory=list)
+
+
+class CardUnit(BaseModel):
+    """One unit a section of the tab can show, in the place the tab shows it: its names, and its level in the village, None while locked."""
+
+    data_id: int
+    zh: str | None = None
+    en: str | None = None
+    level: int | None = None
+
+
+class CardTile(BaseModel):
+    """One card `dataset cards` kept: its file, what it is, and where it was cut from.
+
+    `level` is what its badge reads, None where it does not; `data_id`, `zh`
+    and `en` the unit its place lines up with, None for `unknown`. `frame` is
+    the file beside the manifest the tile was cut from, `box` where.
+    """
+
+    section: CardSection
+    file: str
+    data_id: int | None = None
+    zh: str | None = None
+    en: str | None = None
+    level: int | None = None
+    locked: bool = False
+    certainty: CardCertainty
+    frame: str
+    box: tuple[int, int, int, int]
+
+
+class CardManifest(BaseModel):
+    """`manifest.json` beside a `dataset cards` run's tiles.
+
+    `exported_at` is the village export the names came from and
+    `game_version` the tables', each None where there was none to read.
+    """
+
+    run: str
+    exported_at: str | None = None
+    game_version: str | None = None
+    tiles: list[CardTile] = Field(default_factory=list)
+
+
+class CardsOptions(BaseModel):
+    """What one `dataset cards` command was told: where its run's folder goes, `CARDS_DATASET` for None."""
+
+    folder: Path | None = None
+
+
+# How a `dataset cards` run ended. `collected` is every section cut, `partial`
+# some, the rest naming the step that failed: no village to start from, the
+# window, its 我的個人資料 tab or its 家鄉 button not showing after the tap,
+# the scroll never reaching the bottom, two frames no shift lines up, a folder
+# that would not take the files.
+CardsOutcome = Literal[
+    "collected",
+    "partial",
+    "no_village",
+    "window_shut",
+    "profile_shut",
+    "home_shut",
+    "no_bottom",
+    "lost_scroll",
+    "unwritable",
+]
+
+
+class CardsReport(BaseModel):
+    """What one `dataset cards` command answers: how many cards of each section it kept, where, and how sure their names are.
+
+    `folder` is the run's own folder and `manifest` the file naming every
+    tile, None where nothing was written. `missing` is the sections not cut,
+    `locked` how many cards are grey, `doubtful` the unlocked cards whose names
+    are not `certain`, and `exported_at` the export the names came from.
+    """
+
+    outcome: CardsOutcome
+    folder: Path
+    manifest: Path | None = None
+    sections: dict[CardSection, int] = Field(default_factory=dict)
+    missing: list[CardSection] = Field(default_factory=list)
+    locked: int = 0
+    doubtful: list[CardTile] = Field(default_factory=list)
+    exported_at: str | None = None
 
 
 class FarmedVillage(BaseModel):
@@ -2737,7 +2848,7 @@ class RoundEvent(BaseModel):
 
 
 class ScoutKept(BaseModel):
-    """One scout frame `ai_coc scout` kept: the file, the loot on offer, and the village's own gold on it."""
+    """One scout frame `ai_coc dataset scout` kept: the file, the loot on offer, and the village's own gold on it."""
 
     event: Literal["scout"] = "scout"
     frame: Path

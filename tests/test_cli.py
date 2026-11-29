@@ -55,7 +55,8 @@ FRAMES = Path(__file__).parent / "frames"
 # added without a line here fails rather than going untested.
 MINIMAL: dict[str, list[str]] = {
     "attack": [],
-    "scout": [],
+    "dataset-scout": [],
+    "dataset-cards": [],
     "stop": [],
     "giveback": [],
     "hold": [],
@@ -93,16 +94,27 @@ MINIMAL: dict[str, list[str]] = {
 
 
 def _args(*line: str) -> argparse.Namespace:
+    """The line parsed, a run's name for one of `dataset`'s sub-commands (`dataset-scout`) spelt as typed."""
+    if line and line[0].startswith("dataset-"):
+        line = (*line[0].split("-", 1), *line[1:])
     return _parser().parse_args(list(line))
 
 
 class ParserTests(unittest.TestCase):
     def test_every_sub_command_parses_and_none_is_missing_from_this_list(self) -> None:
-        parser = _parser()
-        [group] = [a for a in parser._actions if isinstance(a, argparse._SubParsersAction)]
-        assert set(group.choices) == set(MINIMAL)
+        assert set(cli._leaves(_parser())) == set(MINIMAL)
         for name, extra in MINIMAL.items():
-            assert parser.parse_args([name, *extra]).command == name
+            assert _args(name, *extra).command == name
+
+    def test_dataset_is_only_a_heading_over_its_own_sub_commands(self) -> None:
+        with patch("sys.stderr", new_callable=io.StringIO), pytest.raises(SystemExit):
+            _args("dataset")
+        leaves = cli._leaves(_parser())
+        for name, note in cli.DATASET:
+            assert leaves[f"dataset-{name}"].description == note, name
+        # The old top-level spelling is gone.
+        with patch("sys.stderr", new_callable=io.StringIO), pytest.raises(SystemExit):
+            _parser().parse_args(["scout"])
 
     def test_listprice_names_one_village(self) -> None:
         assert _args("listprice", "--night").world == "night"
@@ -448,7 +460,7 @@ class DispatchTests(unittest.TestCase):
         for name, extra in MINIMAL.items():
             if name in NO_SCREEN:
                 continue
-            with patch.object(commands, name) as ran:
+            with patch.object(commands, name.removeprefix("dataset-")) as ran:
                 _answer(_args(name, *extra), self.run)
             assert any(arg is self.run.frames for arg in ran.call_args.args), name
 
