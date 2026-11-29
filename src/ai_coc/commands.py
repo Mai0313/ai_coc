@@ -207,7 +207,9 @@ from ai_coc.parsers.home import (
 )
 from ai_coc.adapters.mumu import MuMuAdapter
 from ai_coc.parsers.scout import (
+    COUNT_TOP,
     ORE_SHIFT,
+    CARD_BOTTOM,
     SEARCH_HOME,
     TOPUP_CLOSE,
     EVENT_NOTICE_CLOSE,
@@ -6734,11 +6736,11 @@ def detect_text(report: DetectReport) -> str:
         f"畫面 {report.frame}",
         f"只認{WORLD_NAMES[report.world]}的"
         if report.world
-        else "日夜兩個世界的都認: 沒給 --day 或 --night, 畫面上也沒有日世界的可掠奪資源面板",
+        else "日夜兩個世界的都認: 沒給 --day 或 --night, 畫面上也看不出是哪個世界",
     ]
     if not report.found:
         return "\n".join([*shown, "什麼都沒認出來"])
-    shown.append(f"{len(report.found)} 個, 由左到右 (框 名稱 種類 分數 數量):")
+    shown.append(f"{len(report.found)} 個, 由上到下、每排由左到右 (框 名稱 種類 分數 數量):")
     shown += [
         f"{list(one.box)} {one.zh} "
         + ("" if report.world else WORLD_NAMES[one.world])
@@ -6749,18 +6751,34 @@ def detect_text(report: DetectReport) -> str:
     return "\n".join(shown)
 
 
-def detect(frame: Path | None, world: World | None, frames: FrameLog) -> DetectReport:
-    """Find what the unit model knows on a saved frame or the screen, and keep the frame with each box drawn as `annotated`.
+# Where a battle card's box may start, around the count's top. The detector's
+# boxes on the row start at 728 to 745 over the committed frames and
+# coc-vision's battle exam, and at 749 to 752 on `cards_full.png` and
+# `cards_partly_spent.png`, whose row sits lower and whose counts still read;
+# the army editor's second row of cards, the nearest other pictures, start at
+# 705 to 709 and end above `CARD_BOTTOM`. The village bar's button found at
+# x 206 to 209 (746 to 753) falls inside and reads no count on any frame.
+ROW_TOP = (COUNT_TOP - 20, COUNT_TOP + 6)
 
-    Every box is a battle card for now (`UnitModel.detect`), whose `xN` is
-    read as the attack loop reads it, by the card's own village. Without
-    `--day` or `--night` the home village's classes are kept where the frame's
-    loot panel reads, and both villages' where it does not: it read on all 424
-    battle frames of one home village run (2026-11-28) but on none of the
-    older home village battles committed (`battle_in_progress.png`), so its
-    absence is no proof of the builder base. Without a frame it keeps the one
-    it captures as `screen`; it only looks, so it takes no claim and starts
-    nothing (`_attached`).
+
+def _on_card_row(box: tuple[int, int, int, int]) -> bool:
+    """Whether a find sits on the battle card row, where the attack loop's count reader applies: its top around the count's and its bottom past the card's art."""
+    return ROW_TOP[0] <= box[1] <= ROW_TOP[1] and box[3] >= CARD_BOTTOM
+
+
+def detect(frame: Path | None, world: World | None, frames: FrameLog) -> DetectReport:
+    """Find every unit picture on a saved frame or the screen, and keep the frame with each box drawn as `annotated`.
+
+    A find on the battle card row gets its `xN` read as the attack loop reads
+    it, by the card's own village. Without `--day` or `--night` the village is
+    what the frame shows: `current_world` on a village, the home village where
+    the battle's loot panel reads, and both villages' classes where neither
+    does, as on a menu. The loot panel read on all 424 battle frames of one
+    home village run (2026-11-28) but on none of the older home village
+    battles committed (`battle_in_progress.png`), so its absence is no proof of
+    the builder base. Without a frame it keeps the one it captures as
+    `screen`; it only looks, so it takes no claim and starts nothing
+    (`_attached`).
     """
     report = DetectReport(outcome="no_frame", models=MODELS_DIR, frame=frame)
     if frame is not None and not frame.is_file():
@@ -6774,15 +6792,16 @@ def detect(frame: Path | None, world: World | None, frames: FrameLog) -> DetectR
         adb = _attached(frames)
         frame = frames.write("screen", adb.screenshot(adb.display_for(COC_PACKAGE), None))
     png = frame.read_bytes()
-    if world is None and read_scout(png) is not None:
-        world = "day"
+    if world is None:
+        world = current_world(png) or ("day" if read_scout(png) is not None else None)
     found = model.detect(png, world)
-    centres = [(one.box[0] + one.box[2]) // 2 for one in found]
+    row = [one for one in found if _on_card_row(one.box)]
+    centres = [(one.box[0] + one.box[2]) // 2 for one in row]
     counted = {
         "day": counted_cards(png, centres),
         "night": counted_cards(png, centres, NIGHT_COUNT_WHITE_RATIO),
     }
-    for one, centre in zip(found, centres, strict=True):
+    for one, centre in zip(row, centres, strict=True):
         if centre in counted[one.world]:
             one.count = card_count(png, centre)
     report = DetectReport(

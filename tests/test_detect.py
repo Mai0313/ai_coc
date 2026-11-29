@@ -1,4 +1,4 @@
-"""`ai_coc detect`: the boxes and crops the unit model takes, the village its answer is kept to, the report and its picture.
+"""`ai_coc detect`: the screen the unit model takes, how its finds are scaled, named and ordered, the village its answer is kept to, the report and its picture.
 
 No test loads the model, which coc-vision owns and which lives outside the
 repository: a stub stands in for the onnxruntime session.
@@ -16,22 +16,25 @@ import numpy as np
 import pytest
 
 from ai_coc import commands
-from ai_coc.models import FrameLog, ModelLabels, DetectOutcome
+from ai_coc.models import FrameLog, Detection, ModelLabels, DetectOutcome
 from ai_coc.drawing import draw_detections
-from ai_coc.parsers.scout import card_groups
-from ai_coc.adapters.detect import UNIT_MODEL, UNIT_LABELS, UnitModel, crops, card_box
+from ai_coc.parsers.scout import card_groups, counted_cards
+from ai_coc.adapters.detect import UNIT_MODEL, UNIT_LABELS, UnitModel, screen_input, reading_order
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 FRAMES = Path(__file__).parent / "frames"
 # A home village battle before its first drop, loot panel and all, and a
-# builder base one, which draws none.
+# builder base one, which draws none; a home village and a builder base.
 DAY = FRAMES / "battle_flat_reference.png"
 NIGHT = FRAMES / "night_flat_reference.png"
+DAY_VILLAGE = FRAMES / "hud_day.png"
+NIGHT_VILLAGE = FRAMES / "night_dock_view.png"
 LABELS = ModelLabels.model_validate({
     "game_version": "19.32.4",
-    "input": {"layout": "NCHW", "height": 176, "width": 128},
+    "input": {"layout": "NCHW", "height": 72, "width": 128},
+    "output": {"score_threshold": 0.3, "max_detections": 100},
     "classes": [
         {
             "key": "day/Barbarian",
@@ -56,13 +59,27 @@ LABELS = ModelLabels.model_validate({
         },
     ],
 })
+# Two finds and an empty row: a card low on the screen (a Barbarian, unless
+# the builder base's class may answer) and a spell higher up.
+BOXES = [[0.1, 0.8, 0.2, 0.98], [0.5, 0.1, 0.6, 0.3], [0.0, 0.0, 0.0, 0.0]]
+SCORES = [0.9, 0.6, 0.0]
+LOGITS = [[1.0, 0.0, 5.0], [0.0, 4.0, 0.0], [0.0, 0.0, 0.0]]
 
 
 class StubSession:
-    """Answers the same logits for every picture it is fed, and keeps each batch."""
+    """Answers the same boxes, scores and logits for every screen it is fed, and keeps each batch."""
 
-    def __init__(self, logits: Sequence[float]) -> None:
-        self.logits = np.array(logits, np.float32)
+    def __init__(
+        self,
+        boxes: Sequence[Sequence[float]],
+        scores: Sequence[float],
+        logits: Sequence[Sequence[float]],
+    ) -> None:
+        self.outputs = [
+            np.array([boxes], np.float32),
+            np.array([scores], np.float32),
+            np.array([logits], np.float32),
+        ]
         self.fed: list[np.ndarray] = []
 
     def get_inputs(self) -> list[SimpleNamespace]:
@@ -70,52 +87,78 @@ class StubSession:
 
     def run(self, _outputs: None, feed: dict[str, np.ndarray]) -> list[np.ndarray]:
         self.fed.append(feed["input"])
-        return [np.tile(self.logits, (len(feed["input"]), 1))]
+        return self.outputs
 
 
-def _model(logits: Sequence[float]) -> tuple[UnitModel, StubSession]:
+def _model(
+    boxes: Sequence[Sequence[float]] = BOXES,
+    scores: Sequence[float] = SCORES,
+    logits: Sequence[Sequence[float]] = LOGITS,
+) -> tuple[UnitModel, StubSession]:
     model = UnitModel(labels=LABELS)
-    session = StubSession(logits)
+    session = StubSession(boxes, scores, logits)
     model._session = session
     return model, session
 
 
-def _centres(png: bytes) -> list[int]:
-    return [centre for group in card_groups(png) for centre in group]
+def _found(left: int, top: int) -> Detection:
+    return Detection(
+        box=(left, top, left + 50, top + 50),
+        key="day/Barbarian",
+        en="Barbarian",
+        zh="野蠻人",
+        world="day",
+        kind="troops",
+        score=0.9,
+    )
 
 
-def test_a_card_is_the_contracts_box_at_its_centre_resized_and_scaled() -> None:
-    """The box coc-vision cut its cards with: the centre plus or minus 56 across, rows 735 to 888."""
-    png = DAY.read_bytes()
-    boxes = [card_box(centre) for centre in _centres(png)]
-    assert boxes[0] == (_centres(png)[0] - 56, 735, _centres(png)[0] + 56, 888)
-    batch = crops(png, boxes, 128, 176)
-    assert batch.shape == (len(boxes), 3, 176, 128)
+def test_the_whole_screen_goes_in_resized_and_scaled() -> None:
+    """The model takes the whole frame at its label file's size, resized as coc-vision resizes its screens."""
+    batch = screen_input(DAY.read_bytes(), 128, 72)
+    assert batch.shape == (1, 3, 72, 128)
     assert batch.dtype == np.float32
-    assert batch.min() >= 0.0
-    assert batch.max() <= 1.0
     with Image.open(DAY) as frame:
-        first = frame.convert("RGB").crop(boxes[0]).resize((128, 176), Image.Resampling.BILINEAR)
-    np.testing.assert_allclose(batch[0], np.asarray(first, np.float32).transpose(2, 0, 1) / 255)
+        small = frame.convert("RGB").resize((128, 72), Image.Resampling.BILINEAR)
+    np.testing.assert_allclose(batch[0], np.asarray(small, np.float32).transpose(2, 0, 1) / 255)
 
 
-def test_a_card_is_named_among_its_own_villages_classes_alone() -> None:
-    """The builder base class has the highest logit, so only the village held to keeps it out."""
-    model, session = _model([1.0, 0.0, 5.0])
-    png = DAY.read_bytes()
-    day = model.detect(png, "day")
-    assert [one.box for one in day] == [card_box(centre) for centre in _centres(png)]
-    assert len(session.fed[0]) == len(day)
-    assert (day[0].en, day[0].score) == ("Barbarian", pytest.approx(np.e / (np.e + 1), abs=1e-4))
-    night = model.detect(png, "night")
-    assert (night[0].en, night[0].score) == ("Raged Barbarian", 1.0)
-    assert model.detect(png, None)[0].en == "Raged Barbarian"
+def test_a_find_is_scaled_to_the_screen_and_named_among_its_villages_classes() -> None:
+    """The builder base class has the highest logit on the card, so only the village held to keeps it out."""
+    model, session = _model()
+    day = model.detect(DAY.read_bytes(), "day")
+    assert session.fed[0].shape == (1, 3, 72, 128)
+    # The spell sits higher, so it reads first; the empty row is no find.
+    assert [(one.en, one.box) for one in day] == [
+        ("Rage Spell", (800, 90, 960, 270)),
+        ("Barbarian", (160, 720, 320, 882)),
+    ]
+    assert day[1].score == pytest.approx(0.9 * np.e / (np.e + 1), abs=1e-4)
+    assert day[0].score == pytest.approx(0.6 * np.exp(4) / (np.exp(4) + 1), abs=1e-4)
+    night = model.detect(DAY.read_bytes(), "night")
+    assert [(one.en, one.score) for one in night] == [
+        ("Raged Barbarian", pytest.approx(0.6)),
+        ("Raged Barbarian", pytest.approx(0.9)),
+    ]
+    assert model.detect(DAY.read_bytes(), None)[1].en == "Raged Barbarian"
 
 
-def test_a_frame_without_a_card_row_runs_nothing() -> None:
-    model, session = _model([1.0, 0.0, 5.0])
-    assert model.detect((FRAMES / "home_storages.png").read_bytes(), "day") == []
-    assert session.fed == []
+def test_a_find_under_the_threshold_is_not_a_picture() -> None:
+    """A sure box whose class is a toss-up between two scores under the label file's threshold."""
+    model, _ = _model([[0.1, 0.1, 0.2, 0.2]], [0.55], [[0.0, 0.0, 9.0]])
+    assert model.detect(DAY.read_bytes(), "day") == []
+    assert len(model.detect(DAY.read_bytes(), "night")) == 1
+
+
+def test_finds_read_in_rows_top_to_bottom_and_each_left_to_right() -> None:
+    """A box joins the row above while its top is above the middle of that row's first box."""
+    found = [_found(300, 104), _found(100, 100), _found(200, 300), _found(500, 120)]
+    assert [one.box[:2] for one in reading_order(found)] == [
+        (100, 100),
+        (300, 104),
+        (500, 120),
+        (200, 300),
+    ]
 
 
 def test_either_file_missing_is_no_model(tmp_path: Path) -> None:
@@ -128,21 +171,57 @@ def test_either_file_missing_is_no_model(tmp_path: Path) -> None:
 
 @pytest.fixture
 def stubbed(monkeypatch: pytest.MonkeyPatch) -> None:
-    model, _ = _model([3.0, 0.0, 1.0])
+    model, _ = _model(logits=[[3.0, 0.0, 1.0], [0.0, 4.0, 0.0], [0.0, 0.0, 0.0]])
     monkeypatch.setattr(UnitModel, "load", lambda _folder: model)
 
 
 @pytest.mark.usefixtures("stubbed")
-def test_the_loot_panel_keeps_the_home_village_and_its_absence_keeps_both(tmp_path: Path) -> None:
+def test_the_village_comes_from_the_flag_or_whatever_the_frame_shows(tmp_path: Path) -> None:
+    """A village's own buttons, a home village battle's loot panel, or both villages where neither shows."""
     frames = FrameLog(directory=tmp_path / "frames")
-    day = commands.detect(DAY, None, frames)
-    assert (day.outcome, day.world) == ("detected", "day")
-    # A count is read only on a card that shows one, as the attack loop reads it.
-    assert any(one.count for one in day.found)
+    assert commands.detect(DAY, None, frames).world == "day"
+    assert commands.detect(DAY_VILLAGE, None, frames).world == "day"
+    assert commands.detect(NIGHT_VILLAGE, None, frames).world == "night"
     night = commands.detect(NIGHT, None, frames)
-    assert night.world is None
+    assert (night.outcome, night.world) == ("detected", None)
     assert {one.world for one in night.found} == {"day"}
     assert commands.detect(NIGHT, "night", frames).world == "night"
+
+
+def test_only_a_find_on_the_card_row_gets_a_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A card the attack loop reads a count on gets it; a picture higher up at the same x does not."""
+    png = DAY.read_bytes()
+    centre = counted_cards(png, [c for group in card_groups(png) for c in group])[0]
+    left, right = (centre - 54) / 1600, (centre + 54) / 1600
+    model, _ = _model(
+        [[left, 743 / 900, right, 888 / 900], [left, 300 / 900, right, 445 / 900]],
+        [0.9, 0.9],
+        [[3.0, 0.0, 0.0], [3.0, 0.0, 0.0]],
+    )
+    monkeypatch.setattr(UnitModel, "load", lambda _folder: model)
+    upper, card = commands.detect(DAY, None, FrameLog(directory=tmp_path / "frames")).found
+    assert card.count is not None
+    assert upper.count is None
+
+
+def test_a_row_that_sits_lower_still_gets_its_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`cards_full.png`'s row starts lower, where the detector boxes its cards from y 749 to 752 down to 872."""
+    frame = FRAMES / "cards_full.png"
+    png = frame.read_bytes()
+    centres = counted_cards(png, [c for group in card_groups(png) for c in group])
+    model, _ = _model(
+        [[(c - 54) / 1600, 751 / 900, (c + 54) / 1600, 872 / 900] for c in centres],
+        [0.9] * len(centres),
+        [[3.0, 0.0, 0.0]] * len(centres),
+    )
+    monkeypatch.setattr(UnitModel, "load", lambda _folder: model)
+    found = commands.detect(frame, "day", FrameLog(directory=tmp_path / "frames")).found
+    assert len(found) == len(centres)
+    assert found[0].count == 12
 
 
 @pytest.mark.usefixtures("stubbed")
@@ -157,13 +236,13 @@ def test_the_text_leads_with_the_picture_and_gives_one_line_per_find(tmp_path: P
     ]
     lines = shown[4:]
     assert len(lines) == len(report.found)
-    assert lines[0].startswith(f"{list(report.found[0].box)} 野蠻人 部隊 ")
+    assert lines[0].startswith(f"{list(report.found[0].box)} 狂暴法術 法術 ")
     both = commands.detect(NIGHT, None, frames)
     assert (
         commands
         .detect_text(both)
-        .splitlines()[4]
-        .startswith(f"{list(both.found[0].box)} 野蠻人 日世界部隊 ")
+        .splitlines()[5]
+        .startswith(f"{list(both.found[1].box)} 野蠻人 日世界部隊 ")
     )
 
 
@@ -176,7 +255,7 @@ def test_the_picture_is_the_frame_with_every_box_drawn(tmp_path: Path) -> None:
         left, top, _right, _bottom = report.found[0].box
         assert drawn.getpixel((left, top + 70)) != frame.convert("RGB").getpixel((left, top + 70))
         # Nothing is drawn far from the boxes.
-        assert drawn.getpixel((800, 300)) == frame.convert("RGB").getpixel((800, 300))
+        assert drawn.getpixel((400, 450)) == frame.convert("RGB").getpixel((400, 450))
 
 
 def test_nothing_found_draws_the_frame_as_it_is() -> None:
