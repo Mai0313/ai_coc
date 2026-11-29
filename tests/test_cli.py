@@ -86,6 +86,7 @@ MINIMAL: dict[str, list[str]] = {
     "bounds": [],
     "capture": [],
     "read": ["shot.png"],
+    "detect": [],
     "decision": ["--prompt", "視窗開著嗎", "--image-path", "shot.png"],
     "draw": ["shot.png"],
     "export": [],
@@ -197,7 +198,12 @@ class ParserTests(unittest.TestCase):
         assert own < shared < who
 
     def test_a_village_is_day_or_night_and_never_both(self) -> None:
-        for name, extra in (("world", ()), ("search", ("箭塔",)), ("note", ("add", "a"))):
+        for name, extra in (
+            ("world", ()),
+            ("search", ("箭塔",)),
+            ("note", ("add", "a")),
+            ("detect", ()),
+        ):
             assert _args(name, *extra).world is None, name
             assert _args(name, *extra, "--day").world == "day", name
             assert _args(name, *extra, "--night").world == "night", name

@@ -101,6 +101,7 @@ from ai_coc.models import (
     AttackReport,
     AttackSeries,
     BoostOutcome,
+    DetectReport,
     DonateReport,
     EmulatorStop,
     ExportReport,
@@ -132,6 +133,7 @@ from ai_coc.models import (
     AttackOutcome,
     CollectReport,
     ConfirmReport,
+    DetectOutcome,
     DisplayTarget,
     DonateOptions,
     DonateOutcome,
@@ -177,9 +179,10 @@ from ai_coc.models import (
     TurnaroundOutcome,
     labelled,
 )
-from ai_coc.drawing import GHOST, legend, row_line, draw_plan, icon_overview
+from ai_coc.drawing import GHOST, legend, row_line, draw_plan, icon_overview, draw_detections
 from ai_coc.constants import (
     LOG_DIR,
+    MODELS_DIR,
     STATE_PATH,
     COC_PACKAGE,
     ICONS_DATASET,
@@ -243,6 +246,7 @@ from ai_coc.parsers.scout import (
 )
 from ai_coc.parsers.world import current_world
 from ai_coc.adapters.config import ConfigStore, gemini_key
+from ai_coc.adapters.detect import UNIT_MODEL, UNIT_LABELS, UnitModel
 from ai_coc.parsers.village import (
     ROLES,
     SPEED_UPS,
@@ -5591,6 +5595,7 @@ def answer_text(answer: BaseModel, within: int | None = None) -> str | None:
         NoteReport: note_text,
         DecisionReport: decision_text,
         DrawReport: draw_text,
+        DetectReport: detect_text,
     }
     return next((text(answer) for kind, text in texts.items() if isinstance(answer, kind)), None)
 
@@ -6697,6 +6702,99 @@ def read(png: bytes) -> FrameReading:
         upgrade_sheet=upgrade_sheet(png),
         village_box=village_box(png),
     )
+
+
+DETECT_LINES: dict[DetectOutcome, str] = {
+    "detected": "看過這張畫面",
+    "no_model": "找不到模型",
+    "no_frame": "找不到 --frame 給的那張圖",
+}
+# coc-vision's kinds in the game's own words; a kind it adds later shows as it names it.
+DETECT_KINDS = {
+    "troops": "部隊",
+    "super_troops": "超級部隊",
+    "spells": "法術",
+    "siege_machines": "攻城機器",
+    "heroes": "英雄",
+    "event": "活動部隊",
+}
+
+
+def detect_text(report: DetectReport) -> str:
+    """The picture with the boxes on the first line, the frame, the village whose classes were kept, then one line per thing found."""
+    if report.outcome != "detected":
+        where = (
+            f"要把 {UNIT_MODEL} 跟 {UNIT_LABELS} 放進 {report.models}"
+            if report.outcome == "no_model"
+            else str(report.frame)
+        )
+        return f"{DETECT_LINES[report.outcome]}: {where}"
+    shown = [
+        str(report.annotated),
+        f"畫面 {report.frame}",
+        f"只認{WORLD_NAMES[report.world]}的"
+        if report.world
+        else "日夜兩個世界的都認: 沒給 --day 或 --night, 畫面上也沒有日世界的可掠奪資源面板",
+    ]
+    if not report.found:
+        return "\n".join([*shown, "什麼都沒認出來"])
+    shown.append(f"{len(report.found)} 個, 由左到右 (框 名稱 種類 分數 數量):")
+    shown += [
+        f"{list(one.box)} {one.zh} "
+        + ("" if report.world else WORLD_NAMES[one.world])
+        + f"{DETECT_KINDS.get(one.kind, one.kind)} {one.score:.2f}"
+        + ("" if one.count is None else f" x{one.count}")
+        for one in report.found
+    ]
+    return "\n".join(shown)
+
+
+def detect(frame: Path | None, world: World | None, frames: FrameLog) -> DetectReport:
+    """Find what the unit model knows on a saved frame or the screen, and keep the frame with each box drawn as `annotated`.
+
+    Every box is a battle card for now (`UnitModel.detect`), whose `xN` is
+    read as the attack loop reads it, by the card's own village. Without
+    `--day` or `--night` the home village's classes are kept where the frame's
+    loot panel reads, and both villages' where it does not: it read on all 424
+    battle frames of one home village run (2026-11-28) but on none of the
+    older home village battles committed (`battle_in_progress.png`), so its
+    absence is no proof of the builder base. Without a frame it keeps the one
+    it captures as `screen`; it only looks, so it takes no claim and starts
+    nothing (`_attached`).
+    """
+    report = DetectReport(outcome="no_frame", models=MODELS_DIR, frame=frame)
+    if frame is not None and not frame.is_file():
+        logger.info("Detect: %s", detect_text(report))
+        return report
+    if (model := UnitModel.load(MODELS_DIR)) is None:
+        report.outcome = "no_model"
+        logger.info("Detect: %s", detect_text(report))
+        return report
+    if frame is None:
+        adb = _attached(frames)
+        frame = frames.write("screen", adb.screenshot(adb.display_for(COC_PACKAGE), None))
+    png = frame.read_bytes()
+    if world is None and read_scout(png) is not None:
+        world = "day"
+    found = model.detect(png, world)
+    centres = [(one.box[0] + one.box[2]) // 2 for one in found]
+    counted = {
+        "day": counted_cards(png, centres),
+        "night": counted_cards(png, centres, NIGHT_COUNT_WHITE_RATIO),
+    }
+    for one, centre in zip(found, centres, strict=True):
+        if centre in counted[one.world]:
+            one.count = card_count(png, centre)
+    report = DetectReport(
+        outcome="detected",
+        models=MODELS_DIR,
+        frame=frame.resolve(),
+        annotated=frames.write("annotated", draw_detections(png, found)),
+        world=world,
+        found=found,
+    )
+    logger.info("Detect: %s, %d found on %s", DETECT_LINES[report.outcome], len(found), frame)
+    return report
 
 
 # The line `AttackRunner._keep_opening` logs for the frame every battle keeps

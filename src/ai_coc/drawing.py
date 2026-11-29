@@ -1,10 +1,10 @@
-"""Draw a plan's steps and a pointing grid on a battle frame, and the card icons on one sheet, for a person to look at.
+"""Draw a plan's steps and a pointing grid on a battle frame, what `ai_coc detect` found on a frame, and the card icons on one sheet, for a person to look at.
 
 Pure: a frame and what to mark go in, a PNG comes out. Where a plan lands is
 `ui.attack.planned_drops`'s and where the grid sits `parsers.boundary`'s; this
 only paints them, with labels in Traditional Chinese since the picture is for
-the user. Nothing is painted over the card row, which the picture is read
-against, and the picture carries no prose: a step's mark has its number and
+the user. Nothing of a plan is painted over the card row, which its picture
+is read against, and the picture carries no prose: a step's mark has its number and
 the plan's second, and what the picture assumes or cannot show is the
 command's text to say (the user, 2026-11-21: those are what the discussion is
 about, so they do not belong on the picture).
@@ -27,7 +27,15 @@ if TYPE_CHECKING:
     from pathlib import Path
     from collections.abc import Iterable
 
-    from ai_coc.models import CardRow, BaseGrid, HeroKind, IconFile, GridCorner, PlannedDrop
+    from ai_coc.models import (
+        CardRow,
+        BaseGrid,
+        HeroKind,
+        IconFile,
+        Detection,
+        GridCorner,
+        PlannedDrop,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -397,6 +405,26 @@ def draw_plan(
     drawn.paste(image.crop((0, CARD_ROW_TOP, *image.size)), (0, CARD_ROW_TOP))
     out = io.BytesIO()
     drawn.convert("RGB").save(out, format="PNG")
+    return out.getvalue()
+
+
+def draw_detections(frame: bytes, found: list[Detection]) -> bytes:
+    """The frame with a box round everything `ai_coc detect` found, and its name and score over the box."""
+    image = open_frame(frame).convert("RGBA")
+    over = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(over)
+    font = _font(18)
+    for one in found:
+        draw.rectangle(one.box, outline=(*SIDE_COLOUR, 255), width=3)
+        middle = (one.box[0] + one.box[2]) / 2
+        for text, bottom in ((one.zh, one.box[1] - 26), (f"{one.score:.2f}", one.box[1] - 4)):
+            plate = draw.textbbox((middle, bottom), text, font=font, anchor="ms")
+            draw.rectangle(
+                (plate[0] - 4, plate[1] - 2, plate[2] + 4, plate[3] + 2), fill=(0, 0, 0, 200)
+            )
+            draw.text((middle, bottom), text, font=font, fill=(*WHITE, 255), anchor="ms")
+    out = io.BytesIO()
+    Image.alpha_composite(image, over).convert("RGB").save(out, format="PNG")
     return out.getvalue()
 
 

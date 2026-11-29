@@ -70,3 +70,7 @@ GAME_DATA_DIR = data_root() / "game_data"
 # the first file written.
 SCOUT_DATASET = data_root() / "dataset" / "scout"
 ICONS_DATASET = data_root() / "dataset" / "icons"
+
+# The models `ai_coc detect` runs, each the two files coc-vision's export
+# writes, copied here by hand for now. Created by whoever puts them here.
+MODELS_DIR = data_root() / "models"
