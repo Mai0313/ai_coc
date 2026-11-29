@@ -53,9 +53,9 @@ def _state_file_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(commands, "ACCOUNT_JSON_DIR", exports)
     # `draw --run` looks a run up by its label among the run directories.
     monkeypatch.setattr(commands, "LOG_DIR", tmp_path / "logs")
-    # `dataset scout` and `dataset cards` keep their files there when not told `--dir`.
+    # `dataset scout` and `dataset icons` keep their files there when not told `--dir`.
     monkeypatch.setattr(commands, "SCOUT_DATASET", tmp_path / "dataset" / "scout")
-    monkeypatch.setattr(commands, "CARDS_DATASET", tmp_path / "dataset" / "cards")
+    monkeypatch.setattr(commands, "ICONS_DATASET", tmp_path / "dataset" / "icons")
 
 
 @pytest.fixture(autouse=True)

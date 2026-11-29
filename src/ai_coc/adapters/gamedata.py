@@ -8,6 +8,7 @@ from them. Only files are read, over ADB, and nothing touches the screen.
 from __future__ import annotations
 
 import re
+import struct
 from typing import TYPE_CHECKING
 import logging
 
@@ -32,6 +33,14 @@ ASSET_PACK = "split_install_time_asset_pack.apk"
 LOCALIZATION = {"cnt": "assets/localization/cnt.csv", "texts": "assets/localization/texts.csv"}
 ENTITIES = "entities.json"
 MEMBER_WAIT = 30
+# Where the pack keeps its sprite files, what each one's own path starts with,
+# and how much of each `attachments` peeks at: a header with any path the
+# game uses fits. A texture is 16 MB, which ADB moves in about a second.
+ATTACHMENTS = "assets/base-attachments/"
+SOURCE_ASSETS = "source_assets:/"
+HEADER_PEEK = 96
+ATTACHMENT_SCAN_WAIT = 120
+ATTACHMENT_WAIT = 60
 
 
 def installed_version(adb: AdbController) -> str:
@@ -56,6 +65,40 @@ def _member(adb: AdbController, apk: str, member: str) -> bytes:
     if not blob:
         raise GameDataError(f"{ASSET_PACK} 裡沒有 {member}")
     return decode(blob)
+
+
+def attachments(adb: AdbController, wanted: Callable[[str], bool]) -> dict[str, bytes]:
+    """The asset pack's sprite files whose source path `wanted` takes, by that path (`sc/ui.sc`), each without its header.
+
+    The pack keeps them under hash names that nothing on 19.32.4 maps to a path
+    (not `assets.scdb`, not `fingerprint.json`); each attachment names its own
+    in a header of u32 1, the header's size, the path's length and the path.
+    One shell call prints every attachment's first bytes, about 19 s for
+    2,803 of them, and each one wanted is read whole after that. The members
+    are stored, not deflated, so reading one does not cost the rest.
+    """
+    apk = _asset_pack(adb)
+    listing = adb.shell(
+        f"for m in $(unzip -l '{apk}' '{ATTACHMENTS}*' | grep -o '{ATTACHMENTS}[0-9a-f]*\\.scattachment');"
+        f" do echo \"$m $(unzip -p '{apk}' $m | head -c {HEADER_PEEK} | od -An -tx1 | tr -d ' \\n')\"; done",
+        timeout=ATTACHMENT_SCAN_WAIT,
+    )
+    found = {}
+    for line in listing.splitlines():
+        # Anything else on the line (an error unzip wrote) is no header.
+        if not (parts := re.fullmatch(r"(\S+) ((?:[0-9a-f]{2}){12,})", line.strip())):
+            continue
+        member, peek = parts[1], bytes.fromhex(parts[2])
+        _, _, size = struct.unpack_from("<III", peek)
+        path = peek[12 : 12 + size].decode("utf-8", "replace").removeprefix(SOURCE_ASSETS)
+        if wanted(path):
+            found[path] = member
+    out = {}
+    for path, member in found.items():
+        blob = adb.shell_bytes(["unzip", "-p", apk, member], timeout=ATTACHMENT_WAIT)
+        out[path] = blob[struct.unpack_from("<I", blob, 4)[0] :]
+    logger.info("Read %s out of %s", sorted(out), ASSET_PACK)
+    return out
 
 
 def _extract(adb: AdbController, version: str) -> GameEntities:

@@ -35,9 +35,9 @@ from ai_coc.models import (
     DrawOptions,
     UpgradeRole,
     AttackSeries,
-    CardsOptions,
     ExportReport,
     HelperAction,
+    IconsOptions,
     RestartScope,
     ScoutOptions,
     AttackOptions,
@@ -78,7 +78,7 @@ def _log_uncaught(kind: type[BaseException], value: BaseException, trace: Any) -
 # `growth` compares saved exports, `turnaround`, `farmed` and `tended` read the
 # journal, `listprice` writes a line into it, `wait` reads it and one run's
 # process, and `search` reads the kept tables and exports, none of them opening ADB;
-# `gamedata` opens it only to read the game's files, `hold` claims the
+# `gamedata` and `dataset icons` open it only to read the game's files, `hold` claims the
 # emulator and does nothing with it, `decision` sends a PNG off the disk
 # to the Decisions API, and `draw` paints on one. Every other one captures the
 # screen, so every other one takes `--debug` and `--shot-every`.
@@ -96,6 +96,7 @@ NO_SCREEN = (
     "listprice",
     "wait",
     "gamedata",
+    "dataset-icons",
     "hold",
     "decision",
     "draw",
@@ -132,7 +133,7 @@ WITHOUT_CLAIM = (*(name for name in NO_SCREEN if name != "hold"), "capture")
 TEXT_ANSWERS = (
     "attack",
     "dataset-scout",
-    "dataset-cards",
+    "dataset-icons",
     "status",
     "growth",
     "turnaround",
@@ -269,7 +270,10 @@ COMMANDS = (
                 "decision",
                 "不碰遊戲，拿一張圖問 Gemini Decisions API 一個是非題，印 yes 或 no 跟花了幾秒；試用中，沒有任何流程用它",
             ),
-            ("dataset", "收集訓練用的圖：scout 存對手的偵察畫面，cards 存個人資料裡每張兵種卡片"),
+            (
+                "dataset",
+                "收集訓練用的圖：scout 存對手的偵察畫面，icons 從遊戲檔案切出每張戰鬥卡片的圖",
+            ),
         ),
     ),
 )
@@ -282,9 +286,9 @@ DATASET = (
         "只在日世界搜尋、不進攻：每個對手的偵察畫面存一張，再按下一個，存到 --count 張；每按一次付一次搜尋費",
     ),
     (
-        "cards",
-        "打開個人資料的「我的個人資料」，家鄉的英雄、部隊、戰寵、法術、守衛、攻城機器每張卡片存一張圖，"
-        "對上最新那份村莊匯出的名稱和等級；不花資源",
+        "icons",
+        "不碰畫面，從模擬器上遊戲自己的檔案切出日夜兩個世界每張戰鬥卡片的圖（部隊、超級部隊、法術、攻城機器、英雄跟技能、活動部隊），"
+        "照遊戲的表命名；遊戲更新後跑一次",
     ),
 )
 
@@ -434,20 +438,20 @@ def _watch_flags(
 
 
 def _dataset_flags(collector: argparse.ArgumentParser) -> None:
-    """`dataset` is a heading over its own sub-commands: `scout` searches like `attack` and keeps frames instead of fighting, `cards` reads the profile window.
+    """`dataset` is a heading over its own sub-commands: `scout` searches like `attack` and keeps frames instead of fighting, `icons` reads the game's files.
 
     Its own function for the reason `_watch_flags` is.
     """
     ways = collector.add_subparsers(dest="dataset", metavar="<收集>", required=True)
     for name, note in DATASET:
         ways.add_parser(name, help=note, description=note).set_defaults(command=f"dataset-{name}")
-    scouter, carder = ways.choices["scout"], ways.choices["cards"]
-    carder.add_argument(
+    scouter, iconer = ways.choices["scout"], ways.choices["icons"]
+    iconer.add_argument(
         "--dir",
         dest="folder",
         type=Path,
         metavar="資料夾",
-        help="在這裡為這一次開一個資料夾，放卡片圖、切圖用的畫面跟 manifest.json；不給是 ~/.ai_coc/dataset/cards/",
+        help="在這裡放一個以遊戲版本命名的資料夾，同版本再跑一次就整個換掉；不給是 ~/.ai_coc/dataset/icons/",
     )
     scouter.add_argument(
         "--dir",
@@ -890,7 +894,7 @@ def _answer(arguments: argparse.Namespace, run: RunLog) -> BaseModel | str:
         "dataset-scout": lambda: commands.scout(
             ScoutOptions(folder=a.folder, count=a.count, keep_gold=a.keep_gold), run.frames
         ),
-        "dataset-cards": lambda: commands.cards(CardsOptions(folder=a.folder), run.frames),
+        "dataset-icons": lambda: commands.icons(IconsOptions(folder=a.folder), run.frames),
         "stop": lambda: commands.stop(_caller(a), a.target),
         "hold": lambda: commands.hold(a.seconds),
         "giveback": lambda: commands.giveback(_caller(a)),
