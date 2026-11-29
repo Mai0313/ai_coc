@@ -74,11 +74,11 @@ After a game update (the installed version has no folder under `--dir` yet), whe
 ai_coc dataset icons --dir F:/Desktop/CoC-AI-Controller/data/icons --agent <name> --session <id> --mission "<what for>"
 ```
 
-It writes `<dir>/<game version>/day/{troops,super_troops,spells,siege_machines,heroes,event}/` and `night/{troops,heroes}/`, one PNG per card named for its English name (`Barbarian.png`, `Barbarian_King_ability.png` beside its hero), and `manifest.json` listing each file's village, folder, internal, English and Chinese names, data id and the export that drew it. Squads are in `troops`, as the everyday troops they are; `event` holds the troops and spells the game fields only during an event. Pets and guardians have no battle card and are left out.
+It writes `<dir>/<game version>/day/{troops,super_troops,spells,siege_machines,heroes,event}/` and `night/{troops,heroes}/`, one PNG per card named for its English name (`Barbarian.png`, `Barbarian_King_ability.png` beside its hero), and `manifest.json` listing each file's village, folder, internal, English and Chinese names, data id and the export that drew it, and `overview.png`, every picture of the run on one sheet, a block per village and folder. Squads are in `troops`, as the everyday troops they are; `event` holds the troops and spells the game fields only during an event. Pets and guardians have no battle card and are left out.
 
 ### How it ends and what to report
 
-The answer prints how many pictures went into each village and folder and where, any card whose icon the file could not draw, then why it stopped; `result.json` holds the same as fields. Report it in the user's language with the folder.
+The answer prints how many pictures went into each village and folder and where, the overview's path, any card whose icon the file could not draw, then why it stopped; `result.json` holds the same as fields. Report it in the user's language with the folder, and send him the overview, which is the picture to show him, rather than a sheet of your own.
 
 | `outcome`      | What it means                                                                                            | What next                                                                                         |
 | -------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |

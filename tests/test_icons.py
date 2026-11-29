@@ -17,9 +17,10 @@ from PIL import Image
 import pytest
 import zstandard
 
-from ai_coc import commands
+from ai_coc import drawing, commands
 from ai_coc.models import (
     RunLog,
+    IconFile,
     IconsReport,
     GameEntities,
     IconsOptions,
@@ -462,6 +463,9 @@ def test_a_run_writes_the_version_folder_with_its_manifest_and_replaces_it_when_
         "day/heroes/Barbarian_King_ability.png",
         "icon_hero_ability1",
     )
+    with Image.open(folder / commands.ICON_OVERVIEW) as overview:
+        assert overview.width == 2 * 12 + 18 * 76 - 4
+    assert commands.ICON_OVERVIEW in commands.icons_text(report)
     (folder / "stale.png").write_bytes(b"old")
     again = _run(tmp_path, data, files)
     assert again.outcome == "collected"
@@ -520,6 +524,42 @@ def test_a_new_folder_that_cannot_take_the_old_ones_place_leaves_the_old_one_who
     assert (folder / "manifest.json").exists()
 
 
+def _icon(folder: Path, file: str, size: tuple[int, int], colour: tuple[int, ...]) -> IconFile:
+    (folder / file).parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGBA", size, colour).save(folder / file)
+    world, kind, _ = file.split("/")
+    return IconFile.model_validate({
+        "file": file,
+        "world": world,
+        "kind": kind,
+        "ability": False,
+        "name": file,
+        "en": None,
+        "zh": None,
+        "data_id": 0,
+        "export": "icon",
+    })
+
+
+def test_the_overview_puts_the_heroes_first_and_wraps_each_block_at_eighteen(
+    tmp_path: Path,
+) -> None:
+    troops = [_icon(tmp_path, f"day/troops/{n}.png", (20, 20), RED) for n in range(19)]
+    hero = _icon(tmp_path, "day/heroes/King.png", (40, 20), BLUE)
+    sheet = drawing.icon_overview(tmp_path, [*troops, hero])
+    # Margin 12, a 28 px header, 72 px cells 4 apart: one block of one row, then one of two.
+    assert sheet.size == (2 * 12 + 18 * 76 - 4, 12 + (28 + 76 + 12) + (28 + 2 * 76 + 12))
+    hero_cell = (12, 12 + 28)
+    # The hero, wider than tall, is scaled to the cell's width with the grey above and below it.
+    assert sheet.getpixel((hero_cell[0] + 36, hero_cell[1] + 36)) == BLUE[:3]
+    assert sheet.getpixel((hero_cell[0] + 36, hero_cell[1] + 5)) == drawing.OVERVIEW_TILE
+    troops_top = 12 + 28 + 76 + 12 + 28
+    assert sheet.getpixel((48, troops_top + 36)) == RED[:3]
+    assert sheet.getpixel((48 + 17 * 76, troops_top + 36)) == RED[:3]
+    assert sheet.getpixel((48, troops_top + 76 + 36)) == RED[:3]
+    assert sheet.getpixel((48 + 76, troops_top + 76 + 36)) == drawing.OVERVIEW_BACKGROUND
+
+
 def test_every_outcome_has_a_line_of_its_own() -> None:
     assert set(commands.ICONS_LINES) == set(get_args(IconsOutcome))
     lines = list(commands.ICONS_LINES.values())
@@ -538,7 +578,8 @@ def test_the_answer_counts_each_village_and_kind_and_names_what_did_not_draw(
             missing=["icon_machine"],
         )
     )
-    first, day, night, missing, why = text.splitlines()
+    first, day, night, overview, missing, why = text.splitlines()
+    assert str(tmp_path / commands.ICON_OVERVIEW) in overview
     assert "68 張" in first
     assert "19.32.4" in first
     assert "部隊 44" in day
