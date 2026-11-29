@@ -134,6 +134,19 @@ class TestTheTab:
             )
             assert all((level is None) == locked for locked, level in reads), section
 
+    def test_badges_the_first_live_run_could_not_read_now_read(self) -> None:
+        """Two cards of the live run of 2026-11-29: an 8 with a lone pixel of antialiasing on its top, and a gold badge whose rim curls into a tall patch."""
+        # Single cards stay out of `tests/frames/` itself, which every reader sweeps as whole frames.
+        for name, level in (("king_81.png", 81), ("warden_4.png", 4)):
+            frame = Image.new("RGB", (1600, 900))
+            with Image.open(FRAMES / "cards" / name) as card:
+                frame.paste(card.convert("RGB"), (0, 0))
+            picture = io.BytesIO()
+            frame.save(picture, "PNG")
+            assert profile.read_cards(picture.getvalue(), [(0, 0, 64, 64)]) == [(False, level)], (
+                name
+            )
+
     def test_a_part_filled_row_stays_in_its_section(self) -> None:
         """A short row's top border stands as a run of its own; it must not split the section in two."""
         image = Image.open(io.BytesIO(BOTTOM)).convert("RGB")

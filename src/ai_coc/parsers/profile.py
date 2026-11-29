@@ -113,8 +113,10 @@ BADGE_INK = 150
 BADGE_GREY = 80
 # A digit is drawn 10 rows tall and 3 (the 1) to 8 columns wide. Left of the
 # digits, the badge's pale rim (a gold badge's) or the tile's light border
-# (beside a black one) stands one or two columns wide.
+# (beside a black one) stands one or two columns wide, or curls into a patch 16
+# rows tall (the Apprentice Warden's gold badge, live on 2026-11-29).
 BADGE_ROWS = 8
+BADGE_TALLEST = 12
 BADGE_LINE = 2
 BADGE_WIDEST = 9
 # The 1 stands on a foot that reaches under the next digit and touches it; the
@@ -574,9 +576,9 @@ def badge_glyphs(image: Image.Image, box: Box) -> list[int | None]:
     glyphs: list[list[tuple[int, int]]] = []
     for cells in ink_patches(mask):
         rows = {y for y, _ in cells}
-        if 0 in rows or height - 1 in rows or len(rows) < BADGE_ROWS:
+        if 0 in rows or height - 1 in rows or not BADGE_ROWS <= len(rows) <= BADGE_TALLEST:
             continue
-        glyphs.extend(_apart(cells))
+        glyphs.extend(_apart(_trimmed(cells)))
     start = 0 if gold >= GOLD_PIXELS else BLACK_START
     glyphs = sorted(
         (cells for cells in glyphs if BADGE_LINE < _width(cells) <= BADGE_WIDEST),
@@ -598,6 +600,15 @@ def badge_glyphs(image: Image.Image, box: Box) -> list[int | None]:
         xs = [x for _, x in cells]
         patterns.append(signature(own, min(xs), max(xs) + 1, BADGE_ROWS))
     return patterns
+
+
+def _trimmed(cells: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """A patch without a lone pixel of antialiasing standing on its top or bottom row."""
+    rows = [y for y, _ in cells]
+    for edge in (min(rows), max(rows)):
+        if rows.count(edge) == 1:
+            cells = [cell for cell in cells if cell[0] != edge]
+    return cells
 
 
 def _width(cells: list[tuple[int, int]]) -> int:
