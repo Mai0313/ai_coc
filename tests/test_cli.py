@@ -55,6 +55,7 @@ FRAMES = Path(__file__).parent / "frames"
 # added without a line here fails rather than going untested.
 MINIMAL: dict[str, list[str]] = {
     "attack": [],
+    "scout": [],
     "stop": [],
     "giveback": [],
     "hold": [],

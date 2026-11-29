@@ -85,6 +85,7 @@ from ai_coc.models import (
     PlannedDrop,
     PressReport,
     RunnerState,
+    ScoutReport,
     ShieldState,
     StockReport,
     UpgradeRole,
@@ -108,6 +109,8 @@ from ai_coc.models import (
     LegacyExport,
     PressOutcome,
     RestartScope,
+    ScoutOptions,
+    ScoutOutcome,
     SearchReport,
     SeriesEnding,
     StatusReport,
@@ -166,7 +169,7 @@ from ai_coc.models import (
     labelled,
 )
 from ai_coc.drawing import GHOST, legend, row_line, draw_plan
-from ai_coc.constants import LOG_DIR, STATE_PATH, COC_PACKAGE, ACCOUNT_JSON_DIR
+from ai_coc.constants import LOG_DIR, STATE_PATH, COC_PACKAGE, SCOUT_DATASET, ACCOUNT_JSON_DIR
 from ai_coc.adapters.ai import GeminiClient
 from ai_coc.adapters.adb import ZOOM_PINCHES, AdbController, AdbControlError
 from ai_coc.parsers.clan import donatable_cards
@@ -329,6 +332,7 @@ from .ui.runner import (
     restart_game,
 )
 from .ui.upkeep import UpkeepRunner
+from .ui.scouting import SEARCH_MISSES, WRITE_FAILURES, ScoutCollector
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -2935,6 +2939,68 @@ def attack(
     return AttackRun(ending=ending, rounds=series)
 
 
+# Why a `scout` run ended, for the person or agent reading its answer.
+SCOUT_LINES: dict[ScoutOutcome, str] = {
+    "collected": "存到要的張數了",
+    "gold_floor": "再搜一次,金幣就會低於 --keep-gold,先停",
+    "gold_unread": "給了 --keep-gold 但讀不到金幣,守不住底線,沒有再搜",
+    "stopped": "收到停止要求 (ai_coc stop,或模擬器被借走),離開搜尋",
+    "unwritable": f"連續 {WRITE_FAILURES} 張寫不進資料夾,不再花搜尋費",
+    "unreadable": f"連續 {UNREADABLE_OPPONENTS} 個對手讀不到戰利品,讀取器可能壞了,停手",
+    "no_opponent": f"連續 {SEARCH_MISSES} 次搜尋都等不到對手,停手",
+    "on_night": "遊戲停在夜世界,這個指令只搜日世界;要收先跑 ai_coc world --day",
+    "session_taken": "另一部裝置登入了這個帳號,沒有把登入搶回來",
+    "game_left": "等被迫開打的那一場時遊戲不在畫面上了,之後什麼都沒再點",
+    "server_loading": "遊戲卡在載入畫面,伺服器可能連不上",
+    "server_flapping": "遊戲又回到載入畫面,伺服器可能還連不上",
+    "no_attack_menu": "打不開攻擊選單",
+    "emulator_silent": "模擬器沒有回應",
+}
+
+
+def scout_text(report: ScoutReport) -> str:
+    """A `scout` run as its answer prints it: what it kept and where, the gold it took, and why it ended."""
+    lines = [f"存了 {report.saved} 張偵察畫面到 {report.folder}"]
+    if report.gold_before is not None and report.gold_after is not None:
+        lines.append(
+            f"金幣 {_wan(report.gold_before)} → {_wan(report.gold_after)}"
+            f" ({_signed(report.gold_after - report.gold_before)})"
+        )
+    if report.forced:
+        lines.append(f"有 {report.forced} 場倒數跑完被迫開打,沒有出兵,等打完才回營")
+    if report.unwritten:
+        lines.append(f"有 {report.unwritten} 張沒寫進去")
+    lines.append(SCOUT_LINES[report.outcome])
+    return "\n".join(lines)
+
+
+def scout(
+    options: ScoutOptions, frames: FrameLog, should_stop: Callable[[], bool] = stop_requested
+) -> ScoutReport:
+    """Keep the scout screen of home village opponent after opponent, attacking none, for a dataset.
+
+    Each frame is named for this run's directory and its number in the run,
+    so no two runs' frames collide and each leads back to its run; its
+    journal line names it with the loot on offer. `should_stop` is the state
+    file, as in `attack`, which is how a stop or another command borrowing a
+    `--yield` run reaches it between opponents.
+    """
+    adb = _controller(frames)
+    display = _settle_game(adb, WORLD_SETTLE_POLLS, should_stop, park=False) or adb.display_for(
+        COC_PACKAGE
+    )
+    return ScoutCollector(
+        adb=adb,
+        display=display,
+        thresholds=LootThresholds(),
+        folder=options.folder or SCOUT_DATASET,
+        prefix=frames.directory.parent.name,
+        count=options.count,
+        keep_gold=options.keep_gold,
+        should_stop=should_stop,
+    ).collect()
+
+
 # Only ever used to build the line a person reads; `outcome` is what a caller
 # decides on. Both surveys measure the home village's battlefield and nothing
 # here sails, so on the builder base they stop before spending anything —
@@ -5320,6 +5386,7 @@ def answer_text(answer: BaseModel, within: int | None = None) -> str | None:
         return status_text(answer, within=within)
     texts: dict[type[BaseModel], Callable[..., str]] = {
         AttackRun: attack_text,
+        ScoutReport: scout_text,
         FarmedReport: farmed_report_text,
         TendedReport: tended_text,
         GrowthReport: growth_text,
