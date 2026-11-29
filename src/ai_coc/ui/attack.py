@@ -499,7 +499,23 @@ POOR_SKIPS = 10
 # unseen, reporting the skipped one's loot. The next opponent read 2 to 3 seconds
 # after the tap. Past this the reading counts again, since a tap that never
 # landed leaves exactly that opponent on screen with its countdown running.
+# **The panel going away is read as well, and not always the same**: over the
+# run logs of 2026-11-17 to 11-30, 63 of 640 readings within a second of the tap
+# differed from the one before it in a figure or two, mostly the small dark
+# row (4896 against 4899, 93 against 9384), and were taken for a new opponent:
+# twice on 2026-11-30 `dataset scout` kept the same village again and pressed
+# 結束戰鬥 into the game's answer to 下一個, which lost the press (see
+# `_same_opponent`).
 NEXT_SETTLE = 3.0
+# **How long 結束戰鬥 is given to bring the village back** before what is on
+# screen instead is looked into, and how often it is pressed. A press can be
+# lost, and the opponent that comes up next has a countdown of its own that
+# ends in a battle with nothing deployed. An opponent still offering 下一個
+# `NEXT_SETTLE` after a press gets another; anything else at the end of the
+# wait is `uncovered`'s. Neither number is measured: the wait is a few
+# times the 2 to 3 s the game takes to answer 下一個.
+LEAVE_PATIENCE = 10.0
+LEAVE_PRESSES = 3
 
 # The scout countdown is 30 seconds; this polls a second at a time and leaves
 # room for a slow frame rather than sitting through a whole battle.
@@ -571,6 +587,23 @@ MIN_ARMY_RATIO = 0.5
 def _too_small(strength: tuple[int, int]) -> bool:
     """Whether a reading of the army screen is too far under the camp to fight with."""
     return strength[0] < strength[1] * MIN_ARMY_RATIO
+
+
+def _same_opponent(seen: LootOffer, leaving: LootOffer | None) -> bool:
+    """Whether a reading taken inside `NEXT_SETTLE` can be the opponent 下一個 was pressed on.
+
+    The gold or the elixir matching to the coin is enough: the panel fading
+    out misreads a row or two, and two opponents in a row offering exactly the
+    same gold or elixir is not a case to plan for. Taking a new opponent for
+    the old one costs the rest of `NEXT_SETTLE`, after which it counts again.
+    """
+    if leaving is None:
+        return False
+    return (
+        seen == leaving
+        or (seen.gold > 0 and seen.gold == leaving.gold)
+        or (seen.elixir > 0 and seen.elixir == leaving.elixir)
+    )
 
 
 def _waived(
@@ -1983,7 +2016,7 @@ class AttackRunner(ScreenRunner):
         while time.monotonic() < deadline:
             png = self._frame("scout")
             view = read_scout(png)
-            if view and view.loot == leaving and time.monotonic() < settled:
+            if view and _same_opponent(view.loot, leaving) and time.monotonic() < settled:
                 logger.info("Still the opponent 下一個 was pressed on; waiting for the next one")
                 time.sleep(1)
                 continue
@@ -3717,18 +3750,48 @@ class AttackRunner(ScreenRunner):
         )
         return False
 
-    def _give_up_search(self) -> None:
-        """Leave a search that ran out of window, by whichever way out its screen has."""
+    def _give_up_search(self) -> bool:
+        """Leave a search that ran out of window, by whichever way out its screen has, and say whether the village came back."""
         # An opponent still offering 下一個 has a countdown of its own
         # running, and leaving it to expire is what starts a battle the
         # army sits out. 結束戰鬥 is on that screen for exactly this.
         if self._offered:
             logger.info("Leaving through 結束戰鬥 rather than letting the countdown run")
-            self._tap(END_BATTLE)
+            return self._end_search()
         # A search with no opponent stays on its screen, which only its 回營
         # leaves; `uncovered` presses it and says whether a village came back.
-        elif uncovered(self.adb, self.display) is None:
+        if uncovered(self.adb, self.display) is None:
             logger.warning("No village came back after leaving the search")
+            return False
+        return True
+
+    def _end_search(self) -> bool:
+        """Leave an opponent on offer through 結束戰鬥, and say whether the village came back.
+
+        A press that lands while the game is still answering a 下一個 is lost,
+        and the opponent that comes up next starts a countdown of its own; see
+        `LEAVE_PATIENCE`.
+        """
+        for _ in range(LEAVE_PRESSES):
+            self._tap(END_BATTLE)
+            pressed = time.monotonic()
+            while time.monotonic() - pressed < LEAVE_PATIENCE:
+                time.sleep(1)
+                png = self._frame("leave")
+                if current_world(png) is not None:
+                    return True
+                # 下一個 rather than the loot: an opponent whose loot will not
+                # read is on offer as much as any, and a battle the countdown
+                # started reads its loot too, where this spot is 放棄.
+                if time.monotonic() - pressed >= NEXT_SETTLE and skip_offered(png):
+                    logger.info("An opponent is still on offer after 結束戰鬥; pressing it again")
+                    break
+            else:
+                if uncovered(self.adb, self.display) is not None:
+                    return True
+                break
+        logger.warning("No village came back after 結束戰鬥")
+        return False
 
     def _run_day(self, home: bytes | None = None) -> AttackReport:
         """One home village attack: scout opponents, weigh their loot, fight one."""
@@ -3815,7 +3878,7 @@ class AttackRunner(ScreenRunner):
                     outcome=outcome,
                 )
             if stopping or skipped >= self.max_skips:
-                self._tap(END_BATTLE)
+                self._end_search()
                 return AttackReport(
                     skipped=skipped + self._swapped,
                     outcome="stopped" if stopping else "all_skipped",

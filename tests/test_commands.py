@@ -124,6 +124,7 @@ from ai_coc.adapters.adb import PNG_MAGIC, AdbController, AdbControlError
 from ai_coc.parsers.home import PANEL_CLOSE, CLOCK_TOWER_BELOW
 from ai_coc.parsers.scout import TOPUP_CLOSE, EVENT_NOTICE_CLOSE
 from ai_coc.parsers.village import SECTIONS, merge
+from ai_coc.parsers.building import army_list
 from ai_coc.parsers.gamedata import READING, GameDataError
 
 if TYPE_CHECKING:
@@ -4528,6 +4529,33 @@ class PressAndConfirmTests(unittest.TestCase):
             adb.tap.assert_not_called()
             adb.swipe.assert_not_called()
             assert report.outcome == "in_battle"
+
+    def test_a_unit_list_under_the_army_window_takes_its_taps(self) -> None:
+        """A card adds a unit, free and at once; all of these were refused on 2026-11-30.
+
+        The blue troop and spell cards read as the menu row's gem plate, and
+        the red siege machines as the battle's plate.
+        """
+        for frame, point in (
+            ("army_list_troops.png", (478, 630)),
+            ("army_list_troops.png", (450, 668)),
+            ("army_list_spells.png", (260, 640)),
+            ("army_list_siege.png", (890, 818)),
+            ("army_list_siege.png", (900, 40)),
+        ):
+            adb, report = self._run([frame, frame], lambda d, p=point: commands.tap(p, d))
+            adb.tap.assert_called_once_with(*point, DISPLAY)
+            assert report.outcome == "pressed", (frame, point)
+        adb, report = self._run(
+            ["army_list_troops.png"] * 2, lambda d: commands.swipe((1400, 700), (300, 700), d)
+        )
+        adb.swipe.assert_called_once()
+        assert report.outcome == "pressed"
+
+    def test_only_the_army_windows_unit_lists_read_as_one(self) -> None:
+        """Everywhere else the battle and gem plate tests are asked as before."""
+        found = {path.name for path in FRAMES.glob("*.png") if army_list(path.read_bytes())}
+        assert found == {"army_list_troops.png", "army_list_spells.png", "army_list_siege.png"}
 
     def test_a_swipe_scrolls_the_open_panel_slowly(self) -> None:
         adb, report = self._run(
