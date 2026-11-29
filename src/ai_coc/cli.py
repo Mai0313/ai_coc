@@ -38,6 +38,7 @@ from ai_coc.models import (
     ExportReport,
     HelperAction,
     RestartScope,
+    ScoutOptions,
     AttackOptions,
     DonateOptions,
     LootOverrides,
@@ -129,6 +130,7 @@ WITHOUT_CLAIM = (*(name for name in NO_SCREEN if name != "hold"), "capture")
 # reads `result.json`, which is the model whatever the terminal was shown.
 TEXT_ANSWERS = (
     "attack",
+    "scout",
     "status",
     "growth",
     "turnaround",
@@ -150,6 +152,10 @@ COMMANDS = (
         "操作遊戲",
         (
             ("attack", "進攻遊戲當下所在的村莊，預設打一輪"),
+            (
+                "scout",
+                "只在日世界搜尋、不進攻：每個對手的偵察畫面存一張，再按下一個，存到 --count 張；每按一次付一次搜尋費",
+            ),
             ("collect", "收掉採集器裡的資源；在夜世界收的是聖水車"),
             ("donate", "部落有人要兵就捐"),
             ("world", "看遊戲停在日世界還是夜世界，加 --day 或 --night 就開船過去"),
@@ -414,6 +420,25 @@ def _watch_flags(
     )
 
 
+def _scout_flags(scouter: argparse.ArgumentParser) -> None:
+    """`scout` searches like `attack` and keeps frames instead of fighting; its own function for the reason `_watch_flags` is."""
+    scouter.add_argument(
+        "--dir",
+        dest="folder",
+        type=Path,
+        metavar="資料夾",
+        help="偵察畫面存到這裡，沒有就建；不給是 ~/.ai_coc/dataset/scout/",
+    )
+    scouter.add_argument("--count", type=int, default=100, help="存幾張就收工；預設 100")
+    scouter.add_argument(
+        "--keep-gold",
+        type=int,
+        default=0,
+        metavar="金幣",
+        help="再搜一次會讓金幣低於這個數就收工；不給就不守底線",
+    )
+
+
 def _growth_flags(grower: argparse.ArgumentParser) -> None:
     """`growth` reads only the exports `status` and `export` saved, one a day."""
     for flag, note in (
@@ -642,6 +667,7 @@ def _parser() -> argparse.ArgumentParser:
         "開船到夜世界",
     )
     _watch_flags(sub.choices["watch"], sub.choices["stop"], sub.choices["wait"])
+    _scout_flags(sub.choices["scout"])
     _note_flags(sub.choices["note"])
     _growth_flags(sub.choices["growth"])
     _search_flags(sub.choices["search"])
@@ -817,6 +843,9 @@ def _answer(arguments: argparse.Namespace, run: RunLog) -> BaseModel | str:
                 since=a.since,
             ),
             run.frames,
+        ),
+        "scout": lambda: commands.scout(
+            ScoutOptions(folder=a.folder, count=a.count, keep_gold=a.keep_gold), run.frames
         ),
         "stop": lambda: commands.stop(_caller(a), a.target),
         "hold": lambda: commands.hold(a.seconds),
@@ -1059,6 +1088,8 @@ def _check_attack(parser: argparse.ArgumentParser, arguments: argparse.Namespace
     """`--since` counts stars toward `--until-stars`, so alone it would count toward nothing."""
     if arguments.command == "attack" and arguments.since and not arguments.until_stars:
         parser.error("attack 的 --since 要跟 --until-stars 一起給")
+    if arguments.command == "scout" and arguments.count < 1:
+        parser.error("scout 的 --count 至少要 1")
 
 
 def main() -> int:

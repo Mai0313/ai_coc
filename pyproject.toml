@@ -418,6 +418,7 @@ runtime-evaluated-base-classes = [
     "pydantic.BaseModel",
     "ai_coc.ui.runner.ScreenRunner",
     "ai_coc.ui.runner.GameRunner",
+    "ai_coc.ui.attack.AttackRunner",
     "ai_coc.adapters.emulator.Emulator",
 ]
 

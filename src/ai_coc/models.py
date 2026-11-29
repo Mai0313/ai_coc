@@ -1357,6 +1357,63 @@ class AttackRun(BaseModel):
     rounds: AttackSeries = Field(default_factory=AttackSeries)
 
 
+class ScoutOptions(BaseModel):
+    """What one `scout` command was told: where its frames go, how many, and the gold it keeps.
+
+    `folder` None is `SCOUT_DATASET`. `keep_gold` is the gold no search may
+    take the village under; 0 keeps none.
+    """
+
+    folder: Path | None = None
+    count: int = 100
+    keep_gold: int = 0
+
+
+# How a `scout` run ended. `collected` is the frames asked for kept,
+# `gold_floor` the next search's fee about to take the gold under `keep_gold`,
+# `gold_unread` a run with a floor whose gold is not known (never read, or not
+# read before any fee was seen), `stopped` the state
+# file asking it to stand down (`ai_coc stop`, or another command borrowing the
+# emulator), `unwritable` the folder refusing `WRITE_FAILURES` frames in a row,
+# `unreadable` the loot reader failing `UNREADABLE_OPPONENTS` opponents in a
+# row, `no_opponent` `SEARCH_MISSES` searches in a row finding nobody, `on_night`
+# the game on the builder base, and the rest as an attack round names them.
+ScoutOutcome = Literal[
+    "collected",
+    "gold_floor",
+    "gold_unread",
+    "stopped",
+    "unwritable",
+    "unreadable",
+    "no_opponent",
+    "on_night",
+    "session_taken",
+    "game_left",
+    "server_loading",
+    "server_flapping",
+    "no_attack_menu",
+    "emulator_silent",
+]
+
+
+class ScoutReport(BaseModel):
+    """What one `scout` command answers: the frames it kept, where, and the gold its searches took.
+
+    `gold_before` is the gold on the village before the first search and
+    `gold_after` the last reading, either None where the gold was not known.
+    `forced` is the battles a scout countdown started, waited out with
+    nothing deployed; `unwritten` the frames that would not write.
+    """
+
+    outcome: ScoutOutcome
+    folder: Path
+    saved: int = 0
+    gold_before: int | None = None
+    gold_after: int | None = None
+    forced: int = 0
+    unwritten: int = 0
+
+
 class FarmedVillage(BaseModel):
     """What one attack series brought home on the village it played.
 
@@ -2679,6 +2736,15 @@ class RoundEvent(BaseModel):
     cart: CartReport | None = None
 
 
+class ScoutKept(BaseModel):
+    """One scout frame `ai_coc scout` kept: the file, the loot on offer, and the village's own gold on it."""
+
+    event: Literal["scout"] = "scout"
+    frame: Path
+    loot: LootOffer
+    gold: int | None = None
+
+
 # What a run that stood down on another device's login answered before the
 # stand-downs became reports, kept to read those journal lines back.
 SESSION_TAKEN_SENTENCE = "另一部裝置登入了這個帳號,沒有把登入搶回來"
@@ -2865,7 +2931,7 @@ class Warned(BaseModel):
     trace: str | None = None
 
 
-JournalEvent = RunStarted | RunEnded | LockEvent | RoundEvent | Warned
+JournalEvent = RunStarted | RunEnded | LockEvent | RoundEvent | ScoutKept | Warned
 
 
 # How much to tear down before bringing the game back up. `none` is the ordinary

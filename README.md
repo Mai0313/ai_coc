@@ -89,6 +89,15 @@ ai_coc attack --plan-out used.json    # write down whichever plan actually ran
 ai_coc attack --plan used.json     # play that one again, edits included
 ```
 
+### Collecting scout frames
+
+```bash
+ai_coc scout --count 200                                   # home village only: keep each opponent's scout screen and press next, attacking nobody
+ai_coc scout --dir D:/dataset/scout --count 200 --keep-gold 2000000  # into a folder of your own, on any drive, stopping before a search would take the gold under 2,000,000
+```
+
+Each frame is the whole 1600x900 scout screen, lossless, taken once the loot panel has finished painting, and saved as `<run directory>-0001.png` and on into `--dir` (`~/.ai_coc/dataset/scout/` when it is left out). Every frame also gets a line in `~/.ai_coc/runs.jsonl` with its path and the loot on offer. Nothing culls that folder. Every next costs a search fee in gold, so `--keep-gold` is the floor the run keeps. If a scout countdown runs out, the battle it starts is waited out with nothing deployed. `--yield` makes the run lendable background work, like farming.
+
 ### Spending what you farmed
 
 ```bash
