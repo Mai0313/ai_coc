@@ -294,7 +294,8 @@ CARD_SPENT_SATURATION = 10
 
 # The row is laid out in groups — troops, siege machine, heroes, spells — and
 # the only boundary that has to hold is the first one, because `_deploy` reads
-# group 0 as the troops and flattens everything after it. Measured, cards sit
+# group 0 as the troops and flattens everything after it (all but a counted
+# card ahead of the siege machine and heroes, `day_cards`). Measured, cards sit
 # 11 px apart inside a group, and across one the gaps are 34 (troops to siege),
 # 16 (siege to heroes) and 25 (heroes to spells) — so the siege machine lands in
 # with the heroes, which is exactly what the flattening is for. It only ever
@@ -419,12 +420,30 @@ CARD_THIRD = 38
 # battlefield showing through, so it segments as a card of its own whenever the
 # ground behind it is bright enough, and then arrives downstream as one more
 # hero — which cost a run all five of that card's attempts, tapping nothing.
-# Measured on a full row, every real card lights 0.15 of that badge or more and
-# the empty slot lights none of it at all.
+# Measured on a full row, every real card but the one below lights 0.15 of that
+# badge or more and the empty slot lights none of it at all.
 BADGE_LEFT, BADGE_RIGHT = -44, -4
 BADGE_TOP, BADGE_BOTTOM = 838, 874
 BADGE_BRIGHTNESS = 175
 BADGE_LIT = 0.05
+# **The badge is not always gold.** Some cards draw it as a dark plate with the
+# level in white, and a level of 1 is one thin stroke that lights 0.0375 to
+# 0.0396 of the box above. That is the level-1 card with a crate beside its
+# count, which the game puts right after the troops: it was missing from the
+# row in three battles of 2026-11-24 and 11-25, and its troops never went down.
+#
+# So a card also counts as badged where the middle of the plate reads dark and
+# grey (brightest channel under 80, channels within 25) with white in it. Either
+# alone is not enough: the empty slot over dark ground is all dark, and village
+# art reads 0.114 white with no plate behind it. That card reads 0.78 dark and
+# 0.107 white here; of the 2 662 spans the badge test above refuses over 1 337
+# frames (`tests/frames` and every recorded run), no other reads over 0.35 dark
+# with 0.03 white. Only those three rows change, and dark floors from 0.40 to
+# 0.75 with white floors from 0.03 to 0.10 change the same three.
+BADGE_PLATE_LEFT, BADGE_PLATE_RIGHT = -40, -26
+BADGE_PLATE_TOP, BADGE_PLATE_BOTTOM = 852, 872
+BADGE_PLATE_DARK = 0.55
+BADGE_PLATE_INK = 0.05
 
 # Troop and spell cards carry an `xN` count in their top-right corner; hero and
 # siege cards do not. Reading the number itself is not reliable — on a card over
@@ -1717,7 +1736,18 @@ def _badged(image: Image.Image, centre: int) -> bool:
     lit = sum(
         max(data[i], data[i + 1], data[i + 2]) > BADGE_BRIGHTNESS for i in range(0, len(data), 3)
     )
-    return lit / (len(data) // 3) >= BADGE_LIT
+    if lit / (len(data) // 3) >= BADGE_LIT:
+        return True
+    plate = image.crop((
+        centre + BADGE_PLATE_LEFT,
+        BADGE_PLATE_TOP,
+        centre + BADGE_PLATE_RIGHT,
+        BADGE_PLATE_BOTTOM,
+    )).tobytes()
+    pixels = [plate[i : i + 3] for i in range(0, len(plate), 3)]
+    dark = sum(max(p) < 80 and max(p) - min(p) < 25 for p in pixels)
+    ink = sum(max(p) > BADGE_BRIGHTNESS for p in pixels)
+    return dark / len(pixels) >= BADGE_PLATE_DARK and ink / len(pixels) >= BADGE_PLATE_INK
 
 
 def _rejoined(spans: list[tuple[int, int]], columns: bytes) -> list[tuple[int, int]]:
@@ -1790,7 +1820,9 @@ def card_groups(png: bytes) -> list[list[int]]:
 
     How many cards fall in each group depends on the army, so callers are meant
     to read the first group as the main troops and the rest as one-off drops,
-    rather than trying to name which group is which.
+    rather than trying to name which group is which. The one card that breaks
+    this is the crate card after the troops (`BADGE_PLATE_DARK`), which stands
+    in a group of its own.
 
     Only valid on a full row. A spent card greys out below the detection floor
     and the row fragments, at which point the battlefield visible past its ends
