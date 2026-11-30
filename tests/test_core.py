@@ -4839,15 +4839,14 @@ class AttackTests(unittest.TestCase):
         return sent
 
     def test_a_card_that_reads_high_is_still_held_to_the_ceiling(self) -> None:
-        """This reader fails high, and a committed fixture proves it.
+        """This reader has failed high, so `CARD_TAPS` still caps what a count asks for.
 
-        A four-pixel sliver of card art past the last digit matches a `1` inside
-        tolerance on some frames and not others: across three fixtures the same
-        x12 card reads 12, None and 121. Taken at face value the last is 122
-        drops in one burst, about 7.6 s — more than double what reading the
-        count saves, with every hero waiting behind it.
+        A four-pixel sliver of card art past the last digit matched a `1` inside
+        tolerance: on `cards_dark_hero.png` an x12 read 121 until `COUNT_END`
+        left the sliver out. Taken at face value that is 122 drops in one
+        burst, about 7.6 s, with every hero waiting behind it.
         """
-        assert card_count((FRAMES / "cards_dark_hero.png").read_bytes(), 171) == 121
+        assert card_count((FRAMES / "cards_dark_hero.png").read_bytes(), 171) == 12
         [burst] = self._burst({171: 121})
         # One card-select tap, then no more drops than a counted card may ask for.
         assert len(burst) - 1 == CARD_TAPS
@@ -6940,16 +6939,29 @@ class AttackTests(unittest.TestCase):
         assert card_count(frame, 1302) == 5
         assert card_count(frame, 1423) == 1
 
-    def test_a_count_over_pale_artwork_reads_as_unknown(self) -> None:
-        """Two frames of the same x12 card: one resolves, the other says it cannot.
+    def test_a_count_over_pale_artwork_is_read_through_it(self) -> None:
+        """The same x12 card on four frames: the pale illustration runs into its `x`.
 
-        The pale illustration merges into the count, and what is left of the `x`
-        used to be matched against the templates with no tolerance at all — so
-        the unreadable one came back as a card of a hundred and twenty-one
-        rather than as a card nobody could count.
+        Read from the right, the digits match and the widened `x` still ends
+        them, so every frame reads 12; reading from the `x` read None on two and
+        121 on one.
         """
-        assert card_count((FRAMES / "cards_full.png").read_bytes(), 171) == 12
-        assert card_count((FRAMES / "cards_with_empty_slot.png").read_bytes(), 171) is None
+        for name in ("cards_full", "cards_with_empty_slot", "cards_dark_hero", "hud_battle"):
+            assert card_count((FRAMES / f"{name}.png").read_bytes(), 171) == 12, name
+
+    def test_a_count_of_two_digits_keeps_its_x(self) -> None:
+        """The count is right-aligned, so x44's `x` starts left of the slot.
+
+        Read from `COUNT_LEFT` the `x` was cut off and the first 4 taken for
+        it: the user's 44 valkyries read 4 and went down in three batches
+        (2026-12-01).
+        """
+        assert card_count((FRAMES / "cards_valkyrie_x44.png").read_bytes(), 172) == 44
+
+    def test_art_past_the_count_and_a_card_with_no_count_read_as_nothing(self) -> None:
+        """Hero cards' art matches no digit within tolerance, or leaves no `x` before it."""
+        frame = (FRAMES / "cards_valkyrie_x44.png").read_bytes()
+        assert [card_count(frame, slot) for slot in (315, 441, 562, 683, 807)] == [None] * 5
 
     def test_freeze_is_told_apart_from_rage_by_its_cyan(self) -> None:
         assert freeze_cards((FRAMES / "cards_full.png").read_bytes(), [1302, 1423]) == [1423]
