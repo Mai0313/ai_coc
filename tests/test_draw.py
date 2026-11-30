@@ -51,6 +51,8 @@ NIGHT = (FRAMES / "night_flat_reference.png").read_bytes()
 # The camera's shift when `battle_flat_reference.png` was taken, off that
 # battle's own log (2026-11-21 00:28): `now (0, 102) off where the battle opened`.
 DAY_CAMERA = (0, 102)
+# The plan in screen points these pictures were measured with: `flat` names a tile plan now.
+SCREEN = "dragon_balloon_top_left"
 
 
 def _near(point: tuple[int, int], line: list[tuple[int, int]]) -> float:
@@ -154,7 +156,7 @@ class TestPlannedDrops:
 
     def test_the_flat_plan_lands_where_the_recorded_battle_put_it(self) -> None:
         """The battle the home reference frame came from, off its own log of taps."""
-        tactic = planned_drops(plans.flat(), DAY, DAY_CAMERA)
+        tactic = planned_drops(plans.no_lattice(), DAY, DAY_CAMERA)
         drops = {(step.act, step.seconds): step for step in tactic.steps if step.act != "ability"}
         assert tactic.fitted
         assert drops["troops", 0].lines[0][0] == (533, 365)
@@ -205,7 +207,7 @@ class TestPlannedDrops:
             elif one.act == "troops":
                 assert taps, one
                 assert max(_near(point, drop.lines[0]) for point in taps) <= 2, one
-            elif one.act in ("rage", "freeze"):
+            elif one.act in ("rage", "haste", "freeze"):
                 # The last cast of a kind taps each card once more than it holds.
                 bottles = [
                     point
@@ -221,7 +223,21 @@ class TestPlannedDrops:
 
     def test_every_step_of_the_flat_plan_is_what_the_runner_taps(self) -> None:
         """`planned_drops` repeats how the runner strings a tactic together, so the runner is played against it."""
-        assert len(self._played_as_drawn(plans.flat())) == 9
+        assert len(self._played_as_drawn(plans.no_lattice())) == 9
+
+    def test_every_step_of_a_tile_plan_is_what_the_runner_taps(self) -> None:
+        """The top-right plan: its line laid by tile and its spells off the frame's own lattice, in both."""
+        plan = plans.named("dragon_balloon_top_right", "day")
+        assert isinstance(plan, AttackPlan)
+        assert planned_drops(plan, DAY, DAY_CAMERA).tiles is not None
+        assert len(self._played_as_drawn(plan)) == 9
+
+    def test_every_step_of_the_haste_plan_is_what_the_runner_taps(self) -> None:
+        """Its haste rows cast from the non-freeze cards as rage would."""
+        plan = plans.named("valkyrie_haste_top_right", "day")
+        assert isinstance(plan, AttackPlan)
+        steps = self._played_as_drawn(plan)
+        assert [step.act for step in steps if step.act == "haste"] == ["haste"] * 3
 
     def test_a_plan_that_leans_on_the_runners_corrections_is_drawn_with_them(self) -> None:
         """A hero and a machine aimed inside the troops' line, and a rage cast wider than its first card.
@@ -284,12 +300,12 @@ class TestPlannedDrops:
 
     def test_the_drag_the_loop_would_make_is_said_only_before_it_has_made_it(self) -> None:
         """`village_box` reads a drag on the dragged frame too (#65), which would be a second one."""
-        assert planned_drops(plans.flat(), DAY).drag == 50
-        assert planned_drops(plans.flat(), DAY, DAY_CAMERA).drag is None
+        assert planned_drops(plans.no_lattice(), DAY).drag == 50
+        assert planned_drops(plans.no_lattice(), DAY, DAY_CAMERA).drag is None
 
     def test_the_army_is_counted_off_the_frames_own_card_row(self) -> None:
         """Two troop cards, a siege machine and four heroes, two rage cards of four and two, one freeze of three."""
-        tactic = planned_drops(plans.flat(), DAY, DAY_CAMERA)
+        tactic = planned_drops(plans.no_lattice(), DAY, DAY_CAMERA)
         assert tactic.row == CardRow(troops=[12, 7], singles=5, rages=[4, 2], freezes=[3])
         sent = {(step.act, step.who): step.cards for step in tactic.steps if step.act != "ability"}
         # The plan names its first hero and nothing on the row says who a card is:
@@ -303,7 +319,7 @@ class TestPlannedDrops:
         """Nothing says how many bottles there are, so every point of the plan stays unplaced."""
         blank = io.BytesIO()
         Image.new("RGB", (1600, 900), (40, 90, 40)).save(blank, format="PNG")
-        tactic = planned_drops(plans.flat(), blank.getvalue())
+        tactic = planned_drops(plans.no_lattice(), blank.getvalue())
         spells = [step for step in tactic.steps if step.act in ("rage", "freeze")]
         assert tactic.row is None
         assert [len(step.unused) for step in spells] == [2, 3, 6]
@@ -311,14 +327,14 @@ class TestPlannedDrops:
         assert all(step.cards is None for step in tactic.steps)
         assert not tactic.fitted
         # And the picture's notes tell that army from one that was counted.
-        counted = planned_drops(plans.flat(), DAY, DAY_CAMERA)
+        counted = planned_drops(plans.no_lattice(), DAY, DAY_CAMERA)
         assert row_line(tactic.row) != row_line(counted.row)
         assert legend(tactic.steps)[2:] != legend(counted.steps)[2:]
 
 
 class TestPicture:
     def _picture(self, *, against: bool = False) -> Image.Image:
-        tactic = planned_drops(plans.flat(), DAY, DAY_CAMERA)
+        tactic = planned_drops(plans.no_lattice(), DAY, DAY_CAMERA)
         png = draw_plan(DAY, boundary_diamond(DAY), tactic.steps, tactic.steps if against else [])
         return Image.open(io.BytesIO(png)).convert("RGB")
 
@@ -388,7 +404,7 @@ class TestPicture:
         )
 
     def test_the_legend_numbers_what_is_placed_and_groups_it_by_the_plans_clock(self) -> None:
-        lines = legend(planned_drops(plans.flat(), DAY, DAY_CAMERA).steps)
+        lines = legend(planned_drops(plans.no_lattice(), DAY, DAY_CAMERA).steps)
         assert [line.split(" ")[0] for line in lines] == ["0", "5", "7", "15", "16"]
         # Four placed steps at the opening, and the ability between them unnumbered.
         opening = [part.split(" ")[0] for part in lines[0].split(": ")[1].split(" → ")]
@@ -413,7 +429,7 @@ def _attack_run(tmp_path: Path, name: str, cameras: list[tuple[int, int]]) -> Pa
     log.addHandler(handler)
     log.setLevel(logging.INFO)
     try:
-        runner = _runner("day", plans.flat())
+        runner = _runner("day", plans.no_lattice())
         runner.adb.frames = FrameLog(directory=run / "frames")
         for camera in cameras:
             runner._panned = camera
@@ -427,7 +443,10 @@ def _attack_run(tmp_path: Path, name: str, cameras: list[tuple[int, int]]) -> Pa
 
 class TestDrawCommand:
     def _draw(self, tmp_path: Path, **asked: object) -> commands.DrawReport:
-        return commands.draw(DrawOptions(**asked), FrameLog(directory=tmp_path / "own" / "frames"))
+        return commands.draw(
+            DrawOptions(**{"plan": SCREEN, **asked}),
+            FrameLog(directory=tmp_path / "own" / "frames"),
+        )
 
     def test_a_frame_is_drawn_into_the_runs_own_frames(self, tmp_path: Path) -> None:
         frame = FRAMES / "battle_flat_reference.png"
@@ -435,8 +454,8 @@ class TestDrawCommand:
         assert report.outcome == "drawn"
         assert report.image == tmp_path / "own" / "frames" / "drawn.png"
         assert Image.open(report.image).size[0] == 1600
-        assert (report.plan, report.world, report.camera) == ("flat", "day", DAY_CAMERA)
-        assert report.tactic == planned_drops(plans.flat(), DAY, DAY_CAMERA)
+        assert (report.plan, report.world, report.camera) == (SCREEN, "day", DAY_CAMERA)
+        assert report.tactic == planned_drops(plans.no_lattice(), DAY, DAY_CAMERA)
         assert report.grid == boundary_diamond(DAY)
         text = commands.draw_text(report)
         assert text.splitlines()[0] == str(report.image)
@@ -447,7 +466,7 @@ class TestDrawCommand:
         self, tmp_path: Path
     ) -> None:
         frame = FRAMES / "night_flat_reference.png"
-        named = self._draw(tmp_path, png=frame, world="night")
+        named = self._draw(tmp_path, png=frame, world="night", plan="flat")
         assert named.world == "night"
         assert [step.act for step in named.tactic.steps] == ["machine", "troops"]
         written = tmp_path / "mine.json"
@@ -486,14 +505,17 @@ class TestDrawCommand:
         newest = _attack_run(tmp_path, "2026-11-21-090000-attack-ref", [(0, 0)])
         own = tmp_path / "logs" / "2026-11-21-100000-draw-ref" / "frames"
         own.mkdir(parents=True)
-        report = commands.draw(DrawOptions(run=Path("ref")), FrameLog(directory=own))
+        report = commands.draw(DrawOptions(run=Path("ref"), plan=SCREEN), FrameLog(directory=own))
         assert (report.frame, report.camera) == (newest / "frames" / "opening.png", (0, 0))
         # An earlier picture given the same label is newer than the battle and kept no such frame.
         (tmp_path / "logs" / "2026-11-21-095000-draw-ref" / "frames").mkdir(parents=True)
-        again = commands.draw(DrawOptions(run=Path("ref")), FrameLog(directory=own))
+        again = commands.draw(DrawOptions(run=Path("ref"), plan=SCREEN), FrameLog(directory=own))
         assert again.frame == report.frame
         assert (
-            commands.draw(DrawOptions(run=Path("nobody")), FrameLog(directory=own)).image is None
+            commands.draw(
+                DrawOptions(run=Path("nobody"), plan=SCREEN), FrameLog(directory=own)
+            ).image
+            is None
         )
 
     def test_nothing_to_draw_on_is_an_outcome_of_its_own(self, tmp_path: Path) -> None:
@@ -507,14 +529,14 @@ class TestDrawCommand:
         assert commands.draw_text(report) == commands.DRAW_LINES["no_frame"]
 
     def test_the_grid_says_where_no_tap_can_land(self, tmp_path: Path) -> None:
-        """After the camera's drag the lower corner and the middle of cell 9 lie under the card row."""
+        """After the camera's drag the lower corner and the middle of cell 9 lie under the card row.
+
+        The top corner, at y 93, is ground: only the UI limits a drop, not the
+        red-line search's playfield.
+        """
         report = self._draw(tmp_path, png=FRAMES / "battle_flat_reference.png", camera=DAY_CAMERA)
         places = commands._grid_places(report.grid)
-        assert [name for name, at in places.items() if commands._off_limits(at)] == [
-            "上角",
-            "下角",
-            "9",
-        ]
+        assert [name for name, at in places.items() if commands._off_limits(at)] == ["下角", "9"]
         # Where four cells meet is a place of its own, since that is how a spot gets pointed at.
         assert places["5\u00b76\u00b78\u00b79"] == report.grid.at(2 / 3, 2 / 3)
         with_camera = commands.draw_text(report).splitlines()
@@ -526,7 +548,7 @@ class TestDrawCommand:
         assert len(set(commands.DRAW_LINES.values())) == len(commands.DRAW_LINES)
 
     def test_the_other_plan_is_named_in_what_the_picture_says(self, tmp_path: Path) -> None:
-        moved = json.loads(plans.flat().model_dump_json())
+        moved = json.loads(plans.no_lattice().model_dump_json())
         next(step for step in moved["steps"] if step["act"] == "freeze")["at"][0]["x_pct"] = 30
         written = tmp_path / "moved.json"
         written.write_text(json.dumps(moved), encoding="utf-8")
@@ -577,13 +599,13 @@ class TestOpeningFrame:
     """The loop keeps the frame its first drop follows, with or without `--debug`."""
 
     def _flanked(self, frames: FrameLog | None, after: bytes = b"after the drag") -> AttackRunner:
-        runner = _runner("day", plans.flat())
+        runner = _runner("day", plans.no_lattice())
         runner.adb.frames = frames
         with (
             patch.object(AttackRunner, "_clear_flank", return_value=after),
             patch.object(attack, "fitted_line", return_value=None),
         ):
-            runner._flank(b"as the battle opened", plans.flat())
+            runner._flank(b"as the battle opened", plans.no_lattice())
         return runner
 
     def test_the_frame_after_the_cameras_drag_is_the_one_kept(self, tmp_path: Path) -> None:
@@ -606,7 +628,9 @@ class TestLaterFrame:
     """`--on`: the opening frame's grid and plan painted on a later frame of the same battle."""
 
     def _draw(self, tmp_path: Path, on: Path) -> commands.DrawReport:
-        asked = DrawOptions(png=FRAMES / "battle_flat_reference.png", camera=DAY_CAMERA, on=on)
+        asked = DrawOptions(
+            png=FRAMES / "battle_flat_reference.png", camera=DAY_CAMERA, on=on, plan=SCREEN
+        )
         return commands.draw(asked, FrameLog(directory=tmp_path / "own" / "frames"))
 
     def test_the_marks_are_measured_on_the_opening_frame_and_painted_on_the_other(
@@ -615,13 +639,13 @@ class TestLaterFrame:
         later = FRAMES / "battle_in_progress.png"
         report = self._draw(tmp_path, later)
         assert report.grid == boundary_diamond(DAY)
-        assert report.tactic == planned_drops(plans.flat(), DAY, DAY_CAMERA)
+        assert report.tactic == planned_drops(plans.no_lattice(), DAY, DAY_CAMERA)
         picture = Image.open(report.image).convert("RGB")
         row = (0, CARD_ROW_TOP, 1600, 900)
         canvas = Image.open(later).convert("RGB")
         assert ImageChops.difference(picture.crop(row), canvas.crop(row)).getbbox() is None
         plain = commands.draw(
-            DrawOptions(png=FRAMES / "battle_flat_reference.png", camera=DAY_CAMERA),
+            DrawOptions(png=FRAMES / "battle_flat_reference.png", camera=DAY_CAMERA, plan=SCREEN),
             FrameLog(directory=tmp_path / "plain" / "frames"),
         )
         assert len(commands.draw_text(report).splitlines()) == (
@@ -655,7 +679,7 @@ class TestPointsWithNoBottle:
 
     def test_a_row_without_the_spell_leaves_every_point_bare(self) -> None:
         with patch.object(attack, "counted_cards", return_value=[]):
-            tactic = planned_drops(plans.flat(), DAY, DAY_CAMERA)
+            tactic = planned_drops(plans.no_lattice(), DAY, DAY_CAMERA)
         spells = [step for step in tactic.steps if step.act in ("rage", "freeze")]
         assert [len(step.unused) for step in spells] == [2, 3, 6]
         assert all(step.at == [] and step.cards == 0 for step in spells)

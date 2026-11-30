@@ -45,6 +45,7 @@ from ai_coc.models import (
     ArtMode,
     Lattice,
     MapEdge,
+    MapSide,
     Sailing,
     ScMovie,
     ArtImage,
@@ -158,6 +159,7 @@ from ai_coc.models import (
     JournalTimers,
     LaunchOutcome,
     PanelWallMenu,
+    PlannedTactic,
     SearchOptions,
     SearchOutcome,
     SearchSection,
@@ -2846,12 +2848,13 @@ def _handed_plan(options: AttackOptions) -> tuple[AttackPlan | NightPlan | None,
     """The plan `--plan` handed in, and the village it was written for, which the series plays.
 
     A series counting stars plays the home village, whose result screen is the
-    one they are read off, and ends on the other.
+    one they are read off, and ends on the other, as does a name shipped for
+    the home village alone.
     """
     if options.plan is not None:
         plan = plans.load_any(options.plan)
         return plan, _PLAN_WORLD[type(plan)]
-    if options.until_stars:
+    if options.until_stars or (options.plan_name and not plans.both(options.plan_name)):
         return (plans.named(options.plan_name, "day") if options.plan_name else None), "day"
     return None, None
 
@@ -7498,11 +7501,13 @@ def _draw_notes(report: DrawReport) -> list[str]:
             notes.append(
                 f"白色虛線 (標「{GHOST}」) 是 {os.path.basename(report.against)} 跟這一份不一樣的落點"
             )
-        notes.append(
-            "部隊的線照這張圖的紅線往外貼過"
-            if tactic.fitted
-            else "這張圖讀不到貼部隊線的紅線, 部隊的線是計畫寫的位置"
-        )
+        notes += _tile_notes(tactic)
+        if tactic.tiles is None:
+            notes.append(
+                "部隊的線照這張圖的紅線往外貼過"
+                if tactic.fitted
+                else "這張圖讀不到貼部隊線的紅線, 部隊的線是計畫寫的位置"
+            )
         if tactic.drag:
             notes.append(
                 f"迴圈在這張圖上會先把鏡頭往{'下' if tactic.drag > 0 else '上'}拖約 {abs(tactic.drag)} px 才下兵, "
@@ -7512,7 +7517,7 @@ def _draw_notes(report: DrawReport) -> list[str]:
             "畫的是點下去的位置跟計畫自己的秒數: 遊戲拒絕或挪動的落點、每一步實際晚多少, 這張圖看不出來"
         )
     if report.grid is None:
-        if report.only != "plan":
+        if report.only != "plan" and not (tactic and (tactic.tiles or tactic.lattice)):
             notes.append("這張圖讀不到紅線, 沒有畫格線")
     else:
         notes.append(
@@ -7525,6 +7530,31 @@ def _draw_notes(report: DrawReport) -> list[str]:
                 f"這張圖上點不到的地方 (卡片列下面、畫面外或按鈕上): {', '.join(blocked)}"
             )
     return notes
+
+
+SIDE_NAMES: dict[MapSide, str] = {"A": "左上邊", "B": "右上邊", "C": "左下邊", "D": "右下邊"}
+
+
+def _tile_notes(tactic: PlannedTactic) -> list[str]:
+    """How a plan naming tiles was placed on this frame: on its lattice, or the flat plan where none fit."""
+    if tactic.lattice_gap is not None:
+        return [
+            f"計畫寫的是格子, 這張圖定不出格線 ({LATTICE_GAP_LINES[tactic.lattice_gap]}): "
+            "迴圈這時改打照螢幕位置寫的 dragon_balloon_top_left (原本的 flat), 圖上畫的就是它"
+        ]
+    if tactic.lattice is None:
+        return []
+    notes = ["計畫寫的是格子, 畫在這張圖定出來的格線上 (格線圖的說明在下面)"]
+    if (tiles := tactic.tiles) is not None:
+        span, along = tiles.span, "j" if tiles.span.side in ("B", "C") else "i"
+        notes.append(
+            f"部隊照格子排成一直線: {span.side} {SIDE_NAMES[span.side]} {along}{span.start:g} 到 {along}{span.end:g}, "
+            f"那一段紅線最外圈離地圖邊 {tiles.red} 格, 線放在離邊 {tiles.depth:g} 格; "
+            "綠色帶是地圖邊到紅線之間, 下得了兵的地方"
+        )
+    else:
+        notes.append("計畫那一段讀不到紅線 (或整段在介面底下), 部隊改走計畫的預設邊線")
+    return [*notes, *lattice_notes(tactic.lattice)]
 
 
 def lattice_notes(lattice: Lattice) -> list[str]:
@@ -7633,9 +7663,13 @@ def draw(asked: DrawOptions, frames: FrameLog) -> DrawReport:
     canvas = asked.on.read_bytes() if asked.on else png
     if asked.only == "lattice":
         return _draw_lattice(asked, report, png, canvas, frames)
+    tactic = report.tactic
+    # A plan naming tiles is drawn on its lattice, which takes the grid's place.
+    tiles = (tactic.tiles or tactic.lattice) if tactic else None
+    if tiles is not None:
+        report.grid = None
     report.image = frames.write(
-        "drawn",
-        draw_plan(canvas, report.grid, report.tactic.steps if report.tactic else [], against),
+        "drawn", draw_plan(canvas, report.grid, tactic.steps if tactic else [], against, tiles)
     )
     logger.info("Draw: %s, on %s", DRAW_LINES[report.outcome], source)
     return report

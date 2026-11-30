@@ -68,10 +68,12 @@ from ai_coc.prompts import PROMPTS, PROMPT_DIR
 from ai_coc.ui.clan import ClanRunner
 from ai_coc.ui.attack import (
     SPEED_UP,
+    CARD_TAPS,
     PLAYFIELD,
     RAGE_SPAN,
     CARD_ROW_Y,
     DEPLOY_END,
+    DROP_FIELD,
     END_BATTLE,
     STAR_LOOKS,
     DROP_STRIDE,
@@ -82,6 +84,7 @@ from ai_coc.ui.attack import (
     DEPLOY_START,
     PLAN_TIMEOUT,
     REFUSED_NEAR,
+    BOOST_BUTTONS,
     ABANDON_BUTTON,
     BATTLE_TIMEOUT,
     DROPS_PER_PASS,
@@ -1403,7 +1406,7 @@ class NightAttackTests(unittest.TestCase):
             patch.object(attack, "counted_cards", return_value=[307]) as counted,
             patch.object(attack, "live_cards", return_value=[164]),
             patch.object(AttackRunner, "_night_plan", return_value=plans.night_flat()),
-            patch.object(AttackRunner, "_flank", return_value=DEPLOY_LINES["top_left"]),
+            patch.object(AttackRunner, "_flank", return_value=(DEPLOY_LINES["top_left"], None)),
             patch.object(
                 AttackRunner,
                 "_drop_singles",
@@ -1846,7 +1849,7 @@ class NightAttackTests(unittest.TestCase):
             # The machine card is grey: its unit died in the stage before.
             patch.object(attack, "live_cards", return_value=[]),
             patch.object(AttackRunner, "_night_plan", return_value=plans.night_flat()),
-            patch.object(AttackRunner, "_flank", return_value=DEPLOY_LINES["top_left"]),
+            patch.object(AttackRunner, "_flank", return_value=(DEPLOY_LINES["top_left"], None)),
             patch.object(attack, "deploy_line", return_value=[(600, 110)]),
             patch.object(
                 AttackRunner,
@@ -1879,7 +1882,7 @@ class NightAttackTests(unittest.TestCase):
             patch.object(attack, "counted_cards", return_value=[307]),
             patch.object(attack, "live_cards", return_value=[164]),
             patch.object(AttackRunner, "_night_plan", return_value=plans.night_flat()),
-            patch.object(AttackRunner, "_flank", return_value=DEPLOY_LINES["top_left"]),
+            patch.object(AttackRunner, "_flank", return_value=(DEPLOY_LINES["top_left"], None)),
             patch.object(attack, "deploy_line", return_value=[(600, 110)]),
             patch.object(attack.time, "sleep"),
             patch.object(runner, "_frame", return_value=b""),
@@ -1953,7 +1956,7 @@ class NightAttackTests(unittest.TestCase):
             patch.object(attack, "counted_cards", return_value=[307]),
             patch.object(attack, "live_cards", return_value=[164]),
             patch.object(AttackRunner, "_night_plan", return_value=plans.night_flat()),
-            patch.object(AttackRunner, "_flank", return_value=DEPLOY_LINES["top_left"]),
+            patch.object(AttackRunner, "_flank", return_value=(DEPLOY_LINES["top_left"], None)),
             patch.object(attack, "deploy_line", return_value=[(600, 110)]),
             # The read says nothing landed.
             patch.object(AttackRunner, "_drop_singles", return_value=([], [])),
@@ -3861,7 +3864,7 @@ class PlanTests(unittest.TestCase):
 
     def test_the_flat_plan_loads_and_carries_a_full_tactic(self) -> None:
         """Every act the loop can play, in an order that reads as an attack."""
-        plan = plans.flat()
+        plan = plans.no_lattice()
         assert plan.deploy_start is not None
         assert plan.deploy_end is not None
         played = [step.act for step in plan.steps]
@@ -3884,7 +3887,7 @@ class PlanTests(unittest.TestCase):
 
     def test_the_flat_plan_packs_the_army_at_the_left_corner_end_of_its_flank(self) -> None:
         """The user's drawing: a shorter line by the corner, so the army walks in together."""
-        plan = plans.flat()
+        plan = plans.no_lattice()
         line = planned_line(plan)
         assert line is not None
         top, corner = DEPLOY_LINES["top_left"]
@@ -4156,11 +4159,11 @@ class BoundaryTests(unittest.TestCase):
 
     def test_a_bent_line_walks_through_every_anchor(self) -> None:
         """A chord across a diamond cuts back inside it, so the middle gets its own anchor."""
-        bent = deploy_line(5, (100, 150), (400, 150), (400, 400))
-        assert bent[0] == (100, 150)
-        assert bent[-1] == (400, 400)
+        bent = deploy_line(5, (400, 300), (700, 300), (700, 550))
+        assert bent[0] == (400, 300)
+        assert bent[-1] == (700, 550)
         # The corner is an anchor, so a point lands on it rather than cutting it off.
-        assert (400, 150) in bent
+        assert (700, 300) in bent
 
     def test_a_crossing_too_far_in_reads_as_nothing(self) -> None:
         """A ray that stops at the playfield edge never met a boundary lying beyond it.
@@ -4733,8 +4736,8 @@ class AttackTests(unittest.TestCase):
         # DEPLOY_START sits up and left of centre, so pushing goes further that way.
         assert pushed[0] < point[0]
         assert pushed[1] < point[1]
-        assert PLAYFIELD[0] <= pushed[0] <= PLAYFIELD[2]
-        assert PLAYFIELD[1] <= pushed[1] <= PLAYFIELD[3]
+        assert DROP_FIELD[0] <= pushed[0] <= DROP_FIELD[2]
+        assert DROP_FIELD[1] <= pushed[1] <= DROP_FIELD[3]
 
     def test_a_pushed_drop_never_lands_on_the_abandon_button(self) -> None:
         """One that did opened 結束戰鬥？, which then read as the battle being over."""
@@ -4771,9 +4774,15 @@ class AttackTests(unittest.TestCase):
         assert all(PLAYFIELD[0] <= x <= PLAYFIELD[2] for x, _ in under)
 
     def test_the_lower_flanks_still_push_past_a_wide_village(self) -> None:
-        """Trimming the whole bottom edge to dodge that button left them nowhere to go."""
-        _, end = DEPLOY_LINES["bottom_left"]
+        """Trimming the whole bottom edge to dodge that button left them nowhere to go.
+
+        Only the scout screen's boost buttons hold a drop above them, which
+        the game keeps as 軍隊已強化 plates through the battle.
+        """
+        _, end = DEPLOY_LINES["bottom_right"]
         assert push_out(end, DEPLOY_ATTEMPTS - 1)[1] > end[1]
+        _, end = DEPLOY_LINES["bottom_left"]
+        assert push_out(end, DEPLOY_ATTEMPTS - 1)[1] == BOOST_BUTTONS[2]
 
     def test_each_pass_spreads_its_drops_and_shifts(self) -> None:
         """A card holding one troop must not drop it where every other card started."""
@@ -4829,7 +4838,7 @@ class AttackTests(unittest.TestCase):
             runner._spread_troops(list(counts), DEPLOY_LINES["top_left"], 0)
         return sent
 
-    def test_a_card_that_reads_high_is_still_held_to_one_pass(self) -> None:
+    def test_a_card_that_reads_high_is_still_held_to_the_ceiling(self) -> None:
         """This reader fails high, and a committed fixture proves it.
 
         A four-pixel sliver of card art past the last digit matches a `1` inside
@@ -4840,8 +4849,8 @@ class AttackTests(unittest.TestCase):
         """
         assert card_count((FRAMES / "cards_dark_hero.png").read_bytes(), 171) == 121
         [burst] = self._burst({171: 121})
-        # One card-select tap, then no more drops than the pass would have sent.
-        assert len(burst) - 1 == DROPS_PER_PASS
+        # One card-select tap, then no more drops than a counted card may ask for.
+        assert len(burst) - 1 == CARD_TAPS
 
     def test_a_card_that_reads_gets_its_own_taps_and_one_spare(self) -> None:
         """And a corner the artwork swallowed still gets the whole pass."""
@@ -6510,7 +6519,7 @@ class AttackTests(unittest.TestCase):
 
     def test_the_flat_plans_grid_is_already_spaced(self) -> None:
         """The fallback tactic's bottles must not crowd each other, or it loses half its cargo."""
-        grid = [point.pixels() for step in plans.flat().acts("rage") for point in step.at]
+        grid = [point.pixels() for step in plans.no_lattice().acts("rage") for point in step.at]
         assert spaced(grid) == grid
         # The first cast is a row along the flank the army walks in from, and
         # the second opens with that same row moved one bottle further in, so
@@ -6525,7 +6534,8 @@ class AttackTests(unittest.TestCase):
         # An upper flank has the village dragged down by about 100 px, and a
         # point that deep in the grid would be clamped onto its neighbours and
         # dropped, so every bottle still has its own ground after the drag.
-        for drag in range(0, 141, 20):
+        # Past 120 the deepest bottle is lifted off the boost plates.
+        for drag in range(0, 121, 20):
             dragged = [attack.clear_of_controls((x, y + drag)) for x, y in grid]
             assert spaced(dragged) == dragged, drag
 
@@ -6592,7 +6602,8 @@ class AttackTests(unittest.TestCase):
         at (266, 199) was pushed four more times, came back within two pixels of
         itself every time, and its unit was never deployed at all.
         """
-        line = deploy_line(LINE_POINTS, (581, 80), (273, 187), (150, 380))
+        # Along `DEPLOY_BOUND`'s own upper left edge, clear of the loot panel.
+        line = deploy_line(LINE_POINTS, (700, -5), (350, 152))
         spots = single_spots(line)
         assert len(spots) == DEPLOY_ATTEMPTS
         # Every push clamps straight back, so the retries come off the line.

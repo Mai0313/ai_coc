@@ -1,0 +1,133 @@
+{
+  "deploy_from": "top_right",
+  "steps": [
+    {
+      "act": "hero",
+      "who": "queen",
+      "at": [
+        {
+          "i": 49,
+          "j": 12
+        }
+      ],
+      "seconds": 0
+    },
+    {
+      "act": "ability",
+      "who": "queen",
+      "at": [],
+      "seconds": 0
+    },
+    {
+      "act": "troops",
+      "who": "unknown",
+      "at": [
+        {
+          "i": 50,
+          "j": 4
+        },
+        {
+          "i": 50,
+          "j": 20
+        }
+      ],
+      "seconds": 0
+    },
+    {
+      "act": "hero",
+      "who": "unknown",
+      "at": [
+        {
+          "i": 49,
+          "j": 12
+        }
+      ],
+      "seconds": 0
+    },
+    {
+      "act": "siege",
+      "who": "unknown",
+      "at": [
+        {
+          "i": 49.7,
+          "j": 10
+        }
+      ],
+      "seconds": 0
+    },
+    {
+      "act": "wait",
+      "who": "unknown",
+      "at": [],
+      "seconds": 3
+    },
+    {
+      "act": "ability",
+      "who": "unknown",
+      "at": [],
+      "seconds": 0
+    },
+    {
+      "act": "rage",
+      "who": "unknown",
+      "at": [
+        {
+          "i": 42,
+          "j": 9
+        },
+        {
+          "i": 39,
+          "j": 22.5
+        }
+      ],
+      "seconds": 0
+    },
+    {
+      "act": "wait",
+      "who": "unknown",
+      "at": [],
+      "seconds": 8
+    },
+    {
+      "act": "freeze",
+      "who": "unknown",
+      "at": [
+        {
+          "i": 32,
+          "j": 18
+        },
+        {
+          "i": 30,
+          "j": 8
+        },
+        {
+          "i": 24,
+          "j": 24
+        }
+      ],
+      "seconds": 0
+    },
+    {
+      "act": "wait",
+      "who": "unknown",
+      "at": [],
+      "seconds": 1
+    },
+    {
+      "act": "rage",
+      "who": "unknown",
+      "at": [
+        {
+          "i": 25,
+          "j": 11.5
+        },
+        {
+          "i": 25.5,
+          "j": 22
+        }
+      ],
+      "seconds": 0
+    }
+  ],
+  "reason": "龍球軍隊的右上平鋪 (飛龍加氣球): 第一張英雄卡 (通常是女王) 先下在 (49, 12) 並馬上開技能, 部隊沿右上邊 B 的 j4 到 j20 排成一直線, 放在那一段紅線最外圈再往外一格 (不會超過地圖邊), 其他英雄跟著落在 (49, 12), 攻城機具下在線外 j10 一帶的 (49.7, 10). 三秒後其他英雄一起開技能, 同時在入口 (42, 9)、(39, 22.5) 放兩瓶狂暴, 十一秒冰凍蓋 (32, 18)、(30, 8)、(24, 24) 三處, 十二秒剩下兩瓶狂暴往裡鋪在 (25, 11.5)、(25.5, 22). 這是 flat 這個名字指的那一份."
+}

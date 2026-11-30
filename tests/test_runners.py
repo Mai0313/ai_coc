@@ -1514,7 +1514,11 @@ class DeploymentTests(unittest.TestCase):
             patch.object(attack, "card_count", return_value=4),
             patch.object(runner, "_plan", return_value=siege),
             patch.object(runner, "_frame", return_value=b"battle"),
-            patch.object(runner, "_flank", return_value=DEPLOY_LINES["top_left"]),
+            patch.object(
+                runner,
+                "_flank",
+                side_effect=lambda _battle, plan: (DEPLOY_LINES["top_left"], plan),
+            ),
             patch.object(
                 runner, "_play_tactic", side_effect=lambda plan, anchors, row: rows.append(row)
             ),
@@ -1541,7 +1545,11 @@ class DeploymentTests(unittest.TestCase):
                 ),
             ),
             patch.object(runner, "_frame", return_value=b"battle"),
-            patch.object(runner, "_flank", return_value=DEPLOY_LINES["top_left"]),
+            patch.object(
+                runner,
+                "_flank",
+                side_effect=lambda _battle, plan: (DEPLOY_LINES["top_left"], plan),
+            ),
             patch.object(
                 runner, "_play_tactic", side_effect=lambda plan, anchors, row: rows.append(row)
             ),
@@ -1563,7 +1571,11 @@ class DeploymentTests(unittest.TestCase):
             patch.object(runner, "_plan", return_value=plans.flat()),
             patch.object(runner, "_frame", return_value=b"countdown"),
             patch.object(runner, "_wait_for_battle") as waited,
-            patch.object(runner, "_flank", return_value=DEPLOY_LINES["top_left"]) as flanked,
+            patch.object(
+                runner,
+                "_flank",
+                side_effect=lambda _battle, plan: (DEPLOY_LINES["top_left"], plan),
+            ) as flanked,
             patch.object(runner, "_play_tactic"),
         ):
             runner._deploy(b"opening")
@@ -1588,12 +1600,12 @@ class DeploymentTests(unittest.TestCase):
             patch.object(runner, "_clear_flank", side_effect=lambda frame, preset: frame),
             patch.object(attack, "fitted_line", return_value=bent),
         ):
-            assert runner._flank(b"battle", None) == bent
+            assert runner._flank(b"battle", None)[0] == bent
         with (
             patch.object(runner, "_clear_flank", side_effect=lambda frame, preset: frame),
             patch.object(attack, "fitted_line", return_value=None),
         ):
-            assert runner._flank(b"battle", None) == DEPLOY_LINES["top_left"]
+            assert runner._flank(b"battle", None)[0] == DEPLOY_LINES["top_left"]
 
     def _two_passes(
         self, runner: AttackRunner, anchors: tuple[tuple[int, int], ...]
@@ -1634,7 +1646,7 @@ class DeploymentTests(unittest.TestCase):
             patch.object(runner, "_clear_flank", side_effect=lambda frame, preset: frame),
             patch.object(attack, "fitted_line", return_value=bent),
         ):
-            assert runner._flank(b"battle", None) == bent
+            assert runner._flank(b"battle", None)[0] == bent
         used, drops = self._two_passes(runner, bent)
         preset = deploy_line(LINE_POINTS, *attack.push_line(DEPLOY_LINES["top_left"], 0))
         assert used == preset
@@ -1747,6 +1759,19 @@ class DeploymentTests(unittest.TestCase):
         ):
             runner._pour([100, 200], line, b"")
         assert [len(call.args[0]) for call in tapped.call_args_list] == [4, DROPS_PER_PASS]
+
+    def test_a_card_of_44_empties_in_one_pour_and_a_count_read_high_is_capped(self) -> None:
+        """The user's 44 valkyries went down in two batches at 24 a pass; a misread x12 has read 121."""
+        runner = self._runner()
+        line = deploy_line(LINE_POINTS)
+        with (
+            patch.object(attack, "card_count", side_effect=[44, 121]),
+            patch.object(runner, "_tap"),
+            patch.object(AdbController, "tap_many") as tapped,
+        ):
+            runner._pour([100, 200], line, b"")
+        assert [len(call.args[0]) for call in tapped.call_args_list] == [45, attack.CARD_TAPS]
+        assert 45 <= attack.CARD_TAPS < 121
 
     def test_troops_split_over_two_steps_pour_half_then_the_rest(self) -> None:
         """An even share first, rounded up; the last step empties with its one tap of slack.
@@ -2036,7 +2061,11 @@ class GameLeftTests(unittest.TestCase):
             patch.object(attack, "freeze_cards", return_value=[]),
             patch.object(runner, "_plan", return_value=plans.flat()),
             patch.object(runner, "_frame", return_value=b"battle"),
-            patch.object(runner, "_flank", return_value=DEPLOY_LINES["top_left"]),
+            patch.object(
+                runner,
+                "_flank",
+                side_effect=lambda _battle, plan: (DEPLOY_LINES["top_left"], plan),
+            ),
             patch.object(runner, "_play_tactic", side_effect=attack.BattleGoneError),
             patch.object(runner, "_wait_out_battle", return_value=False) as waited,
             patch.object(runner, "_outcome", return_value="loot_unread"),

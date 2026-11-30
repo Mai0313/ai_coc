@@ -51,6 +51,8 @@ from ai_coc.parsers.boundary import MAP_SLOPE, PLAYFIELD, UI_PANELS, stroke_mask
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from ai_coc.models import TileSpan
+
 logger = logging.getLogger(__name__)
 
 # The red line's outermost runs lie this many tiles outside the buildable
@@ -158,17 +160,21 @@ def _shift(m: np.ndarray, dx: int, dy: int) -> np.ndarray:
 
 
 def _playfield(
-    shape: tuple[int, int], panels: tuple[tuple[int, int, int, int], ...]
+    shape: tuple[int, int],
+    panels: tuple[tuple[int, int, int, int], ...],
+    field: tuple[int, int, int, int] = PLAYFIELD,
 ) -> np.ndarray:
     m = np.zeros(shape, dtype=bool)
-    x0, y0, x1, y1 = PLAYFIELD
+    x0, y0, x1, y1 = field
     m[y0 : y1 + 1, x0 : x1 + 1] = True
     for x0, y0, x1, y1 in panels:
         m[y0 : y1 + 1, x0 : x1 + 1] = False
     return m
 
 
-def _stroke(rgb: np.ndarray, *, loose: bool) -> np.ndarray:
+def _stroke(
+    rgb: np.ndarray, *, loose: bool, field: tuple[int, int, int, int] = PLAYFIELD
+) -> np.ndarray:
     a = rgb.astype(np.float32)
     if loose:
         rg = a[..., 0] - a[..., 1]
@@ -180,18 +186,26 @@ def _stroke(rgb: np.ndarray, *, loose: bool) -> np.ndarray:
     else:
         score = a[..., 0] - np.maximum(a[..., 1], a[..., 2])
         m = stroke_mask(rgb) & (score - _box_mean(score, 4) >= STROKE_THIN)
-    return m & _playfield(m.shape, UI_PANELS)
+    return m & _playfield(m.shape, UI_PANELS, field)
 
 
-def _runs(m: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """The `u` of every stroke pixel on a run rising to the right and the `v` of every one on a run falling."""
+def _run_masks(m: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The stroke pixels on a straight run along `u` (an i line) and along `v` (a j line)."""
     thick = m | _shift(m, 0, 1) | _shift(m, 0, -1)
     out = []
     for sign in (1, -1):
         count = np.zeros(m.shape, dtype=np.int16)
         for k in range(-RUN_HALF, RUN_HALF + 1):
             count += _shift(thick, k, round(sign * MAP_SLOPE * k))
-        ys, xs = np.nonzero(m & (count >= RUN_FILL * (2 * RUN_HALF + 1)))
+        out.append(m & (count >= RUN_FILL * (2 * RUN_HALF + 1)))
+    return out[0], out[1]
+
+
+def _runs(m: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The `u` of every stroke pixel on a run rising to the right and the `v` of every one on a run falling."""
+    out = []
+    for sign, mask in zip((1, -1), _run_masks(m), strict=True):
+        ys, xs = np.nonzero(mask)
         out.append(ys - sign * MAP_SLOPE * xs)
     return out[0], out[1]
 
@@ -443,3 +457,39 @@ def read_lattice(png: bytes) -> Lattice | LatticeGap:
         lattice.period, why, anchor_i, anchor_j, lattice.red_i, lattice.red_j,
     )  # fmt: skip
     return lattice
+
+
+# Where a side's red line is looked for: the whole screen above the card row,
+# the UI's own red blanked. The playfield's top (y 105) is the ray search's
+# range, and the red line near the map's top corner runs above it.
+SIDE_FIELD = (0, 0, 1599, PLAYFIELD[3])
+
+
+def outermost_red(png: bytes, lattice: Lattice, span: TileSpan) -> int | None:
+    """The red line's outermost line along a stretch of one side, as tiles in from that edge; None where none shows.
+
+    Read off the stroke's straight runs whose tile falls on the stretch, so a
+    red roof inside the village counts for nothing: only the outermost matters.
+    Red beyond the map's edge is scenery and left out. Red between the edge and
+    the line only moves the answer outwards, which is still ground a drop is
+    taken on.
+    """
+    rgb = np.asarray(open_frame(png))
+    low, high = sorted((span.start, span.end))
+    for loose in (False, True):
+        ys, xs = np.nonzero(
+            np.logical_or(*_run_masks(_stroke(rgb, loose=loose, field=SIDE_FIELD)))
+        )
+        i = (lattice.u0 - (ys - MAP_SLOPE * xs)) / lattice.period
+        j = ((ys + MAP_SLOPE * xs) - lattice.v0) / lattice.period
+        depth, along = {
+            "A": (j, i),
+            "B": (MAP_TILES - i, j),
+            "C": (i, j),
+            "D": (MAP_TILES - j, i),
+        }[span.side]
+        on = (along >= low) & (along <= high) & (depth >= 0)
+        if on.sum() >= RUN_PIXELS:
+            return round(float(depth[on].min()))
+    logger.info("Lattice: no red line along side %s from %s to %s", span.side, low, high)
+    return None

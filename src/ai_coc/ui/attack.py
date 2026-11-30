@@ -21,11 +21,14 @@ from ai_coc import plans
 from ai_coc.models import (
     World,
     CardRow,
+    Lattice,
     IdleRole,
     BattleRow,
     LootOffer,
     NightPlan,
     ScoutView,
+    TileFlank,
+    TilePoint,
     AttackPlan,
     AttackStep,
     CartReport,
@@ -75,6 +78,7 @@ from ai_coc.parsers.scout import (
     searching_opponent,
 )
 from ai_coc.parsers.world import current_world
+from ai_coc.parsers.lattice import read_lattice, outermost_red
 from ai_coc.parsers.boundary import (
     PLAYFIELD,
     DEPLOY_BOUND,
@@ -85,6 +89,8 @@ from ai_coc.parsers.boundary import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+
+    from ai_coc.models import LatticeGap
 
 logger = logging.getLogger(__name__)
 
@@ -202,8 +208,7 @@ CART_LOOKS = 3
 #
 # **That trade is now only paid by a card whose corner will not read.** A
 # counted card says what it holds, so `_spread_troops` taps that many plus one,
-# and this figure is both what a card the artwork swallowed falls back to and
-# the ceiling on what a count is allowed to ask for. Measured on a row of x9,
+# and this figure is what a card the artwork swallowed falls back to. Measured on a row of x9,
 # x3 and x2, that is 34 taps rather than 75. Which corners read was measured
 # too: of those three, the two on blue plates came back 3 and 2, and the pale
 # one merged its `x` into the background — one 25 px span matching no
@@ -215,6 +220,13 @@ CART_LOOKS = 3
 # ground with nothing selected.
 CARD_ROW_Y = 800
 DROPS_PER_PASS = 24
+# The most taps a counted card is given in one go, its count plus one up to
+# this. It was `DROPS_PER_PASS`, which split the user's 44 valkyries into a
+# pour and a second pass after a frame read (2026-12-01, run valk-test1); he
+# wants a card emptied in one go, and 50 holds a card of 49. It is still a
+# ceiling because `card_count` fails high: the same x12 has read 121, and
+# capped here that is about 3 s of tapping rather than 7.6.
+CARD_TAPS = 50
 DEPLOY_PASSES = 6
 # How many points along the line each tap of a pass moves. Coprime with
 # LINE_POINTS, so a pass still visits every point exactly once and a full card
@@ -259,11 +271,11 @@ NIGHT_LANES = 3
 # 5 tiles, and the 44x44 map spans about 1040x605 px here, so a tile is roughly
 # 24x12 and the footprint is a 240x120 ellipse rather than a circle: the board is
 # isometric, so vertical spacing is half the horizontal. Two overlapping rages
-# waste one, which is the pitch `plans/flat.json` lays its grid out at, and
+# waste one, which is the pitch `plans/dragon_balloon_top_left.json` lays its grid out at, and
 # naming it is what lets a planned point be measured against the same ellipse.
 RAGE_SPAN = (240, 120)
 # How many bottles a rage card is taken to hold when its own `xN` corner will
-# not read. It is what the flat plan's grid carries, so a card the artwork
+# not read. It is what dragon_balloon_top_left.json's grid carries, so a card the artwork
 # swallowed is asked for as many points as the fallback tactic can place.
 RAGE_BOTTLES = 8
 # How far past the edge of a footprint a crowded bottle gets pushed. Exactly to
@@ -384,6 +396,20 @@ ABANDON_BUTTON = (215, 630)
 # goes in while the countdown still shows it, and a drop there pays the search
 # fee and plays the rest of the tactic at an opponent nobody weighed.
 NEXT_BUTTON = (1320, 575)
+# The scout screen's 強化軍隊 and 強化英雄, x 228-745 and y 640-705 on the
+# opening of run t1130k-d-a1: from x to x, and the height a drop over them is
+# lifted to. They offer boosts, so a drop is kept off them like 下一個.
+BOOST_BUTTONS = (225, 750, 635)
+# Where a drop may go: the whole screen above the card row. The playfield's top
+# (y 105) is the red-line search's range, not UI: a tile plan's line near the
+# map's top corner runs above it.
+DROP_FIELD = (0, 0, 1599, PLAYFIELD[3])
+# The loot panel and our resource bars, the UI along the top, on the same
+# opening: the panel reaches x 330 and y 250, the bars from x 1245 down to
+# y 200. Each is the right or left edge and the height a drop under it is
+# pushed down to; both corners lie off the map at the far zoom.
+LOOT_PANEL = (330, 260)
+STOCK_BARS = (1240, 210)
 # A planned line has to run past the village, not merely start and end clear of
 # it. `push_out` moves a point away from SCREEN_CENTRE, so a point near the
 # centre has almost no direction to be pushed in and a line drawn straight
@@ -648,15 +674,24 @@ def clear_of_controls(point: tuple[int, int]) -> tuple[int, int]:
     battle being over. That one is dodged by lifting rather than by moving
     aside: a point ends up there because it is heading away from the village,
     and shifting it right would send it back towards the boundary it is clearing.
-    The scout screen's 下一個 in the other corner is lifted clear the same way.
+    The scout screen's 下一個 in the other corner and its boost buttons are
+    lifted clear the same way, and a drop under the loot panel or the resource
+    bars along the top is pushed down off them. Nothing else limits a drop:
+    the top of the screen is ground like any other.
     """
-    left, top, right, bottom = PLAYFIELD
+    left, top, right, bottom = DROP_FIELD
     x = min(max(point[0], left), right)
     y = min(max(point[1], top), bottom)
     if x < ABANDON_BUTTON[0]:
-        return (x, min(y, ABANDON_BUTTON[1]))
-    if x > NEXT_BUTTON[0]:
-        return (x, min(y, NEXT_BUTTON[1]))
+        y = min(y, ABANDON_BUTTON[1])
+    elif x > NEXT_BUTTON[0]:
+        y = min(y, NEXT_BUTTON[1])
+    elif BOOST_BUTTONS[0] <= x <= BOOST_BUTTONS[1]:
+        y = min(y, BOOST_BUTTONS[2])
+    if x < LOOT_PANEL[0]:
+        y = max(y, LOOT_PANEL[1])
+    elif x > STOCK_BARS[0]:
+        y = max(y, STOCK_BARS[1])
     return (x, y)
 
 
@@ -717,6 +752,18 @@ def push_line(
     return [push_out(anchor, steps, centre) for anchor in anchors]
 
 
+# The acts that cast a spell. Only freeze cards are told apart on the row
+# (`freeze_cards`); every other spell card is one bucket, which `rage` and
+# `haste` both cast from, so a plan names what it means to cast while an army
+# carrying both would have either step take the first such card.
+SPELL_ACTS = ("rage", "haste", "freeze")
+
+
+def cast_from(act: str) -> str:
+    """The act whose cards a step takes: `haste` shares `rage`'s bucket, every other act is its own."""
+    return "rage" if act == "haste" else act
+
+
 def merged(steps: list[AttackStep]) -> list[AttackStep]:
     """Neighbouring spell steps of one kind, folded into the single cast they mean.
 
@@ -735,7 +782,7 @@ def merged(steps: list[AttackStep]) -> list[AttackStep]:
     """
     out: list[AttackStep] = []
     for step in steps:
-        if out and step.act == out[-1].act and step.act in ("rage", "freeze"):
+        if out and step.act == out[-1].act and step.act in SPELL_ACTS:
             out[-1] = out[-1].model_copy(update={"at": [*out[-1].at, *step.at]})
             continue
         out.append(step)
@@ -790,6 +837,94 @@ def deploy_candidates(
     sides = sorted(DEPLOY_LINES, key=lambda side: side != (plan.deploy_from if plan else ""))
     line = planned_line(plan)
     return ([line] if line else []) + [DEPLOY_LINES[side] for side in sides]
+
+
+# The furthest out a tile plan's troop line goes: half a tile in from the map's
+# edge, so a line pushed out, or one beside a red line on the edge's own next
+# line, still lies on the map rather than on its border.
+EDGE_INSET = 0.5
+# How finely a tile line is walked when it is cut to the part of it clear of the UI.
+TILE_SAMPLE = 0.25
+
+
+def plan_point(
+    point: ScreenPoint | TilePoint, panned: tuple[int, int], lattice: Lattice | None
+) -> tuple[int, int]:
+    """Where one of a plan's points is on screen now: a screen point carried by the camera's drag, a tile off the battle's lattice.
+
+    A tile is read off the frame the camera already stands on, so the drag is in it.
+    """
+    if isinstance(point, TilePoint):
+        if lattice is None:
+            raise ValueError("a tile needs the battle's lattice")
+        x, y = lattice.at(point.i, point.j)
+        return round(x), round(y)
+    x, y = point.pixels()
+    return x + panned[0], y + panned[1]
+
+
+def read_tiles(frame: bytes, plan: AttackPlan | NightPlan | None) -> Lattice | LatticeGap | None:
+    """The lattice a plan naming tiles is placed on, or why this frame gives none; None for a plan naming no tile."""
+    if not isinstance(plan, AttackPlan) or not plan.tiled:
+        return None
+    fitted = read_lattice(frame)
+    if not isinstance(fitted, Lattice):
+        logger.warning("The plan names tiles and this battle's lattice will not fit (%s)", fitted)
+    return fitted
+
+
+def tile_line(tiles: TileFlank, pushed: int = 0) -> tuple[tuple[int, int], tuple[int, int]] | None:
+    """The two ends of a tile plan's troop line, `pushed` tiles further out, cut to its longest stretch clear of the UI.
+
+    Cut rather than clamped: a point moved off the UI moves towards the
+    village. None where no two points of the stretch are clear.
+    """
+    depth = max(tiles.depth - pushed, EDGE_INSET)
+    start, end = tiles.span.start, tiles.span.end
+    count = max(round(abs(end - start) / TILE_SAMPLE), 1)
+    points = [
+        (round(x), round(y))
+        for x, y in (tiles.at(depth, start + (end - start) * k / count) for k in range(count + 1))
+    ]
+    best: list[tuple[int, int]] = []
+    run: list[tuple[int, int]] = []
+    for point in points:
+        run = [*run, point] if clear_of_controls(point) == point else []
+        if len(run) > len(best):
+            best = run
+    return (best[0], best[-1]) if len(best) >= 2 else None
+
+
+def troop_tiles(frame: bytes, lattice: Lattice, plan: AttackPlan) -> TileFlank | None:
+    """A tile plan's troop line on this frame: straight along its edge, on the line just outside the red line on its stretch.
+
+    The red line's outermost line there is read off the frame; the troops go
+    one line further out, never past `EDGE_INSET` from the map's edge. None
+    where the plan names its line in screen points, or the red line on the
+    stretch will not read and the plan's preset flank has to stand in.
+    """
+    if (span := plan.tile_span) is None:
+        return None
+    red = outermost_red(frame, lattice, span)
+    if red is None:
+        logger.warning(
+            "No red line reads along side %s from %s to %s; the troops take the %s flank",
+            span.side, span.start, span.end, plan.deploy_from,
+        )  # fmt: skip
+        return None
+    tiles = TileFlank(lattice=lattice, span=span, red=red, depth=max(red - 1, EDGE_INSET))
+    if (ends := tile_line(tiles)) is None:
+        logger.warning(
+            "Side %s from %s to %s lies under the UI; the troops take the %s flank",
+            span.side, span.start, span.end, plan.deploy_from,
+        )  # fmt: skip
+        return None
+    logger.info(
+        "Troops along side %s from %s to %s: the red line reaches %d tile(s) in from the edge, "
+        "the line goes %s in, at %s to %s",
+        span.side, span.start, span.end, red, tiles.depth, *ends,
+    )  # fmt: skip
+    return tiles
 
 
 def single_spots(
@@ -1050,19 +1185,36 @@ def planned_drops(
     """
     centre = (SCREEN_CENTRE[0] + panned[0], SCREEN_CENTRE[1] + panned[1])
     preset = deploy_candidates(plan)[0]
-    flank = _shifted(preset, panned)
-    anchors = fitted_line(frame, flank[0], flank[1], centre=centre) or flank
-    line = deploy_line(LINE_POINTS, *push_line(anchors, 0, centre))
+    lattice = read_tiles(frame, plan)
+    if isinstance(lattice, str):
+        plan = plans.no_lattice()
+    tiles = (
+        troop_tiles(frame, lattice, plan)
+        if isinstance(lattice, Lattice) and isinstance(plan, AttackPlan)
+        else None
+    )
+    flank = _shifted(deploy_candidates(plan)[0], panned)
+    if tiles is not None and (ends := tile_line(tiles)) is not None:
+        anchors: tuple[tuple[int, int], ...] = ends
+        line = deploy_line(LINE_POINTS, *anchors)
+    else:
+        anchors = fitted_line(frame, flank[0], flank[1], centre=centre) or flank
+        line = deploy_line(LINE_POINTS, *push_line(anchors, 0, centre))
     box = village_box(frame)
     below = sum(y for _, y in preset) / len(preset) > SCREEN_CENTRE[1]
     row, steps = (
         _night_steps(plan, frame, anchors, line, panned)
         if isinstance(plan, NightPlan)
-        else _day_steps(plan, frame, line, panned)
+        else _day_steps(
+            plan, frame, line, panned, lattice if isinstance(lattice, Lattice) else None
+        )
     )
     return PlannedTactic(
         row=row,
-        fitted=anchors is not flank,
+        lattice=lattice if isinstance(lattice, Lattice) else None,
+        lattice_gap=lattice if isinstance(lattice, str) else None,
+        tiles=tiles,
+        fitted=tiles is None and anchors is not flank,
         # `_clear_flank`'s own arithmetic, which a camera already dragged has had.
         drag=None
         if box is None or panned != (0, 0)
@@ -1100,7 +1252,11 @@ def day_cards(frame: bytes, groups: list[list[int]]) -> tuple[list[int], list[in
 
 
 def _day_steps(
-    plan: AttackPlan, frame: bytes, line: list[tuple[int, int]], panned: tuple[int, int]
+    plan: AttackPlan,
+    frame: bytes,
+    line: list[tuple[int, int]],
+    panned: tuple[int, int],
+    lattice: Lattice | None = None,
 ) -> tuple[CardRow | None, list[PlannedDrop]]:
     """A home village plan's steps as `_play_tactic` would place them, and the row they were read for.
 
@@ -1128,7 +1284,7 @@ def _day_steps(
         else None
     )
     steps = merged(plan.steps)
-    left = Counter(step.act for step in steps)
+    left = Counter(cast_from(step.act) for step in steps)
     spent: dict[int, int] = {}
     clock = 0
     drops: list[PlannedDrop] = []
@@ -1136,7 +1292,7 @@ def _day_steps(
         if step.act == "wait":
             clock += step.seconds
             continue
-        points = _shifted((point.pixels() for point in step.at), panned)
+        points = tuple(plan_point(point, panned, lattice) for point in step.at)
         drop = PlannedDrop(act=step.act, who=step.who, seconds=clock)
         if step.act in ("siege", "hero"):
             drop.at = [clear_of_controls(onto_line(points[0], line, centre) if points else middle)]
@@ -1150,9 +1306,9 @@ def _day_steps(
         elif step.act == "troops":
             drop.lines = [line]
             drop.cards = len(troops)
-        elif step.act in ("rage", "freeze"):
-            own = cards[step.act]
-            unread = RAGE_BOTTLES if step.act == "rage" else 1
+        elif step.act in SPELL_ACTS:
+            own = cards[cast_from(step.act)]
+            unread = 1 if step.act == "freeze" else RAGE_BOTTLES
             wanted = max(sum(held[x] or unread for x in own), 1)
             targets = tuple(spaced(list(points))) or (middle,)
             # A frame with no card row says nothing about the bottles, so no
@@ -1160,13 +1316,13 @@ def _day_steps(
             # The runner casts over as many points as the row has bottles; the
             # plan's points past that count are as bare as the ones inside it.
             if groups:
-                last = left[step.act] == 1
+                last = left[cast_from(step.act)] == 1
                 drop.at = _bottles(own, held, spent, targets[:wanted], last=last)
             drop.unused = [spot for spot in targets if spot not in drop.at]
             drop.cards = len(own)
         if row is None:
             drop.cards = None
-        left[step.act] -= 1
+        left[cast_from(step.act)] -= 1
         drops.append(drop)
     return row, drops
 
@@ -1395,6 +1551,10 @@ class AttackRunner(ScreenRunner):
     # The flank `_line` was drawn along, which those two move to `_preset`, so a
     # later reading in the same battle starts from where an earlier one ended.
     _anchors: tuple[tuple[int, int], ...] = PrivateAttr(default=())
+    # This battle's tile lattice, for a plan naming tiles, and the troop line
+    # laid by tile, which `_troop_line` pushes out a tile at a time.
+    _lattice: Lattice | None = PrivateAttr(default=None)
+    _tiles: TileFlank | None = PrivateAttr(default=None)
     # What this village's storages hold when full, read off their own tooltips
     # the first time a round reaches the village and kept for the rest of the
     # run. A storage only grows when a builder finishes upgrading one, which is
@@ -1638,7 +1798,7 @@ class AttackRunner(ScreenRunner):
         Asked once for the burst: it is one shell command, and nothing stops it
         once sent, so the rest of a burst the game left in the middle of still
         goes out onto whatever replaced it. A burst is one card's worth: a troop
-        card and up to `DROPS_PER_PASS` drops, about 1.5 s, or a spell card's
+        card and up to `CARD_TAPS` drops, about 3 s, or a spell card's
         bottles and one more, `SPELL_PLACE_GAP` apart.
         """
         self._in_front()
@@ -2104,10 +2264,18 @@ class AttackRunner(ScreenRunner):
             time.sleep(1)
         return None
 
-    def _flank(
-        self, battle: bytes, plan: AttackPlan | NightPlan | None
-    ) -> tuple[tuple[int, int], ...]:
-        """The line to deploy along: what the plan drew, bent onto the boundary.
+    def _flank[Plan: (AttackPlan, NightPlan)](
+        self, battle: bytes, plan: Plan
+    ) -> tuple[tuple[tuple[int, int], ...], Plan | AttackPlan]:
+        """The line to deploy along, and the plan to play along it: what the plan drew, bent onto the boundary.
+
+        **A plan naming tiles is placed on this battle's own lattice**, read off
+        the frame the camera stands on for the first drop, and its troops go on
+        the straight line `troop_tiles` lays outside the red line, which nothing
+        bends. A frame that fits no lattice plays `plans.no_lattice` instead,
+        written in screen points, and one whose red line will not read on the
+        plan's stretch lays the troops along the plan's preset flank, bent as
+        below; both say why in the log.
 
         **Nothing is probed first, and that is deliberate.** This used to drop
         three troops at the ends and middle of a candidate line and ask whether
@@ -2128,9 +2296,24 @@ class AttackRunner(ScreenRunner):
         preset = deploy_candidates(plan)[0]
         battle = self._clear_flank(battle, preset)
         self._keep_opening(battle)
+        played: Plan | AttackPlan = plan
+        self._lattice = self._tiles = None
+        fitted = read_tiles(battle, plan)
+        if isinstance(fitted, str):
+            logger.info("Playing the screen-point plan instead")
+            played = self._played = plans.no_lattice()
+            preset = deploy_candidates(played)[0]
+        elif fitted is not None and isinstance(played, AttackPlan):
+            self._lattice = fitted
+            self._tiles = troop_tiles(battle, fitted, played)
         flank = self._onscreen(preset)
         self._preset = flank
-        return fitted_line(battle, flank[0], flank[1], centre=self._middle) or flank
+        if self._tiles is not None and (ends := tile_line(self._tiles)) is not None:
+            # Its own preset, so a line that takes nothing is pushed a tile out
+            # rather than sent back to a flank (`_spread_troops`).
+            self._preset = ends
+            return ends, played
+        return fitted_line(battle, flank[0], flank[1], centre=self._middle) or flank, played
 
     def _keep_opening(self, frame: bytes) -> None:
         """Keep the frame the first drop follows, recorded or not, and say how far the camera stood off.
@@ -2174,7 +2357,7 @@ class AttackRunner(ScreenRunner):
         refusal was answered by moving nothing at all.
         """
         remaining = list(troops)
-        line = deploy_line(LINE_POINTS, *push_line(anchors, pushed, self._middle))
+        line = self._troop_line(anchors, pushed)
         shot = self._battle_frame("before-pass")
         for index in range(DEPLOY_PASSES):
             # **A counted card says how many taps it wants, in its own corner.**
@@ -2192,7 +2375,7 @@ class AttackRunner(ScreenRunner):
             # came back with one 25 px span matching nothing — and that falls
             # back to the full pass, which is what the fixed count was for.
             #
-            # **The pass is still the ceiling, because this reader fails high.**
+            # **`CARD_TAPS` is still a ceiling, because this reader fails high.**
             # A four-pixel sliver of card art past the last digit matches a `1`
             # inside tolerance on some frames and not others: across three
             # committed fixtures the same x12 card reads 12, None and 121. Taken
@@ -2206,7 +2389,7 @@ class AttackRunner(ScreenRunner):
                 drops = drop_points(
                     line,
                     index * len(remaining) + card,
-                    min(count + 1, DROPS_PER_PASS) if count else DROPS_PER_PASS,
+                    min(count + 1, CARD_TAPS) if count else DROPS_PER_PASS,
                 )
                 self._taps([(x, CARD_ROW_Y), *drops])
             time.sleep(DROP_SETTLE)
@@ -2231,12 +2414,23 @@ class AttackRunner(ScreenRunner):
             elif not drained and pushed + 1 < DEPLOY_ATTEMPTS:
                 pushed += 1
                 logger.info("The whole pass landed nothing; flank pushed out to %d", pushed)
-                line = deploy_line(LINE_POINTS, *push_line(anchors, pushed, self._middle))
+                line = self._troop_line(anchors, pushed)
             remaining = live_cards(shot, remaining)
             logger.info("%d troop card(s) still hold something", len(remaining))
             if not remaining:
                 break
         return line
+
+    def _troop_line(
+        self, anchors: tuple[tuple[int, int], ...], pushed: int
+    ) -> list[tuple[int, int]]:
+        """The points troops are poured over, `pushed` steps out: a tile at a time on a tile plan's own line, `PUSH_STEP` away from the village otherwise.
+
+        A tile line stays straight and on the map, stopping `EDGE_INSET` short of its edge.
+        """
+        if self._tiles is not None and anchors == self._preset:
+            return deploy_line(LINE_POINTS, *(tile_line(self._tiles, pushed) or anchors))
+        return deploy_line(LINE_POINTS, *push_line(anchors, pushed, self._middle))
 
     def _landed(
         self, before: bytes, after: bytes, cards: list[int]
@@ -2628,6 +2822,18 @@ class AttackRunner(ScreenRunner):
         # only spend the battle tapping empty ground.
         freeze_count = sum(card_count(frame, x) or 1 for x in freezes)
         plan = self._plan(frame, rage_count, freeze_count) or plans.flat()
+        # **The countdown is not waited out**: a drop during it starts the battle
+        # there and then, and the boundary is already drawn. Measured 2026-09-26,
+        # a siege machine put down with 8 秒 left had the battle clock at
+        # 2分鐘59秒 1.8 s later, and `fitted_line` answered the same line off the
+        # last countdown frame as off the first battle frame. Waiting cost the
+        # rest of the 30 s every round, 14 s when the plan came back in 12. This
+        # used to say nothing could be placed then, from a run with no key.
+        battle = self._look("battle")
+        # `_flank` bends the plan's own line onto the boundary the game draws,
+        # or lays a tile plan's on the lattice, and hands back the plan to play
+        # along it: `plans.no_lattice` where the lattice would not fit.
+        anchors, plan = self._flank(battle, plan)
         # **Which one-off card holds the siege machine is the plan's own answer,
         # and it used to be arithmetic.** Nothing on the row separates a machine
         # from a hero: neither carries an `xN`, both sit in the same group, and
@@ -2655,17 +2861,6 @@ class AttackRunner(ScreenRunner):
             len(spells),
             len(plan.steps),
         )
-        # **The countdown is not waited out**: a drop during it starts the battle
-        # there and then, and the boundary is already drawn. Measured 2026-09-26,
-        # a siege machine put down with 8 秒 left had the battle clock at
-        # 2分鐘59秒 1.8 s later, and `fitted_line` answered the same line off the
-        # last countdown frame as off the first battle frame. Waiting cost the
-        # rest of the 30 s every round, 14 s when the plan came back in 12. This
-        # used to say nothing could be placed then, from a run with no key.
-        battle = self._look("battle")
-        # `_flank` bends the plan's own line onto the boundary the game draws,
-        # and the tactic is played against whatever comes back.
-        anchors = self._flank(battle, plan)
         try:
             self._play_tactic(plan, anchors, row)
         except BattleGoneError:
@@ -2706,14 +2901,14 @@ class AttackRunner(ScreenRunner):
         added to it: the pause is the only idle time in a battle, and a check
         that fits inside it is free.
         """
-        line = deploy_line(LINE_POINTS, *push_line(anchors, 0, self._middle))
+        line = self._troop_line(anchors, 0)
         self._line, self._anchors = line, anchors
         steps = merged(plan.steps)
         self._sending, self._unsent, self._onfield = {}, list(row.heroes), []
         self._named, self._spent = {}, {}
         # How many steps of each act are still to play, so a troop or spell step
         # knows whether a later one of its kind should be left the rest.
-        left = Counter(step.act for step in steps)
+        left = Counter(cast_from(step.act) for step in steps)
         opened = done = time.monotonic()
         settled = False
         for step in steps:
@@ -2739,8 +2934,8 @@ class AttackRunner(ScreenRunner):
                 if (remaining := done + step.seconds - time.monotonic()) > 0:
                     time.sleep(remaining)
                 continue
-            self._act(step, row, line, remaining=left[step.act])
-            left[step.act] -= 1
+            self._act(step, row, line, remaining=left[cast_from(step.act)])
+            left[cast_from(step.act)] -= 1
             logger.info("Played %s, %.0fs in", step.act, time.monotonic() - opened)
             done = time.monotonic()
         # Whatever the last pause was too short to cover, or a tactic that ended
@@ -2775,7 +2970,7 @@ class AttackRunner(ScreenRunner):
         included. Before the last, a troop step pours an even share of each card
         and a spell step one bottle per point; the last of each empties the cards.
         """
-        points = self._onscreen(tuple(point.pixels() for point in step.at))
+        points = tuple(plan_point(point, self._panned, self._lattice) for point in step.at)
         middle = line[len(line) // 2]
         # Where a siege machine or a hero goes; see `onto_line`. Said out loud
         # when it moves, since the journal's plan still holds where it was aimed.
@@ -2828,13 +3023,13 @@ class AttackRunner(ScreenRunner):
             ])
         elif step.act == "troops":
             self._pour(row.troops, line, row.frame, remaining)
-        elif step.act in ("rage", "freeze"):
-            cards = row.rages if step.act == "rage" else row.freezes
+        elif step.act in SPELL_ACTS:
+            cards = row.freezes if step.act == "freeze" else row.rages
             # Bottles, not cards, and the same number the planner was asked to
             # draw points for. Freeze counted its *cards* here, so one card of
             # three bottles kept one of the three points it asked for and
             # `_cast` stacked the whole cargo on it.
-            wanted = max(row.rage_count if step.act == "rage" else row.freeze_count, 1)
+            wanted = max(row.freeze_count if step.act == "freeze" else row.rage_count, 1)
             # `spaced` can drop every point it could not clear, which is what
             # the fallback below covers — so `targets` is never empty, `wanted`
             # is at least one, and the slice always carries something.
@@ -2861,7 +3056,7 @@ class AttackRunner(ScreenRunner):
         """Pour every troop card along the line, one card at a time, reading nothing.
 
         How many taps a card takes is its own `xN` from the opening frame plus
-        one for slack, clamped to `DROPS_PER_PASS` — the same arithmetic the
+        one for slack, clamped to `CARD_TAPS` — the same arithmetic the
         checked version used, minus the capture between cards. A card the
         artwork swallowed falls back to the ceiling, which is what that constant
         has always been for.
@@ -2875,10 +3070,10 @@ class AttackRunner(ScreenRunner):
             count = card_count(frame, card)
             left = max((count or 0) - self._spent.get(card, 0), 0)
             if remaining > 1:
-                taps = min(-(-left // remaining), DROPS_PER_PASS)
+                taps = min(-(-left // remaining), CARD_TAPS)
                 self._spent[card] = self._spent.get(card, 0) + taps
             elif count:
-                taps = min(left + 1, DROPS_PER_PASS) if left else 0
+                taps = min(left + 1, CARD_TAPS) if left else 0
             else:
                 taps = DROPS_PER_PASS
             if not taps:
@@ -3406,7 +3601,7 @@ class AttackRunner(ScreenRunner):
             logger.warning("Every card on the row reads as a machine; nothing to spread")
             return None
         plan = self._night_plan(frame)
-        anchors = self._flank(frame, plan)
+        anchors, _ = self._flank(frame, plan)
         pushed = 0
         # **The machine goes in ahead of the troops, which is the other way
         # round from the home village.** There the siege machine opens the path
