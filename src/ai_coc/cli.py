@@ -679,7 +679,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--plan",
         metavar="名稱或路徑",
-        help=f"照這份戰術打，完全不問 AI；給名稱（{'、'.join(plans.NAMES)}）就用遊戲停著那個村莊的那一份，"
+        help=f"照這份戰術打，完全不問 AI；給名稱（{'、'.join(plans.NAMES)}）就用遊戲停著那個村莊的那一份 (只寫了日世界的只打日世界)，"
         "給 JSON 路徑就照那一份，它寫明是哪個村莊的，遊戲停在另一邊就不打；不給就每場問 AI",
     )
     run.add_argument("--plan-out", type=Path, help="把實際用的戰術寫成 JSON")

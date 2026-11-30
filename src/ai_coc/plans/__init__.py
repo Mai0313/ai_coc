@@ -19,11 +19,17 @@ from ai_coc.models import World, NightPlan, AttackPlan
 # bundle out as a directory tree, so a path relative to the module finds these
 # frozen or not, given the matching `--add-data`.
 PLAN_DIR = Path(__file__).parent
-# The plans here that `--plan` takes by name, each written once per village:
-# `flat` is `flat.json` at home and `night_flat.json` on the builder base.
+# The plans here that `--plan` takes by name, each written for the home village
+# and some for the builder base too: `flat` is `flat.json` at home and
+# `night_flat.json` on the builder base, `top_right` the home village's alone.
 NAMES = tuple(
     sorted(path.stem for path in PLAN_DIR.glob("*.json") if not path.stem.startswith("night_"))
 )
+
+
+def both(name: str) -> bool:
+    """Whether a plan of `NAMES` is written for the builder base as well as the home village."""
+    return (PLAN_DIR / f"night_{name}.json").is_file()
 
 
 def _kind(data: object) -> str:
@@ -51,8 +57,9 @@ def load_any(path: Path) -> AttackPlan | NightPlan:
 
 
 def named(name: str, world: World) -> AttackPlan | NightPlan:
-    """A plan of `NAMES`, in that village's own file."""
-    return load_any(PLAN_DIR / (f"{name}.json" if world == "day" else f"night_{name}.json"))
+    """A plan of `NAMES`, in that village's own file; the home village's where it is written for no other."""
+    night = world == "night" and both(name)
+    return load_any(PLAN_DIR / (f"night_{name}.json" if night else f"{name}.json"))
 
 
 def called(plan: str, world: World) -> AttackPlan | NightPlan:

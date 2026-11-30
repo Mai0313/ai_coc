@@ -20,7 +20,7 @@ import itertools
 
 from PIL import Image, ImageOps, ImageDraw, ImageFont
 
-from ai_coc.models import MAP_TILES
+from ai_coc.models import MAP_TILES, Lattice, TileFlank
 from ai_coc.parsers.frame import open_frame
 from ai_coc.parsers.boundary import MAP_SLOPE, PLAYFIELD
 
@@ -30,7 +30,6 @@ if TYPE_CHECKING:
 
     from ai_coc.models import (
         CardRow,
-        Lattice,
         ArtImage,
         BaseGrid,
         HeroKind,
@@ -381,14 +380,28 @@ def legend(steps: list[PlannedDrop]) -> list[str]:
 
 
 def draw_plan(
-    frame: bytes, grid: BaseGrid | None, steps: list[PlannedDrop], against: list[PlannedDrop]
+    frame: bytes,
+    grid: BaseGrid | None,
+    steps: list[PlannedDrop],
+    against: list[PlannedDrop],
+    tiles: TileFlank | Lattice | None = None,
 ) -> bytes:
-    """The frame with the grid, a plan's steps and the plan it is held against, and nothing added to it."""
+    """The frame with the grid, a plan's steps and the plan it is held against, and nothing added to it.
+
+    A plan naming tiles is drawn on its lattice (`tiles`) instead of the grid,
+    with the ground between the map's edge and the red line along its troops'
+    stretch shaded where the line was laid by tile.
+    """
     image = open_frame(frame).convert("RGBA")
     over = Image.new("RGBA", image.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(over)
     if grid is not None:
         _grid_lines(draw, grid, alone=not steps)
+    if tiles is not None:
+        _lattice_layer(draw, tiles if isinstance(tiles, Lattice) else tiles.lattice)
+    if isinstance(tiles, TileFlank):
+        band = tiles.band()
+        draw.polygon(band, fill=(*BAND_COLOUR, 60), outline=(*BAND_COLOUR, 255), width=2)
     small = _font(20)
     labels = _marks(draw, _only_in(against, steps), ghost=True)
     labels |= _marks(draw, steps, ghost=False)
@@ -418,17 +431,28 @@ LATTICE_LINE = (*WHITE, 60)
 LATTICE_FIFTH = (*WHITE, 150)
 MAP_COLOUR: Colour = (255, 60, 60)
 LATTICE_EVERY = 5
+# The ground a drop is taken on along a tile plan's troops: the map's edge to the red line.
+BAND_COLOUR: Colour = (90, 255, 120)
 
 
 def draw_lattice(frame: bytes, lattice: Lattice) -> bytes:
-    """The frame with the tile lattice, the 50- and 44-tile squares and the line numbers every five.
+    """The frame with the tile lattice, the 50- and 44-tile squares and the line numbers every five."""
+    image = open_frame(frame).convert("RGBA")
+    over = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    _lattice_layer(ImageDraw.Draw(over), lattice)
+    drawn = Image.alpha_composite(image, over)
+    drawn.paste(image.crop((0, CARD_ROW_TOP, *image.size)), (0, CARD_ROW_TOP))
+    out = io.BytesIO()
+    drawn.convert("RGB").save(out, format="PNG")
+    return out.getvalue()
+
+
+def _lattice_layer(draw: ImageDraw.ImageDraw, lattice: Lattice) -> None:
+    """Every tile line, the two squares and the line numbers every five.
 
     i is numbered along the top-left edge and j along the top-right one, the
     two that stay on screen; the bottom two run under the card row.
     """
-    image = open_frame(frame).convert("RGBA")
-    over = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(over)
     for k in range(MAP_TILES + 1):
         shade = LATTICE_FIFTH if k % LATTICE_EVERY == 0 else LATTICE_LINE
         draw.line([lattice.at(k, 0), lattice.at(k, MAP_TILES)], fill=shade, width=1)
@@ -455,11 +479,6 @@ def draw_lattice(frame: bytes, lattice: Lattice) -> bytes:
                     stroke_width=2,
                     stroke_fill=(0, 0, 0, 255),
                 )
-    drawn = Image.alpha_composite(image, over)
-    drawn.paste(image.crop((0, CARD_ROW_TOP, *image.size)), (0, CARD_ROW_TOP))
-    out = io.BytesIO()
-    drawn.convert("RGB").save(out, format="PNG")
-    return out.getvalue()
 
 
 def draw_detections(frame: bytes, found: list[Detection]) -> bytes:

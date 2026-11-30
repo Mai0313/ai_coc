@@ -1,0 +1,129 @@
+{
+  "deploy_from": "top_right",
+  "steps": [
+    {
+      "act": "hero",
+      "who": "queen",
+      "at": [],
+      "seconds": 0
+    },
+    {
+      "act": "ability",
+      "who": "queen",
+      "at": [],
+      "seconds": 0
+    },
+    {
+      "act": "troops",
+      "who": "unknown",
+      "at": [
+        {
+          "i": 50,
+          "j": 4
+        },
+        {
+          "i": 50,
+          "j": 20
+        }
+      ],
+      "seconds": 0
+    },
+    {
+      "act": "hero",
+      "who": "unknown",
+      "at": [],
+      "seconds": 0
+    },
+    {
+      "act": "siege",
+      "who": "unknown",
+      "at": [
+        {
+          "i": 49.5,
+          "j": 10
+        }
+      ],
+      "seconds": 0
+    },
+    {
+      "act": "wait",
+      "who": "unknown",
+      "at": [],
+      "seconds": 5
+    },
+    {
+      "act": "ability",
+      "who": "unknown",
+      "at": [],
+      "seconds": 0
+    },
+    {
+      "act": "wait",
+      "who": "unknown",
+      "at": [],
+      "seconds": 2
+    },
+    {
+      "act": "rage",
+      "who": "unknown",
+      "at": [
+        {
+          "i": 42,
+          "j": 9
+        },
+        {
+          "i": 39,
+          "j": 22.5
+        }
+      ],
+      "seconds": 0
+    },
+    {
+      "act": "wait",
+      "who": "unknown",
+      "at": [],
+      "seconds": 8
+    },
+    {
+      "act": "freeze",
+      "who": "unknown",
+      "at": [
+        {
+          "i": 32,
+          "j": 18
+        },
+        {
+          "i": 30,
+          "j": 8
+        },
+        {
+          "i": 24,
+          "j": 24
+        }
+      ],
+      "seconds": 0
+    },
+    {
+      "act": "wait",
+      "who": "unknown",
+      "at": [],
+      "seconds": 1
+    },
+    {
+      "act": "rage",
+      "who": "unknown",
+      "at": [
+        {
+          "i": 25,
+          "j": 11.5
+        },
+        {
+          "i": 25.5,
+          "j": 22
+        }
+      ],
+      "seconds": 0
+    }
+  ],
+  "reason": "右上平鋪：照格子打右上邊 (B)。第一張英雄卡先下在部隊線中間並馬上開技能，接著所有部隊沿右上邊 j4 到 j20 那一段排成一直線，放在那一段紅線最外圈再往外一格 (不會超過地圖邊)，其他英雄全部跟上落在線中間，攻城機具下在線外 j10 附近。五秒後其他英雄一起開技能，再兩秒在 (42, 9)、(39, 22.5) 放兩瓶狂暴，八秒後冰凍蓋 (32, 18)、(30, 8)、(24, 24) 三處，一秒後再往裡面在 (25, 11.5)、(25.5, 22) 放兩瓶狂暴。"
+}

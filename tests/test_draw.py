@@ -223,6 +223,13 @@ class TestPlannedDrops:
         """`planned_drops` repeats how the runner strings a tactic together, so the runner is played against it."""
         assert len(self._played_as_drawn(plans.flat())) == 9
 
+    def test_every_step_of_a_tile_plan_is_what_the_runner_taps(self) -> None:
+        """The top-right plan: its line laid by tile and its spells off the frame's own lattice, in both."""
+        plan = plans.named("top_right", "day")
+        assert isinstance(plan, AttackPlan)
+        assert planned_drops(plan, DAY, DAY_CAMERA).tiles is not None
+        assert len(self._played_as_drawn(plan)) == 9
+
     def test_a_plan_that_leans_on_the_runners_corrections_is_drawn_with_them(self) -> None:
         """A hero and a machine aimed inside the troops' line, and a rage cast wider than its first card.
 
@@ -507,14 +514,14 @@ class TestDrawCommand:
         assert commands.draw_text(report) == commands.DRAW_LINES["no_frame"]
 
     def test_the_grid_says_where_no_tap_can_land(self, tmp_path: Path) -> None:
-        """After the camera's drag the lower corner and the middle of cell 9 lie under the card row."""
+        """After the camera's drag the lower corner and the middle of cell 9 lie under the card row.
+
+        The top corner, at y 93, is ground: only the UI limits a drop, not the
+        red-line search's playfield.
+        """
         report = self._draw(tmp_path, png=FRAMES / "battle_flat_reference.png", camera=DAY_CAMERA)
         places = commands._grid_places(report.grid)
-        assert [name for name, at in places.items() if commands._off_limits(at)] == [
-            "上角",
-            "下角",
-            "9",
-        ]
+        assert [name for name, at in places.items() if commands._off_limits(at)] == ["下角", "9"]
         # Where four cells meet is a place of its own, since that is how a spot gets pointed at.
         assert places["5\u00b76\u00b78\u00b79"] == report.grid.at(2 / 3, 2 / 3)
         with_camera = commands.draw_text(report).splitlines()
