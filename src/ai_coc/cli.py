@@ -377,8 +377,9 @@ def _picture_flags(
     )
     drawer.add_argument(
         "--only",
-        choices=("plan", "grid"),
-        help="plan 只畫戰術不畫九宮格，grid 只畫九宮格不畫戰術；不給就兩個都畫",
+        choices=("plan", "grid", "lattice"),
+        help="plan 只畫戰術不畫九宮格，grid 只畫九宮格不畫戰術，lattice 只畫這張圖量出來的真實格線"
+        "（50 格地圖、44 格可建區、每 5 格標號，只有日世界）；不給就畫戰術跟九宮格",
     )
     _village_flags(
         drawer,
