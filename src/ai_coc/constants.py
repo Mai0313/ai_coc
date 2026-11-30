@@ -64,13 +64,6 @@ JOURNAL_PATH = data_root() / "runs.jsonl"
 # them. Created on the first extraction, not here.
 GAME_DATA_DIR = data_root() / "game_data"
 
-# Where `ai_coc dataset scout` keeps its frames and `ai_coc dataset icons` a
-# folder per game version when not told `--dir`: the user's dataset, outside
-# `logs/` so the frame cull never reaches it, and culled by nothing. Created by
-# the first file written.
-SCOUT_DATASET = data_root() / "dataset" / "scout"
-ICONS_DATASET = data_root() / "dataset" / "icons"
-
 # The models `ai_coc detect` runs, each the two files coc-vision's export
 # writes, copied here by hand for now. Created by whoever puts them here.
 MODELS_DIR = data_root() / "models"

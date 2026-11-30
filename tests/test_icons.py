@@ -418,16 +418,14 @@ def _tables_folder(root: Path, version: str) -> GameDataReport:
     )
 
 
-def _run(
-    tmp_path: Path, data: GameDataReport, files: dict[str, bytes], folder: Path | None = None
-) -> IconsReport:
+def _run(tmp_path: Path, data: GameDataReport, files: dict[str, bytes]) -> IconsReport:
     with (
         patch.object(commands, "_attached"),
         patch.object(commands, "game_data", return_value=data),
         patch.object(commands, "attachments", return_value=files),
     ):
         return commands.icons(
-            IconsOptions(folder=folder), RunLog(directory=tmp_path / "run").frames
+            IconsOptions(folder=tmp_path / "dataset"), RunLog(directory=tmp_path / "run").frames
         )
 
 
@@ -437,7 +435,7 @@ def test_a_run_writes_the_version_folder_with_its_manifest_and_replaces_it_when_
     data = _tables_folder(tmp_path, "19.32.4")
     files = {"sc/ui.sc": _movie(), "sc/ui_0.sctx": _texture(RED), "sc/ui_1.sctx": _texture(BLUE)}
     report = _run(tmp_path, data, files)
-    folder = commands.ICONS_DATASET / "19.32.4"
+    folder = tmp_path / "dataset" / "19.32.4"
     assert (report.outcome, report.folder, report.game_version) == ("collected", folder, "19.32.4")
     assert report.counts == {"day/troops": 1, "day/heroes": 2}
     # Every card whose export this file lacks is named, not skipped quietly.
@@ -473,12 +471,6 @@ def test_a_run_writes_the_version_folder_with_its_manifest_and_replaces_it_when_
     assert not (folder.parent / "19.32.4.partial").exists()
 
 
-def test_a_run_writes_where_it_is_told(tmp_path: Path) -> None:
-    data = _tables_folder(tmp_path, "19.32.4")
-    files = {"sc/ui.sc": _movie(), "sc/ui_0.sctx": _texture(RED), "sc/ui_1.sctx": _texture(BLUE)}
-    assert _run(tmp_path, data, files, tmp_path / "mine").folder == tmp_path / "mine" / "19.32.4"
-
-
 def test_nothing_is_written_without_the_installed_versions_tables_or_its_files(
     tmp_path: Path,
 ) -> None:
@@ -500,7 +492,7 @@ def test_nothing_is_written_without_the_installed_versions_tables_or_its_files(
         )
     files = {"sc/ui.sc": _movie(), "sc/ui_0.sctx": _texture(RED), "sc/ui_1.sctx": _texture(BLUE)}
     assert _run(tmp_path, blank, files).outcome == "no_icons"
-    assert not commands.ICONS_DATASET.exists()
+    assert not (tmp_path / "dataset").exists()
 
 
 def test_a_new_folder_that_cannot_take_the_old_ones_place_leaves_the_old_one_whole(
@@ -509,7 +501,7 @@ def test_a_new_folder_that_cannot_take_the_old_ones_place_leaves_the_old_one_who
     data = _tables_folder(tmp_path, "19.32.4")
     files = {"sc/ui.sc": _movie(), "sc/ui_0.sctx": _texture(RED), "sc/ui_1.sctx": _texture(BLUE)}
     _run(tmp_path, data, files)
-    folder = commands.ICONS_DATASET / "19.32.4"
+    folder = tmp_path / "dataset" / "19.32.4"
     (folder / "kept.png").write_bytes(b"old")
     real = Path.rename
 

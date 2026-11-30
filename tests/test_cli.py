@@ -55,8 +55,8 @@ FRAMES = Path(__file__).parent / "frames"
 # added without a line here fails rather than going untested.
 MINIMAL: dict[str, list[str]] = {
     "attack": [],
-    "dataset-scout": [],
-    "dataset-icons": [],
+    "dataset-scout": ["--dir", "scout"],
+    "dataset-icons": ["--dir", "icons"],
     "stop": [],
     "giveback": [],
     "hold": [],
@@ -116,6 +116,12 @@ class ParserTests(unittest.TestCase):
         # The old top-level spelling is gone.
         with patch("sys.stderr", new_callable=io.StringIO), pytest.raises(SystemExit):
             _parser().parse_args(["scout"])
+
+    def test_both_dataset_sub_commands_need_a_folder(self) -> None:
+        for name in ("dataset-scout", "dataset-icons"):
+            with patch("sys.stderr", new_callable=io.StringIO) as err, pytest.raises(SystemExit):
+                _args(name)
+            assert "--dir" in err.getvalue(), name
 
     def test_listprice_names_one_village(self) -> None:
         assert _args("listprice", "--night").world == "night"

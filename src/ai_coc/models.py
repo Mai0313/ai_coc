@@ -1360,11 +1360,10 @@ class AttackRun(BaseModel):
 class ScoutOptions(BaseModel):
     """What one `dataset scout` command was told: where its frames go, how many, and the gold it keeps.
 
-    `folder` None is `SCOUT_DATASET`. `keep_gold` is the gold no search may
-    take the village under; 0 keeps none.
+    `keep_gold` is the gold no search may take the village under; 0 keeps none.
     """
 
-    folder: Path | None = None
+    folder: Path
     count: int = 100
     keep_gold: int = 0
 
@@ -3236,9 +3235,9 @@ class IconManifest(BaseModel):
 
 
 class IconsOptions(BaseModel):
-    """What `ai_coc dataset icons` was asked: where to keep the version's folder (`~/.ai_coc/dataset/icons/` when None)."""
+    """What `ai_coc dataset icons` was asked: where to keep the version's folder."""
 
-    folder: Path | None = None
+    folder: Path
 
 
 # `collected` wrote the version's folder; `stale_tables` found no tables of the

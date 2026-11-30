@@ -180,15 +180,7 @@ from ai_coc.models import (
     labelled,
 )
 from ai_coc.drawing import GHOST, legend, row_line, draw_plan, icon_overview, draw_detections
-from ai_coc.constants import (
-    LOG_DIR,
-    MODELS_DIR,
-    STATE_PATH,
-    COC_PACKAGE,
-    ICONS_DATASET,
-    SCOUT_DATASET,
-    ACCOUNT_JSON_DIR,
-)
+from ai_coc.constants import LOG_DIR, MODELS_DIR, STATE_PATH, COC_PACKAGE, ACCOUNT_JSON_DIR
 from ai_coc.parsers.sc import render, read_movie, read_texture
 from ai_coc.adapters.ai import GeminiClient
 from ai_coc.adapters.adb import ZOOM_PINCHES, AdbController, AdbControlError
@@ -3022,7 +3014,7 @@ def scout(
         adb=adb,
         display=display,
         thresholds=LootThresholds(),
-        folder=options.folder or SCOUT_DATASET,
+        folder=options.folder,
         prefix=frames.directory.parent.name,
         count=options.count,
         keep_gold=options.keep_gold,
@@ -3112,7 +3104,7 @@ def icons(options: IconsOptions, frames: FrameLog) -> IconsReport:
     movie = read_movie(files[ICON_SWF])
     if set(range(movie.textures)) - textures.keys():
         return IconsReport(outcome="no_icons", game_version=version)
-    target = (options.folder or ICONS_DATASET) / version
+    target = options.folder / version
     scratch = target.with_name(f"{version}.partial")
     try:
         shutil.rmtree(scratch, ignore_errors=True)
