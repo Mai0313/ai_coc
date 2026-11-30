@@ -3170,21 +3170,43 @@ class ScBitmap(BaseModel):
 
 
 class ScClip(BaseModel):
-    """A movie clip: its children's ids, how many elements each frame places, where its first frame's elements start, and its matrix bank."""
+    """A movie clip: its children's ids, names and blend modes, how many elements each frame places, where its first frame's elements start, and its matrix bank."""
 
     children: list[int]
+    names: list[str | None] = Field(default_factory=list)
+    blends: list[int] = Field(default_factory=list)
     frames: list[int]
     elements: int
     bank: int
+
+
+class ScTexture(BaseModel):
+    """Where one of an SC file's textures comes from: a `.sctx` file beside it, by name, or the `.sctx` bytes the file carries itself."""
+
+    file: str | None = None
+    data: bytes | None = Field(default=None, repr=False)
+
+
+class ScView(BaseModel):
+    """How to draw an export: the frame each named child clip plays (any other plays its first) and the named children left out.
+
+    Drawn with one, every child clip is drawn, however long, with its colour
+    transform and blend mode; without one a child clip of
+    `parsers.sc.RUNTIME_FRAMES` frames or more is left out and neither is
+    drawn, as the card icons were checked.
+    """
+
+    frames: dict[str, int] = Field(default_factory=dict)
+    hidden: tuple[str, ...] = ()
 
 
 class ScMovie(BaseModel):
     """What `parsers/sc.py` reads out of an SC version 6 file to draw its exports.
 
     `points` (x, y as floats, u, v as 16-bit fractions of the texture),
-    `elements` (child, matrix, colour as 16-bit indices) and each bank of
-    `matrices` (six floats each) stay the file's own packed bytes, read where
-    they are drawn.
+    `elements` (child, matrix, colour as 16-bit indices), each bank of
+    `matrices` (six floats each) and of `colours` (seven bytes each) stay the
+    file's own packed bytes, read where they are drawn.
     """
 
     exports: dict[str, int]
@@ -3193,7 +3215,9 @@ class ScMovie(BaseModel):
     points: bytes = Field(repr=False)
     elements: bytes = Field(repr=False)
     matrices: list[bytes] = Field(repr=False)
+    colours: list[bytes] = Field(default_factory=list, repr=False)
     textures: int
+    sources: list[ScTexture] = Field(default_factory=list)
 
 
 # The folders `ai_coc dataset icons` sorts a village's battle cards into.
