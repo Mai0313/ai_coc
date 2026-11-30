@@ -10,9 +10,10 @@ had asked of a loop still playing out its battle. Three helpers reached
 `commands.attack` without redirecting it before this fixture existed, and each
 new caller would have had to remember to.
 
-`~/.ai_coc/config.json` is the same kind of file: loading it rewrites it to the
-settings model, so a suite run on a branch that changed the model rewrote the
-real one and dropped the serial the farming loop was driving.
+The settings file (`data/config.json` in the main checkout) is the same kind of
+file: loading it rewrites it to the settings model, so a suite run on a branch
+that changed the model rewrote the real one and dropped the serial the farming
+loop was driving.
 """
 
 from __future__ import annotations
@@ -44,7 +45,7 @@ def _state_file_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(commands, "_held", None)
     monkeypatch.setattr(commands, "_borrowed", None)
     monkeypatch.setattr(commands, "_before", None)
-    monkeypatch.setattr(config, "data_root", lambda: tmp_path)
+    monkeypatch.setattr(config, "input_root", lambda: tmp_path)
     monkeypatch.setattr(logging_setup, "JOURNAL_PATH", tmp_path / "runs.jsonl")
     monkeypatch.setattr(gamedata, "GAME_DATA_DIR", tmp_path / "game_data")
     # `status` and `export` convert every old file they find there.

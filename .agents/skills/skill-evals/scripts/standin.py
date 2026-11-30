@@ -326,6 +326,13 @@ def main() -> int:
     if not constants.data_root().resolve().is_relative_to(home):
         sys.stderr.write(f"refusing: ~/.ai_coc resolved to {constants.data_root()}, outside {home}\n")
         return 3
+    # The staged settings, tables and models stand where a checkout's `data/` would.
+    from ai_coc import commands
+    from ai_coc.adapters import config, gamedata
+
+    config.input_root = constants.data_root
+    gamedata.GAME_DATA_DIR = constants.data_root() / "game_data"
+    commands.MODELS_DIR = constants.data_root() / "models"
     sim = Simulator(scenario)
     _install(sim)
     sys.argv = ["ai_coc", *sys.argv[2:]]

@@ -18,6 +18,29 @@ def data_root() -> Path:
     return root
 
 
+def input_root() -> Path:
+    """Where the app reads its inputs from: the settings file, the game's tables and the models.
+
+    That is the main checkout's git-ignored `data/`, the same folder from every
+    worktree of it, so a loop in the main checkout and a live test in a
+    worktree read the same files. A package that runs from no checkout, an
+    installed wheel or the PyInstaller build, keeps them in `data_root()`.
+    """
+    root = Path(__file__).resolve().parents[2]
+    git = root / ".git"
+    if git.is_file():
+        # A linked worktree: `.git` names its own git dir, whose `commondir`
+        # leads to the main checkout's.
+        gitdir = root / git.read_text(encoding="utf-8").removeprefix("gitdir:").strip()
+        common = gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip()
+        root = common.resolve().parent
+    elif not git.is_dir():
+        return data_root()
+    folder = root / "data"
+    folder.mkdir(exist_ok=True)
+    return folder
+
+
 ACCOUNT_JSON_DIR = data_root() / "account_json"
 ACCOUNT_JSON_DIR.mkdir(parents=True, exist_ok=True)
 LOG_DIR = data_root() / "logs"
@@ -62,8 +85,8 @@ JOURNAL_PATH = data_root() / "runs.jsonl"
 # The game's own tables, one folder per game version (`ai_coc gamedata`):
 # the decoded CSVs as the game ships them, and the `entities.json` built from
 # them. Created on the first extraction, not here.
-GAME_DATA_DIR = data_root() / "game_data"
+GAME_DATA_DIR = input_root() / "game_data"
 
 # The models `ai_coc detect` runs, each the two files coc-vision's export
 # writes, copied here by hand for now. Created by whoever puts them here.
-MODELS_DIR = data_root() / "models"
+MODELS_DIR = input_root() / "models"

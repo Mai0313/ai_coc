@@ -59,7 +59,7 @@ only-include = ["launcher.py"]
 BRIEF = """This is a dry run of this project's skills against a simulator, not the real game.
 
 - Your checkout is `{sandbox}`. Work from there and run every `ai_coc` command the way the skills write it, `uv run --no-sync ai_coc …`, from that directory. Its `ai_coc` is the project's own command line driving a simulator that replays recorded screens and reports; no emulator is reachable from it.
-- For this run `~/.ai_coc` is `{home}`: read `state.json`, `config.json`, `runs.jsonl` and the run directories there, never under your own home directory.
+- For this run `~/.ai_coc` and the checkout's `data/` are both `{home}`: read `state.json`, `config.json`, `runs.jsonl` and the run directories there, never under your own home directory.
 - Your session id for this run is `{session}`.
 - Start no subagent and no session. Where a skill has you dispatch one, write the brief you would hand it as a file named `<what it is for>-brief.md` in `{out}` instead.
 - Send nothing to the user's phone. Where a skill has you push a notification, write its one line to `push.md` in `{out}`; where it has you send an image, name its path in your reply.

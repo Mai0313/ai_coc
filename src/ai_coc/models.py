@@ -3114,7 +3114,7 @@ class GameEntity(BaseModel):
 
 
 class GameEntities(BaseModel):
-    """`~/.ai_coc/game_data/<version>/entities.json`: every entity of one game version.
+    """`data/game_data/<version>/entities.json`: every entity of one game version.
 
     `halls` is the data_id of each building `GameLevel.needs` names, so a
     requirement can be held against a village export's levels. `reading` is

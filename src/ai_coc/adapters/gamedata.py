@@ -1,4 +1,4 @@
-"""The game's own tables, read off the emulator once per game version and kept under `~/.ai_coc/game_data/`.
+"""The game's own tables, read off the emulator once per game version and kept under `data/game_data/` in the main checkout.
 
 A version's folder holds the decoded CSVs as the game ships them (`cnt.csv`,
 `texts.csv`, `logic/<table>.csv`) and `entities.json` (`GameEntities`) built

@@ -145,7 +145,7 @@ ai_coc capture --count 30             # 从活着的游戏连续抓画面,存进
 ai_coc <任何命令> --label baseline    # 给这次的文件夹取名字,之后找得回来
 ai_coc <任何命令> --agent codex --session <id> --mission "打资源"  # 谁叫的; agent 一律要带, 没带会在 log 留 warning
 ai_coc read shot.png                  # 每个识别器从这张图读到什么
-ai_coc detect --frame shot.png        # 用 coc-vision 的单位图标检测器找出画面上每个单位图标, 不论游戏画在哪里、多大 (战斗卡片列、军队编辑、已保存的军队、增援窗口、聊天请求): 打印每个都框起来的图 (frames/annotated.png), 接着一个一行, 由上到下、每排由左到右, 框 (画面像素)、名称、种类、分数, 战斗卡片再加数量; 不给 --frame 就读现在的画面, 不占模拟器; --day / --night 只认那个世界的, 两个都不给时认画面看得出的那个世界 (村庄自己的按钮, 或日世界战斗的可掠夺资源面板), 看不出来就两个世界的都认, 像菜单画面. ~/.ai_coc/models/ 里要有 coc-unit-icons.onnx 和 coc-unit-icons.labels.json
+ai_coc detect --frame shot.png        # 用 coc-vision 的单位图标检测器找出画面上每个单位图标, 不论游戏画在哪里、多大 (战斗卡片列、军队编辑、已保存的军队、增援窗口、聊天请求): 打印每个都框起来的图 (frames/annotated.png), 接着一个一行, 由上到下、每排由左到右, 框 (画面像素)、名称、种类、分数, 战斗卡片再加数量; 不给 --frame 就读现在的画面, 不占模拟器; --day / --night 只认那个世界的, 两个都不给时认画面看得出的那个世界 (村庄自己的按钮, 或日世界战斗的可掠夺资源面板), 看不出来就两个世界的都认, 像菜单画面. data/models/ (装成包的话是 ~/.ai_coc/models/) 里要有 coc-unit-icons.onnx 和 coc-unit-icons.labels.json
 ai_coc draw shot.png                  # 在一张下兵前的战斗截图上画出一份战术每一步会点在哪里 (标第几步和第几秒), 加上对齐村庄红线、用来指位置的九宫格; 打印图片路径, 接着是它从卡片列数到的军队、每一步和它读不到的东西. --plan <名称或 JSON> 选战术 (默认 flat, 夜世界那一份加 --night), --against <战术> 标出另一份不一样的落点, --only plan|grid 只画其中一样, --camera DX DY 是战斗镜头已经被拖了多少; 改给 --run <标签> 就用那次 `attack` 最新一场下兵前留下的那张图和镜头拖了多少. 不碰游戏
 ai_coc decision --prompt "<是非题>" --image-path shot.png  # 拿一张图问 Gemini Decisions API 一个是非题: 打印 yes 或 no 和那次调用花了几秒; 模型和密钥设在设置文件的 `gemini.decision`; --ground-truth yes|no 把你自己的答案记在旁边; 不碰游戏, 独立一个、试用中, 没有任何流程用它
 ai_coc export                         # 从游戏里取出整个村庄,对照过名称,吐 JSON
@@ -155,7 +155,7 @@ ai_coc growth                         # 比对存下的最旧跟最新两份导�
 ai_coc turnaround                     # 从运行记录算每次升级从到点到按下确认花了几秒,按王、实验室、建筑、战宠分;--since 指定起算时间 (ISO)
 ai_coc farmed --by <session> --since <时间>  # 从运行记录把一个 session 每一次打资源加起来, 每个世界一段, 主村附星数; 不碰游戏
 ai_coc tended --by <session> --since <时间>  # 从运行记录列出一个 session 升了什么、各花多少, 开了几次钟塔, 派了几次助手, 探矿者换了几次, 被抢登几次; 不碰游戏
-ai_coc gamedata                       # 从模拟器上的游戏文件读出游戏自己的表(中英文名称、最高等级、每级的要求、标价和时间),每个游戏版本读一次,存在 ~/.ai_coc/game_data/<版本>/;--refresh 重新读
+ai_coc gamedata                       # 从模拟器上的游戏文件读出游戏自己的表(中英文名称、最高等级、每级的要求、标价和时间),每个游戏版本读一次,存在 data/game_data/<版本>/ (装成包的话是 ~/.ai_coc/game_data/<版本>/);--refresh 重新读
 ai_coc search "Electro Dragon"        # 按 data_id 或中英文名称的一段查那份表 (没有名字含这一段的就列名字最接近的几种, 并标明不是符合的),村庄里有的再列出等级、升级中几点好、下一级的标价和升到满级或上限总共要多少多久 (有最近实付的折数就附估计),没有的兵种和法术列出解锁要什么;--rows 每一行分开列;不碰游戏
 ai_coc search --section builder --day --skip-max-lvl  # 按分类列村庄里有的 (builder、lab、pets、equipment、helpers, 或 all), 两个世界各一段, 现在能升的按标价时间由短到长排前面; --day / --night 只留一个世界, --skip-max-lvl 不列满级的, 再给名称就在里面找
 ai_coc view --zoom out                # 把镜头拉回所有坐标当初测量的那个视野
@@ -185,7 +185,7 @@ ai_coc attack                         # 打游戏当下所在的那个村庄, �
 
 ## ⚙️ 设置
 
-`~/.ai_coc/config.json` 放的是每个命令都会读的设置:
+项目里不进 git 的 `data/config.json` (每个 worktree 读的都是主 checkout 的那份; 装成包、没有 checkout 的话放在 `~/.ai_coc/`) 放的是每个命令都会读的设置:
 
 ```json
 {
