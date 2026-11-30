@@ -14,7 +14,7 @@ From the main checkout every command is `uv run --no-sync ai_coc …` (`AGENTS.m
 
 ## The folders are the user's dataset
 
-All training data lives in his `coc-vision` repository, which trains the models ai_coc only uses (his decision, 2026-11-30): scout frames go to `F:/Desktop/coc-vision/data/coc/scout/day` and card pictures to `F:/Desktop/coc-vision/data/coc/icons`, where `dataset icons` writes a folder per game version. Pass those as `--dir` unless he names another. Without `--dir` they go to `~/.ai_coc/dataset/scout/` and `~/.ai_coc/dataset/icons/`, which nothing culls. A missing folder is created.
+All training data lives in his `coc-vision` repository, which trains the models ai_coc only uses (his decision, 2026-11-30): scout frames go to `F:/Desktop/coc-vision/data/coc/scout/day` and card pictures to `F:/Desktop/coc-vision/data/coc/icons`, where `dataset icons` writes a folder per game version. Pass those as `--dir` unless he names another: both commands refuse to run without it, so nothing of the dataset lands in `~/.ai_coc`, and nothing culls the folders. A missing folder is created.
 
 Never delete, move or thin out what is in them, and never commit any of it or copy it into `tests/frames/`: scout frames show player and clan names, and the card pictures are the game's own art. The repository is public.
 
