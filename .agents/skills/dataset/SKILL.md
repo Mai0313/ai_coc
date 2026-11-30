@@ -14,7 +14,7 @@ From the main checkout every command is `uv run --no-sync ai_coc …` (`AGENTS.m
 
 ## The folders are the user's dataset
 
-All training data lives in his `coc-vision` repository, which trains the models ai_coc only uses (his decision, 2026-11-30): scout frames go to `F:/Desktop/coc-vision/data/coc/scout/day`, card pictures to `F:/Desktop/coc-vision/data/coc/icons` and building pictures to `F:/Desktop/coc-vision/data/coc/buildings`, where `dataset icons` and `dataset buildings` each write a folder per game version. Pass those as `--dir` unless he names another: every one of the commands refuses to run without it, so nothing of the dataset lands in `~/.ai_coc`, and nothing culls the folders. A missing folder is created.
+All training data lives in his `coc-vision` repository, which trains the models ai_coc only uses (his decision, 2026-11-30): scout frames go to `F:/Desktop/coc-vision/data/coc/screens/scout/day`, card pictures to `F:/Desktop/coc-vision/data/coc/art/icons` and building pictures to `F:/Desktop/coc-vision/data/coc/art/buildings`, where `dataset icons` and `dataset buildings` each write a folder per game version. Pass those as `--dir` unless he names another: every one of the commands refuses to run without it, so nothing of the dataset lands in `~/.ai_coc`, and nothing culls the folders. A missing folder is created.
 
 Never delete, move or thin out what is in them, and never commit any of it or copy it into `tests/frames/`: scout frames show player and clan names, and the card and building pictures are the game's own art. The repository is public.
 
@@ -36,7 +36,7 @@ Run a batch when the user asks for one, with the count he gives, or when he has 
 ### Running it
 
 ```
-ai_coc dataset scout --dir F:/Desktop/coc-vision/data/coc/scout/day --count 200 --keep-gold <gold to leave> --yield --agent <name> --session <id> --mission "<what for>"
+ai_coc dataset scout --dir F:/Desktop/coc-vision/data/coc/screens/scout/day --count 200 --keep-gold <gold to leave> --yield --agent <name> --session <id> --mission "<what for>"
 ```
 
 Send it to the background the way `share-emulator`'s 背景跑 says and wait on it with `ai_coc wait <run directory or --label> --for <seconds>`: the first frame comes after the search (17 s in the run measured on 2026-11-29) and each after it 2 to 5 s later, so a batch of 200 takes a quarter of an hour or more, and slower is normal.
@@ -62,7 +62,7 @@ Each frame is named for its run's directory and its number in the run (`2026-11-
 
 ## Real battle cards with known labels (changing the army)
 
-The scout screen draws the army's own card row along its bottom, so scouting with an army the agent chose gives real card-row pictures of units the user does not normally bring, each card labelled for free by that choice. Every search of one army shows the same row, so one `dataset scout --count 3` per army is enough, about 5,000 gold per army. Each frame has to stay traceable to the army it shows: a `--label` per army puts the army's name into every frame's file name, and the report lists which units each label held. Cutting and labelling the cards is the `coc-vision` repository's job, not ai_coc's; the frames of 2026-11-30 are under `F:/Desktop/coc-vision/data/coc/cardrec/frames`.
+The scout screen draws the army's own card row along its bottom, so scouting with an army the agent chose gives real card-row pictures of units the user does not normally bring, each card labelled for free by that choice. Every search of one army shows the same row, so one `dataset scout --count 3` per army is enough, about 5,000 gold per army. Each frame has to stay traceable to the army it shows: a `--label` per army puts the army's name into every frame's file name, and the report lists which units each label held. Cutting and labelling the cards is the `coc-vision` repository's job, not ai_coc's; the frames of 2026-11-30 are under `F:/Desktop/coc-vision/data/coc/exams/battle_cards/frames`.
 
 **The army is put back exactly afterwards**, because the farming loop plays whatever army is set: picture 我的軍隊 before changing anything, note every troop, spell and siege machine with its count, and check the restored window against that picture. Heroes and their equipment are left alone.
 
@@ -92,7 +92,7 @@ After a game update (the installed version has no folder under `--dir` yet), whe
 ### Running it
 
 ```
-ai_coc dataset icons --dir F:/Desktop/coc-vision/data/coc/icons --agent <name> --session <id> --mission "<what for>"
+ai_coc dataset icons --dir F:/Desktop/coc-vision/data/coc/art/icons --agent <name> --session <id> --mission "<what for>"
 ```
 
 It writes `<dir>/<game version>/day/{troops,super_troops,spells,siege_machines,heroes,event}/` and `night/{troops,heroes}/`, one PNG per card named for its English name (`Barbarian.png`, `Barbarian_King_ability.png` beside its hero), and `manifest.json` listing each file's village, folder, internal, English and Chinese names, data id and the export that drew it, and `overview.png`, every picture of the run on one sheet, a block per village and folder. Squads are in `troops`, as the everyday troops they are; `event` holds the troops and spells the game fields only during an event. Pets and guardians have no battle card and are left out.
@@ -121,7 +121,7 @@ After a game update (the installed version has no folder under `--dir` yet), or 
 ### Running it
 
 ```
-ai_coc dataset buildings --dir F:/Desktop/coc-vision/data/coc/buildings --agent <name> --session <id> --mission "<what for>"
+ai_coc dataset buildings --dir F:/Desktop/coc-vision/data/coc/art/buildings --agent <name> --session <id> --mission "<what for>"
 ```
 
 It writes `<dir>/<game version>/{day,night}/{building,wall,trap,obstacle,decoration,ground}/<name>/<class>__<variant>.png`. A class is one look: the levels that draw alike in both modes share one, named with the levels it covers (`Cannon_7-8`), never across a level that drew nothing, and the builder base's own rows get their own night classes even where they reuse home village art. A building's variants are the 16 turret directions where it has a turret (`turret00` to `turret15`), `empty`, `half` and `full` where it has a resource fill, `base` otherwise, and the same again prefixed `alt_` for the alternate mode; a wall's are its pieces (`post`, `link1`, `link2`, `link3`, `corner*`). `manifest.json` lists each picture's village, kind, internal, English and Chinese names, data id, class, level range, variant, footprint in tiles, anchor (the pixel of the footprint's back corner, which is the export's origin) and export, with the game version and `tile_units`, the file units one tile spans across; `overview.png` shows the first picture of every class, a block per village and kind. Only `building` is meant as a detector's classes; the other kinds are clutter and backgrounds.
