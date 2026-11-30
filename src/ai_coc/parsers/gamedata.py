@@ -7,16 +7,20 @@ emulator and keeping them per game version is `adapters/gamedata.py`'s.
 from __future__ import annotations
 
 import io
+import re
 import csv
 import lzma
 from typing import TYPE_CHECKING
 
 from ai_coc.models import (
     ArtItem,
+    ArtMode,
     ArtLevel,
+    ArtLooks,
     CardIcon,
     GameLevel,
     GameEntity,
+    ArtDefender,
     GameEntities,
     GameTableSpec,
 )
@@ -546,6 +550,24 @@ WALL_CLASS = "Wall"
 # `HomeType`, and the columns that name a scenery's exports in its `SWF`.
 GROUND_HOMES: dict[str, World] = {"HOME": "day", "WAR": "day", "BB": "night"}
 GROUND_LAYERS = ("Foreground", "Background", "AdditiveLayer", "TopLayer")
+# The columns of a building's level that a blank cell takes from the level
+# above, as `SWF` does: a Bomb Tower writes its defender's count and height on
+# level 1 only, a Wizard Tower its ground pad.
+CARRIED = (
+    "SWF",
+    "ExportNameBase",
+    "DefenderCharacter",
+    "DefenderCount",
+    "DefenderZ",
+    "AltDefenderZ",
+)
+# Which of a character's drawn directions stands on a tower: an animation with
+# directions is exported once per direction, `_1` to `_3` on 19.32.4, and `_1`,
+# facing the camera, is the one that matched the archer, wizard and super
+# wizard on the exam's real towers (2026-11-30).
+FACING = "_1"
+# The pose a defender is drawn in, by `animations.csv`'s action name.
+IDLE = "idle"
 
 
 def _world(row: Row) -> World:
@@ -564,12 +586,21 @@ def building_art(zh: str, en: str, tables: dict[ArtTable, str]) -> list[ArtItem]
     A trap marked `Disabled` is left out, and so are the buildings in
     `NPC_CLASS` and `UNUSED`. A ground is each export a scenery's layer columns
     name in its `SWF`, and its `BaseSWF` with no export, whose every export the
-    command opens up once it has the file.
+    command opens up once it has the file. A level carries its ground pad
+    (`ExportNameBase`), the character standing on it (`DefenderCharacter`, drawn
+    from `animations.csv`'s idle pose), and its other looks: each weapon mode
+    unlocked by its level or one below (`UnlockWeaponMode`, `weapons.csv`), and on
+    a Crafting Station (`SeasonalDefense`) every crafted defence's every level.
     """
     names, texts = _texts(zh), _texts(en)
+    looks = ArtLooks(
+        poses=_idle_poses(tables["animations"]),
+        weapons=_weapons(tables["weapons"]),
+        crafted=_crafted(tables["seasonal_defense_archetypes"], tables["special_abilities"]),
+    )
     return [
-        *_leveled_art(tables["buildings"], "BuildingLevel", names, texts),
-        *_leveled_art(tables["traps"], "Level", names, texts),
+        *_leveled_art(tables["buildings"], "BuildingLevel", names, texts, looks),
+        *_leveled_art(tables["traps"], "Level", names, texts, looks),
         *(
             _art_item(
                 row, "obstacle", [ArtLevel(lvl=1, swf=row["SWF"], export=export)], names, texts
@@ -597,10 +628,112 @@ def _art_item(
     )
 
 
+def _idle_poses(text: str) -> dict[str, ArtDefender]:
+    """Each character of `animations.csv` standing idle: the file and export of the pose facing the camera, and its scale.
+
+    The table is a block per character, a line with its name, then its own
+    header and types, then one row per action, so its columns differ from
+    block to block. A pose with directions is exported once per direction.
+    """
+    poses: dict[str, ArtDefender] = {}
+    lines = list(csv.reader(io.StringIO(text)))
+    for at, line in enumerate(lines):
+        if not line or not line[0]:
+            continue
+        header = lines[at + 1] if at + 1 < len(lines) else []
+        for row in lines[at + 3 :]:
+            if not row or row[0]:
+                break
+            action = dict(zip(header, row, strict=False))
+            if action.get("Name") == IDLE and action.get("SWF") and action.get("ExportName"):
+                directed = action.get("HasDirections") == "TRUE"
+                poses[line[0]] = ArtDefender(
+                    swf=action["SWF"],
+                    export=action["ExportName"] + (FACING if directed else ""),
+                    scale=(_number(action.get("Scale", "")) or 100) / 100,
+                    z=0,
+                )
+                break
+    return poses
+
+
+def _weapons(text: str) -> dict[str, dict[int, tuple[str, str]]]:
+    """Each weapon of `weapons.csv` by name: its file and export at each level, the file carrying down."""
+    weapons: dict[str, dict[int, tuple[str, str]]] = {}
+    for group in _groups(_rows(text)[1]):
+        swf, levels = "", {}
+        for index, row in enumerate(group, start=1):
+            swf = row.get("SWF") or swf
+            if swf and (export := row.get("ExportName", "").strip()):
+                levels[_number(row.get("Level", "")) or index] = (swf, export)
+        weapons[group[0]["Name"]] = levels
+    return weapons
+
+
+def _crafted(archetypes: str, abilities: str) -> list[ArtMode]:
+    """Every crafted defence a Crafting Station can carry, each level a look named for its defence and level: the export its special ability draws instead of the station's, the file where it names one, and its ground pad.
+
+    Two defences drawn from the same export (the Slowdown Tower is drawn as the
+    Hook Tower) keep the first.
+    """
+    by_name = {group[0]["Name"]: group for group in _groups(_rows(abilities)[1])}
+    modes: list[ArtMode] = []
+    taken: set[str] = set()
+    for archetype in _rows(archetypes)[1]:
+        swf, base = "", None
+        for index, row in enumerate(by_name.get(archetype.get("SpecialAbility", ""), []), start=1):
+            swf = row.get("OverrideSWF") or swf
+            base = row.get("OverrideExportNameBase") or base
+            export = row.get("OverrideExportName", "").strip()
+            if export and export not in taken:
+                taken.add(export)
+                modes.append(
+                    ArtMode(
+                        name=f"{_mode_name(archetype['Name'])}_{index}",
+                        swf=swf,
+                        export=export,
+                        base=base,
+                    )
+                )
+    return modes
+
+
+def _mode_name(text: str) -> str:
+    """A table's name for a mode or a defence as a variant spells it: `HookTower` and `Hook Tower` both `hook_tower`."""
+    split = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", text)
+    return re.sub(r"[^0-9a-z]+", "_", split.lower()).strip("_")
+
+
+def _level_looks(
+    row: Row, level: int, carried: Row, unlocked: list[str], looks: ArtLooks
+) -> tuple[str | None, ArtDefender | None, list[ArtMode]]:
+    """A level's ground pad, defender and other looks, out of its row (its entity's name on it), its level and the cells carried down to it."""
+    defender = None
+    if (pose := looks.poses.get(carried.get("DefenderCharacter", ""))) is not None:
+        defender = pose.model_copy(
+            update={
+                "count": _number(carried.get("DefenderCount", "")) or 1,
+                "z": _number(carried.get("DefenderZ", "")) or 0,
+                "alt_z": _number(carried.get("AltDefenderZ", "")),
+            }
+        )
+    modes = []
+    for weapon in unlocked:
+        levels = looks.weapons.get(weapon, {})
+        if (found := levels.get(level)) is not None:
+            name = _mode_name(weapon.removeprefix(row.get("Name", "").replace(" ", "")))
+            modes.append(ArtMode(name=name, swf=found[0], export=found[1]))
+    if row.get("SeasonalDefense") == "TRUE":
+        modes.extend(
+            mode.model_copy(update={"swf": mode.swf or carried["SWF"]}) for mode in looks.crafted
+        )
+    return carried.get("ExportNameBase") or None, defender, modes
+
+
 def _leveled_art(
-    text: str, level_column: str, names: dict[str, str], texts: dict[str, str]
+    text: str, level_column: str, names: dict[str, str], texts: dict[str, str], looks: ArtLooks
 ) -> Iterator[ArtItem]:
-    """The buildings, walls or traps of one table, each level's export and the file drawing it; `SWF` is written on an entity's first row and carries down."""
+    """The buildings, walls or traps of one table, each level's export and the file drawing it, with the cells `CARRIED` down from the levels above."""
     for group in _groups(_rows(text)[1]):
         first = group[0]
         building_class = first.get("BuildingClass", "")
@@ -610,16 +743,28 @@ def _leveled_art(
             or first["Name"].startswith(UNUSED)
         ):
             continue
-        swf, levels = "", []
+        carried: Row = {}
+        unlocked: list[str] = []
+        levels = []
         for index, row in enumerate(group, start=1):
-            swf = row.get("SWF") or swf
+            carried |= {column: row[column] for column in CARRIED if row.get(column)}
+            if mode := row.get("UnlockWeaponMode"):
+                unlocked.append(mode)
+            swf = carried.get("SWF", "")
             if swf and (export := row.get("ExportName", "").strip()):
+                lvl = _number(row.get(level_column, "")) or index
+                base, defender, modes = _level_looks(
+                    row | {"Name": first["Name"]}, lvl, carried, unlocked, looks
+                )
                 levels.append(
                     ArtLevel(
-                        lvl=_number(row.get(level_column, "")) or index,
+                        lvl=lvl,
                         swf=swf,
                         export=export,
                         alt=row.get("AlternateExportName", "").strip() or None,
+                        base=base,
+                        defender=defender,
+                        modes=modes,
                     )
                 )
         kind: ArtKind = (

@@ -34,6 +34,9 @@ ASSET_PACK = "split_install_time_asset_pack.apk"
 LOCALIZATION = {"cnt": "assets/localization/cnt.csv", "texts": "assets/localization/texts.csv"}
 ENTITIES = "entities.json"
 MEMBER_WAIT = 30
+# The tables the pack keeps under `assets/csv/` with the client's own data
+# rather than under `assets/logic/`: the characters' animations.
+CLIENT_TABLES = ("animations",)
 # Where the pack keeps its sprite files, what each one's own path starts with,
 # and how much of each `attachments` peeks at: a header with any path the
 # game uses fits. A texture is 16 MB, which ADB moves in about a second.
@@ -69,10 +72,13 @@ def _member(adb: AdbController, apk: str, member: str) -> bytes:
 
 
 def pack_tables(adb: AdbController, tables: Iterable[ArtTable]) -> dict[ArtTable, str]:
-    """Logic tables `game_data` does not keep, read off the asset pack as text, by table name."""
+    """Tables `game_data` does not keep, read off the asset pack as text, by table name: a logic table, or one of `CLIENT_TABLES`."""
     apk = _asset_pack(adb)
     return {
-        table: _member(adb, apk, f"assets/logic/{table}.csv").decode("utf-8") for table in tables
+        table: _member(
+            adb, apk, f"assets/{'csv' if table in CLIENT_TABLES else 'logic'}/{table}.csv"
+        ).decode("utf-8")
+        for table in tables
     }
 
 
