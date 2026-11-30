@@ -452,12 +452,18 @@ TEXTS_EN = _csv(
     ["TID", "EN"], [{"TID": "TID_CANNON", "EN": "Cannon"}, {"TID": "TID_TREE", "EN": "Pine Tree"}]
 )
 TEXTS_ZH = _csv(["TID", "CNT"], [{"TID": "TID_CANNON", "CNT": "加農炮"}])
-ART_TABLES = {
-    "buildings": BUILDINGS,
-    "traps": TRAPS,
+WEAPONS = _csv(["Name", "Level", "SWF", "ExportName"], [])
+ARCHETYPES = _csv(["Name", "SpecialAbility"], [])
+ABILITIES = _csv(["Name", "OverrideSWF", "OverrideExportName", "OverrideExportNameBase"], [])
+PACK_TABLES = {
     "obstacles": OBSTACLES,
     "village_backgrounds": BACKGROUNDS,
+    "animations": "",
+    "weapons": WEAPONS,
+    "special_abilities": ABILITIES,
+    "seasonal_defense_archetypes": ARCHETYPES,
 }
+ART_TABLES = {"buildings": BUILDINGS, "traps": TRAPS, **PACK_TABLES}
 
 
 def test_the_tables_name_each_level_and_carry_the_file_down() -> None:
@@ -535,12 +541,12 @@ def _files() -> dict[str, bytes]:
     }
 
 
-def _tables_folder(root: Path, version: str) -> GameDataReport:
+def _tables_folder(root: Path, version: str, buildings: str = BUILDINGS) -> GameDataReport:
     folder = root / "game_data" / version
     (folder / "logic").mkdir(parents=True)
     (folder / "cnt.csv").write_text(TEXTS_ZH, encoding="utf-8")
     (folder / "texts.csv").write_text(TEXTS_EN, encoding="utf-8")
-    (folder / "logic" / "buildings.csv").write_text(BUILDINGS, encoding="utf-8")
+    (folder / "logic" / "buildings.csv").write_text(buildings, encoding="utf-8")
     (folder / "logic" / "traps.csv").write_text(TRAPS, encoding="utf-8")
     return GameDataReport(
         outcome="cached",
@@ -550,14 +556,20 @@ def _tables_folder(root: Path, version: str) -> GameDataReport:
     )
 
 
-def _run(tmp_path: Path, data: GameDataReport, files: dict[str, bytes]) -> BuildingsReport:
+def _run(
+    tmp_path: Path,
+    data: GameDataReport,
+    files: dict[str, bytes],
+    tables: dict[str, str] | None = None,
+) -> BuildingsReport:
     with (
         patch.object(commands, "_attached"),
         patch.object(commands, "game_data", return_value=data),
         patch.object(
             commands,
             "pack_tables",
-            return_value={"obstacles": OBSTACLES, "village_backgrounds": BACKGROUNDS},
+            # `OBSTACLES` read when called, which a test patches.
+            return_value={**PACK_TABLES, "obstacles": OBSTACLES, **(tables or {})},
         ),
         patch.object(
             commands,
@@ -735,3 +747,237 @@ def test_two_pictures_filed_under_one_name_end_the_run_naming_both(tmp_path: Pat
         pytest.raises(commands.ArtCollisionError, match=r"Pine Tree.*Pine-Tree"),
     ):
         _run(tmp_path, _tables_folder(tmp_path, "19.32.4"), _files())
+
+
+BLACK = (0, 0, 0, 255)
+
+
+def _tower_files() -> dict[str, bytes]:
+    """A tower (a red square) with its first tier (blue) beside it, a weapon mode's export (green), a defender's pose (blue), and a hut whose blue turret stands over a green load, with a `builder_out` layer; and the pads, one green and one a black shadow."""
+    towers = _sc(
+        [
+            "",
+            "tower",
+            "tower_t1",
+            "spell",
+            "guard_1",
+            "hut",
+            "turret",
+            "turret_load",
+            "builder_out",
+        ],
+        {"tower": 10, "tower_t1": 11, "spell": 12, "guard_1": 13, "hut": 14},
+        {1: (0, 10.0), 2: (1, 4.0), 3: (2, 6.0)},
+        {
+            10: ([(1, None, 0)], [[(0, NONE, NONE)]]),
+            11: ([(2, None, 0)], [[(0, NONE, NONE)]]),
+            12: ([(3, None, 0)], [[(0, NONE, NONE)]]),
+            13: ([(2, None, 0)], [[(0, NONE, NONE)]]),
+            20: ([(2, None, 0)], [[(0, NONE, NONE)], [(0, NONE, NONE)]]),
+            21: ([(3, None, 0)], [[(0, NONE, NONE)], []]),
+            22: ([(2, None, 0)], [[]]),
+            14: (
+                [(1, None, 0), (21, "turret_load", 0), (20, "turret", 0), (22, "builder_out", 0)],
+                [[(0, NONE, NONE), (1, NONE, NONE), (2, NONE, NONE), (3, NONE, NONE)]],
+            ),
+        },
+        [],
+        [],
+        [_named("t_0.sctx"), _named("t_1.sctx"), _named("t_2.sctx")],
+    )
+    pads = _sc(
+        ["", "pad", "shade"],
+        {"pad": 10, "shade": 11},
+        {1: (0, 20.0), 2: (1, 20.0)},
+        {10: ([(1, None, 0)], [[(0, NONE, NONE)]]), 11: ([(2, None, 0)], [[(0, NONE, NONE)]])},
+        [],
+        [],
+        [_named("building_bases_0.sctx"), _named("building_bases_1.sctx")],
+    )
+    return {
+        "sc/t.sc": towers,
+        "sc/t_0.sctx": _texture(RED),
+        "sc/t_1.sctx": _texture(BLUE),
+        "sc/t_2.sctx": _texture(GREEN),
+        "sc/building_bases.sc": pads,
+        "sc/building_bases_0.sctx": _texture(GREEN),
+        "sc/building_bases_1.sctx": _texture(BLACK),
+    }
+
+
+TOWERS = _csv(
+    [
+        "Name",
+        "GlobalID",
+        "BuildingLevel",
+        "BuildingClass",
+        "SWF",
+        "ExportName",
+        "Width",
+        "Height",
+        "ExportNameBase",
+        "DefenderCharacter",
+        "DefenderZ",
+        "UnlockWeaponMode",
+        "SeasonalDefense",
+    ],
+    [
+        {
+            "Name": "Tower",
+            "BuildingLevel": "1",
+            "SWF": "sc/t.sc",
+            "ExportName": "tower",
+            "Width": "2",
+            "Height": "2",
+            "ExportNameBase": "pad",
+            "DefenderCharacter": "Guard",
+            "DefenderZ": "100",
+            "UnlockWeaponMode": "TowerFire",
+        },
+        {"BuildingLevel": "2", "ExportName": "tower"},
+        {
+            "Name": "Builders Hut",
+            "BuildingLevel": "1",
+            "SWF": "sc/t.sc",
+            "ExportName": "hut",
+            "Width": "2",
+            "Height": "2",
+            "ExportNameBase": "shade",
+        },
+        {"Name": "Air Sweeper", "BuildingLevel": "1", "SWF": "sc/t.sc", "ExportName": "hut"},
+        {
+            "Name": "Lookout",
+            "BuildingLevel": "1",
+            "SWF": "sc/t.sc",
+            "ExportName": "tower",
+            "ExportNameBase": "nowhere",
+            "DefenderCharacter": "Other",
+        },
+        {
+            "Name": "Station",
+            "BuildingLevel": "1",
+            "SWF": "sc/t.sc",
+            "ExportName": "spell",
+            "SeasonalDefense": "TRUE",
+        },
+    ],
+)
+TOWER_TABLES = {
+    "animations": (
+        '"Guard",,,,,\n'
+        ',"Name","HasDirections","ExportName","Scale","SWF"\n'
+        ',"String","boolean","String","int","String"\n'
+        ',"walk","TRUE","guard_run","","sc/t.sc"\n'
+        ',"idle","TRUE","guard","200","sc/t.sc"\n'
+        '"Other",,,,,\n'
+        ',"Name","ExportName","SWF"\n'
+        ',"String","String","String"\n'
+        ',"idle","other","sc/t.sc"\n'
+    ),
+    "weapons": _csv(
+        ["Name", "Level", "SWF", "ExportName"],
+        [
+            {"Name": "TowerFire", "Level": "1", "SWF": "sc/t.sc", "ExportName": "spell"},
+            {"Level": "2", "ExportName": "tower_t1"},
+        ],
+    ),
+    "seasonal_defense_archetypes": _csv(
+        ["Name", "SpecialAbility"],
+        [
+            {"Name": "Spell Thrower", "SpecialAbility": "SDThrower"},
+            {"Name": "SlowThrower", "SpecialAbility": "SDSlow"},
+        ],
+    ),
+    "special_abilities": _csv(
+        ["Name", "OverrideSWF", "OverrideExportName", "OverrideExportNameBase"],
+        [
+            {"Name": "SDThrower", "OverrideExportName": "tower", "OverrideExportNameBase": "pad"},
+            {"OverrideExportName": "tower_t1"},
+            {"Name": "SDSlow", "OverrideExportName": "tower"},
+        ],
+    ),
+}
+
+
+def test_the_tables_give_a_level_its_pad_its_defender_and_its_other_looks() -> None:
+    tables = {**ART_TABLES, "buildings": TOWERS, **TOWER_TABLES}
+    items = {item.name: item for item in building_art(TEXTS_ZH, TEXTS_EN, tables)}
+    first, second = items["Tower"].levels
+    # The pad and the defender, written on level 1, carry down to level 2.
+    assert (first.base, second.base) == ("pad", "pad")
+    assert second.defender is not None
+    assert (second.defender.export, second.defender.scale, second.defender.z) == (
+        "guard_1",
+        2.0,
+        100,
+    )
+    # A weapon mode unlocked at level 1 is drawn at each level from its own row.
+    assert [(mode.name, mode.export) for mode in first.modes] == [("fire", "spell")]
+    assert [(mode.name, mode.export) for mode in second.modes] == [("fire", "tower_t1")]
+    # Every crafted defence's every level, the station's file standing in for
+    # none named, and a defence drawn from an export already taken left out.
+    station = items["Station"].levels[0]
+    assert [(m.name, m.swf, m.export, m.base) for m in station.modes] == [
+        ("spell_thrower_1", "sc/t.sc", "tower", "pad"),
+        ("spell_thrower_2", "sc/t.sc", "tower_t1", "pad"),
+    ]
+
+
+def test_a_tower_is_drawn_on_its_pad_with_its_defender_in_each_of_its_looks(
+    tmp_path: Path,
+) -> None:
+    report = _run(
+        tmp_path,
+        _tables_folder(tmp_path, "19.32.4", buildings=TOWERS),
+        _tower_files(),
+        TOWER_TABLES,
+    )
+    assert report.outcome == "collected"
+    # A pad the pads' file lacks and a defender whose pose draws nothing are
+    # named, and the building is still drawn without them.
+    assert {"nowhere", "other"} <= set(report.missing)
+    folder = tmp_path / "dataset" / "19.32.4"
+    images = {(image.class_id, image.variant): image for image in _manifest(folder)}
+    assert ("Lookout_1", "base") in images
+
+    def picture(class_id: str, variant: str) -> Image.Image:
+        return Image.open(folder / images[class_id, variant].file).convert("RGBA")
+
+    # Levels 1 and 2 share their export and stay one class, with the first
+    # tier beside it and the weapon mode drawing its own export.
+    assert sorted(variant for class_id, variant in images if class_id == "Tower_1-2") == [
+        "base",
+        "fire_base",
+        "tier1_base",
+    ]
+    tower = picture("Tower_1-2", "base")
+    # The green pad, the red tower over it from the origin, and the guard at
+    # twice its size where its feet stand: the 2x2 footprint's centre, one
+    # tile down, raised by its height of one tile.
+    assert tower.size == (20, 20)
+    assert images["Tower_1-2", "base"].anchor == (0, 0)
+    assert (tower.getpixel((2, 2)), tower.getpixel((9, 9)), tower.getpixel((15, 15))) == (
+        BLUE,
+        RED,
+        GREEN,
+    )
+    # The other looks stand on the pad without the defender.
+    assert picture("Tower_1-2", "fire_base").getpixel((2, 2)) == GREEN
+    assert picture("Tower_1-2", "tier1_base").getpixel((8, 8)) == GREEN
+    # A shadow of a pad is left to the renderer; the turret's load is drawn on
+    # its first frame, and `builder_out` leaves the turret off and the load on.
+    hut = picture("Builders_Hut_1", "turret00")
+    assert (hut.size, hut.getpixel((2, 2)), hut.getpixel((5, 5)), hut.getpixel((8, 8))) == (
+        (10, 10),
+        BLUE,
+        GREEN,
+        RED,
+    )
+    assert picture("Builders_Hut_1", "builder_out").getpixel((2, 2)) == GREEN
+    # The Air Sweeper's load rests spent, on its last frame, where it draws nothing.
+    assert picture("Air_Sweeper_1", "turret00").getpixel((5, 5)) == RED
+    assert sorted(variant for class_id, variant in images if class_id == "Station_1") == [
+        "base",
+        "spell_thrower_1_base",
+        "spell_thrower_2_base",
+    ]

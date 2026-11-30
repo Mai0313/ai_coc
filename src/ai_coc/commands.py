@@ -41,6 +41,8 @@ from ai_coc.models import (
     ScView,
     ArtItem,
     ArtKind,
+    ArtLook,
+    ArtMode,
     Lattice,
     MapEdge,
     Sailing,
@@ -69,7 +71,6 @@ from ai_coc.models import (
     SearchHit,
     StateFile,
     WatchStop,
-    ArtVariant,
     AttackPlan,
     CartReport,
     DrawReport,
@@ -3218,19 +3219,60 @@ def _write_icons(
 
 # The tables `dataset buildings` reads off the asset pack itself, since
 # `game_data` keeps only the ones its entities are built from.
-ART_PACK_TABLES: tuple[ArtTable, ...] = ("obstacles", "village_backgrounds")
+ART_PACK_TABLES: tuple[ArtTable, ...] = (
+    "obstacles",
+    "village_backgrounds",
+    "animations",
+    "weapons",
+    "special_abilities",
+    "seasonal_defense_archetypes",
+)
 # The layers drawn only while a player looks at a building: the gear-up lever,
-# the outline and size a building shows while it is moved, and the range
-# sectors of the Air Sweeper and the Firespitter.
-ART_HIDDEN = ("gearup", "bounds", "building_dimensions", "turret_sector", "base_sector")
+# and the outline and size a building shows while it is moved.
+ART_HIDDEN = ("gearup", "bounds", "building_dimensions")
 # The layers a building's look changes by: the turret's aim, one frame per
 # direction (365 frames on the cannons of 19.32.4), drawn at 16 directions
 # evenly over its frames, and how full a mine or storage is, from its first
-# frame (empty) to its last (full).
+# frame (empty) to its last (full). The sectors turn with the turret: they are
+# the Firespitter's body, which was missing while they were taken for range
+# arcs and hidden, and the Air Sweeper's draws nothing at any of the 16.
 TURRET = "turret"
 TURRET_DIRECTIONS = 16
+SECTORS = ("turret_sector", "base_sector")
 RESOURCE = "resource"
 FILLS = {"empty": 0.0, "half": 0.5, "full": 1.0}
+# The layer a turret loads its shot in. It rests on its first frame, except on
+# the buildings named here, whose real screens all show it on its last: every
+# Air Sweeper of the exam's 15 villages stands with its bellows emptied
+# (2026-11-30), which the first frame draws full.
+TURRET_LOAD = "turret_load"
+LOAD_SPENT = ("Air Sweeper",)
+# The layer a Builder's Hut carries while its builder is out. Every hut of the
+# exam's real villages stands without its turret, which the `builder_out` look
+# draws, its roof (in `turret_load`) kept; the turret's directions stay for a
+# builder at home.
+BUILDER_OUT = "builder_out"
+# The tiers a Revenge Tower grows through as the village is damaged, each
+# exported beside its level as `_t1` to `_t4`: the dormant tower a scout
+# screen shows is the first, while its own export draws the last.
+TIERS = range(1, 5)
+# The file the ground pads come from: no free scenery names its own
+# (`village_backgrounds.csv`'s `BuildingBasesSWF` is blank on them), and every
+# pad the tables name on 19.32.4 is in this one.
+BASES_SWF = "sc/building_bases.sc"
+# A pad no brighter than this anywhere it is drawn is only a shadow, which the
+# scenery shades the ground with and a renderer draws itself, and is left out;
+# one in colour (an Army Camp's ring of stones, a Town Hall's lava, the Super
+# Wizard Tower's rocks) is drawn under the building. The shadows of 19.32.4 are
+# black, and the coloured pads' stones and slabs far brighter.
+SHADOW = 64
+# One tile down the screen in file units: across is `TILE_UNITS`, and the
+# map's slope is 0.75.
+TILE_DOWN = 42
+# Where three defenders stand, in file units from where one would: one at the
+# back and two in front, fitted to the Multi-Archer Towers of the exam's real
+# villages (2026-11-30), drawn back to front.
+SQUAD = ((0, 6), (-14, 30), (14, 30))
 # Two levels' pictures are one look when they are the same size and differ by
 # less than this on average, in 0-255 over every band: what the game redraws
 # between two levels is far more than that, and the levels that look alike on
@@ -3328,7 +3370,16 @@ def buildings(options: BuildingsOptions, frames: FrameLog) -> BuildingsReport:
             **pack_tables(adb, ART_PACK_TABLES),
         },
     )
-    sprites = {level.swf for item in items for level in item.levels} | DECORATION_FILES.keys()
+    sprites = {
+        swf
+        for item in items
+        for level in item.levels
+        for swf in (
+            level.swf,
+            *(mode.swf for mode in level.modes),
+            *([level.defender.swf] if level.defender else []),
+        )
+    } | {BASES_SWF, *DECORATION_FILES}
     stems = {swf.removesuffix(".sc") for swf in sprites}
     files = attachments(
         adb,
@@ -3423,23 +3474,39 @@ def _with_decorations(items: list[ArtItem], movies: dict[str, ScMovie]) -> list[
     ]
 
 
-def _variants(movie: ScMovie, export: str, mode: str) -> list[tuple[str, dict[str, int]]]:
-    """The looks one export is drawn in: each turret direction and each fill where it has those layers, else its first frame alone, each named for `ArtImage.variant`."""
+def _variants(
+    movie: ScMovie, export: str, mode: str, spent: bool = False
+) -> list[tuple[str, ScView]]:
+    """The looks one export is drawn in, each named for `ArtImage.variant`: each turret direction, its sectors turned with it, and each fill where it has those layers, else its first frame alone; a turret's load on its last frame where `spent`; and a hut's `builder_out` look."""
     named = clip_frames(movie, export)
+    loaded = {TURRET_LOAD: named[TURRET_LOAD] - 1} if spent and TURRET_LOAD in named else {}
     aims: list[tuple[str, dict[str, int]]] = [("", {})]
-    if (turns := named.get(TURRET, 0)) > 1:
+    if named.get(TURRET, 0) > 1:
         aims = [
-            (f"turret{k:02d}", {TURRET: k * turns // TURRET_DIRECTIONS})
+            (
+                f"turret{k:02d}",
+                {
+                    name: k * named[name] // TURRET_DIRECTIONS
+                    for name in (TURRET, *SECTORS)
+                    if name in named
+                },
+            )
             for k in range(TURRET_DIRECTIONS)
         ]
     fills: list[tuple[str, dict[str, int]]] = [("", {})]
     if (levels := named.get(RESOURCE, 0)) > 1:
         fills = [(name, {RESOURCE: round(share * (levels - 1))}) for name, share in FILLS.items()]
-    return [
-        (mode + ("_".join(part for part in (aim, fill) if part) or "base"), aimed | filled)
+    looks = [
+        (
+            mode + ("_".join(part for part in (aim, fill) if part) or "base"),
+            ScView(frames=loaded | aimed | filled, hidden=ART_HIDDEN),
+        )
         for aim, aimed in aims
         for fill, filled in fills
     ]
+    if BUILDER_OUT in named:
+        looks.append((mode + BUILDER_OUT, ScView(frames=loaded, hidden=(*ART_HIDDEN, TURRET))))
+    return looks
 
 
 class ArtCollisionError(ValueError):
@@ -3469,6 +3536,9 @@ class _ArtWriter(BaseModel):
     missing: list[str] = Field(default_factory=list)
     _decoded: dict[tuple[str, int], Image.Image] = PrivateAttr(default_factory=dict)
     _paths: dict[str, ArtImage] = PrivateAttr(default_factory=dict)
+    _pads: dict[str, tuple[Image.Image, tuple[int, int]] | None] = PrivateAttr(
+        default_factory=dict
+    )
 
     def write(self, items: list[ArtItem]) -> None:
         for item in items:
@@ -3476,18 +3546,38 @@ class _ArtWriter(BaseModel):
                 self._walls(item)
                 continue
             for run in self._runs(item):
-                first = run[0]
-                for mode, export in (("", first.export), ("alt_", first.alt)):
-                    if export is None:
+                for mode in self._modes(run[0]):
+                    if not self._holds(mode.swf, mode.export):
+                        self.missing.append(mode.export)
                         continue
-                    if export not in self.movies[first.swf].exports:
-                        self.missing.append(export)
-                        continue
-                    for variant, frames in _variants(self.movies[first.swf], export, mode):
-                        self._keep(item, run, (variant, export, frames))
+                    movie = self.movies[mode.swf]
+                    spent = item.name in LOAD_SPENT
+                    for variant, view in _variants(movie, mode.export, mode.name, spent):
+                        self._keep(item, run, ArtLook(variant=variant, mode=mode, view=view))
+
+    def _holds(self, swf: str, export: str) -> bool:
+        return swf in self.movies and export in self.movies[swf].exports
+
+    def _modes(self, level: ArtLevel) -> list[ArtMode]:
+        """Every look a level is drawn in, each named by the prefix its variants take: its own, the alternate mode's, a Revenge Tower's tiers, then the level's other modes that draw something else."""
+        own = ArtMode(name="", swf=level.swf, export=level.export, base=level.base)
+        modes = [own]
+        if level.alt is not None:
+            modes.append(own.model_copy(update={"name": "alt_", "export": level.alt}))
+        modes += [
+            own.model_copy(update={"name": f"tier{tier}_", "export": f"{level.export}_t{tier}"})
+            for tier in TIERS
+            if self._holds(level.swf, f"{level.export}_t{tier}")
+        ]
+        modes += [
+            mode.model_copy(update={"name": f"{mode.name}_", "base": mode.base or level.base})
+            for mode in level.modes
+            if mode.export != level.export
+        ]
+        return modes
 
     def _picture(
-        self, swf: str, export: str, frames: dict[str, int]
+        self, swf: str, export: str, view: ScView
     ) -> tuple[Image.Image, tuple[int, int]] | None:
         movie = self.movies.get(swf)
         if movie is None or export not in movie.exports:
@@ -3502,10 +3592,51 @@ class _ArtWriter(BaseModel):
             return self._decoded[swf, index]
 
         try:
-            return drawn(movie, export, texture, ScView(frames=frames, hidden=ART_HIDDEN))
+            return drawn(movie, export, texture, view)
         except ScError:
             logger.warning("%s in %s would not draw", export, swf, exc_info=True)
             return None
+
+    def _composed(
+        self, item: ArtItem, level: ArtLevel, look: ArtLook
+    ) -> tuple[Image.Image, tuple[int, int]] | None:
+        """A look as the village draws it: its pad under it where the pad is in colour, the export, and the level's defenders standing on its footprint's centre."""
+        building = self._picture(look.mode.swf, look.mode.export, look.view)
+        if building is None:
+            return None
+        layers = [(building, (0.0, 0.0))]
+        if look.mode.base is not None and (pad := self._pad(look.mode.base)) is not None:
+            layers.insert(0, (pad, (0.0, 0.0)))
+        defender = level.defender
+        if defender is not None and look.mode.name in {"", "alt_"}:
+            figure = self._picture(defender.swf, defender.export, ScView())
+            z = defender.alt_z if look.mode.name == "alt_" and defender.alt_z else defender.z
+            if figure is None:
+                self.missing.append(defender.export)
+            else:
+                figure = _scaled(figure, defender.scale)
+                width, height = item.footprint or (0, 0)
+                # `DefenderZ` is in hundredths of a tile, the unit the tables
+                # give positions in; on the Super Wizard Tower (150) and the
+                # Wizard Tower (140) of the exam's villages this put the
+                # figure within 6 units of where it stands (2026-11-30).
+                feet = ((width + height) / 4 - z / 100) * TILE_DOWN
+                spots = SQUAD if defender.count == len(SQUAD) else ((0, 0),)
+                layers += [(figure, (dx, feet + dy)) for dx, dy in spots]
+        return _stacked(layers)
+
+    def _pad(self, base: str) -> tuple[Image.Image, tuple[int, int]] | None:
+        """A ground pad as `BASES_SWF` draws it, None where it draws nothing or is only a `SHADOW`; a pad the file does not hold is noted as not drawn.
+
+        Some pads the file holds are empty (the Army Camp's below level 8 on
+        19.32.4), which is the pad, not a failure.
+        """
+        if base not in self._pads:
+            if not self._holds(BASES_SWF, base):
+                self.missing.append(base)
+            pad = self._picture(BASES_SWF, base, ScView())
+            self._pads[base] = pad if pad is not None and _coloured(pad[0]) else None
+        return self._pads[base]
 
     def _runs(self, item: ArtItem) -> list[list[ArtLevel]]:
         """The item's levels in runs that draw the same, in both modes: the same export, or pictures `_same_look` cannot tell apart.
@@ -3515,13 +3646,16 @@ class _ArtWriter(BaseModel):
         """
         runs: list[tuple[list[ArtLevel], Image.Image, Image.Image | None]] = []
         ended = True
+        # The export alone, the way the classes were first drawn: pads,
+        # defenders and the layers drawn since leave them as they were.
+        bare = ScView(hidden=(*ART_HIDDEN, *SECTORS))
         for level in item.levels:
-            base = self._picture(level.swf, level.export, {})
+            base = self._picture(level.swf, level.export, bare)
             if base is None:
                 self.missing.append(level.export)
                 ended = True
                 continue
-            alt = self._picture(level.swf, level.alt, {}) if level.alt else None
+            alt = self._picture(level.swf, level.alt, bare) if level.alt else None
             if not ended and self._alike(runs[-1], level, base[0], alt and alt[0]):
                 runs[-1][0].append(level)
             else:
@@ -3555,14 +3689,14 @@ class _ArtWriter(BaseModel):
             if not pieces:
                 self.missing.append(level.export)
             for piece, export in pieces:
-                self._keep(item, [level], (piece, export, {}))
+                mode = ArtMode(name="", swf=level.swf, export=export)
+                look = ArtLook(variant=piece, mode=mode, view=ScView(hidden=ART_HIDDEN))
+                self._keep(item, [level], look)
 
-    def _keep(
-        self, item: ArtItem, run: list[ArtLevel], look: tuple[ArtVariant, str, dict[str, int]]
-    ) -> None:
-        """Draw one look of a class (its variant, export and frames) and record it, or note the export when it draws nothing."""
-        variant, export, frames = look
-        drawing = self._picture(run[0].swf, export, frames)
+    def _keep(self, item: ArtItem, run: list[ArtLevel], look: ArtLook) -> None:
+        """Draw one look of a class and record it, or note the export when it draws nothing."""
+        variant, export = look.variant, look.mode.export
+        drawing = self._composed(item, run[0], look)
         if drawing is None:
             self.missing.append(export)
             return
@@ -3596,6 +3730,41 @@ class _ArtWriter(BaseModel):
         (self.folder / file).parent.mkdir(parents=True, exist_ok=True)
         drawing[0].save(self.folder / file)
         self.written.append(image)
+
+
+def _scaled(
+    picture: tuple[Image.Image, tuple[int, int]], scale: float
+) -> tuple[Image.Image, tuple[int, int]]:
+    """A picture and its origin at `scale` of its size, resampled premultiplied so its edges keep no dark fringe."""
+    if scale == 1:
+        return picture
+    image, (x, y) = picture
+    size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+    resized = image.convert("RGBa").resize(size, Image.Resampling.LANCZOS).convert("RGBA")
+    return resized, (round(x * scale), round(y * scale))
+
+
+def _stacked(
+    layers: list[tuple[tuple[Image.Image, tuple[int, int]], tuple[float, float]]],
+) -> tuple[Image.Image, tuple[int, int]]:
+    """Pictures laid over each other, first at the bottom, each with its own origin put at its offset from the first's: one picture just their size, and where that origin falls on it."""
+    corners = [(round(dx) - x, round(dy) - y, image) for (image, (x, y)), (dx, dy) in layers]
+    left = min(left for left, _, _ in corners)
+    top = min(top for _, top, _ in corners)
+    right = max(left_ + image.width for left_, _, image in corners)
+    bottom = max(top_ + image.height for _, top_, image in corners)
+    canvas = Image.new("RGBA", (right - left, bottom - top))
+    for x, y, image in corners:
+        canvas.alpha_composite(image, (x - left, y - top))
+    return canvas, (-left, -top)
+
+
+def _coloured(pad: Image.Image) -> bool:
+    """Whether a ground pad shows anything brighter than a `SHADOW` where it is drawn at all."""
+    drawn_at = pad.getchannel("A").point(lambda alpha: 255 if alpha > SHADOW else 0)
+    if drawn_at.getbbox() is None:
+        return False
+    return ImageStat.Stat(pad.convert("L"), drawn_at).extrema[0][1] > SHADOW
 
 
 def _same_look(one: Image.Image, other: Image.Image) -> bool:

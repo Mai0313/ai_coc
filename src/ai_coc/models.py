@@ -3284,21 +3284,72 @@ class IconsReport(BaseModel):
 # as a detector's class; the others are drawn as clutter and backgrounds.
 ArtKind = Literal["building", "wall", "trap", "obstacle", "decoration", "ground"]
 # The tables `dataset buildings` names its pictures from.
-ArtTable = Literal["buildings", "traps", "obstacles", "village_backgrounds"]
+ArtTable = Literal[
+    "buildings",
+    "traps",
+    "obstacles",
+    "village_backgrounds",
+    "animations",
+    "weapons",
+    "special_abilities",
+    "seasonal_defense_archetypes",
+]
 # The look a picture shows of its class: `base` is every named layer on its first
 # frame; `turretNN` one of the turret's 16 directions, `empty` / `half` / `full`
-# the resource layer's fill, each prefixed `alt_` in the alternate mode; a
-# wall's `post`, `link1`, `link2`, `link3` and `corner*` pieces.
+# the resource layer's fill, each prefixed `alt_` in the alternate mode, or with
+# the name of another mode the level is drawn in (a Spell Tower's spell, a
+# Crafting Station's defence, a Revenge Tower's tier) and an underscore;
+# `builder_out` a Builder's Hut without its turret; a wall's `post`, `link1`,
+# `link2`, `link3` and `corner*` pieces.
 ArtVariant = str
 
 
+class ArtDefender(BaseModel):
+    """The figures a tower carries on top (an Archer Tower's archer): the file and export of the character's idle pose, its scale, how many stand there, and how high, in hundredths of a tile, in each mode."""
+
+    swf: str
+    export: str
+    scale: float = 1.0
+    count: int = 1
+    z: int
+    alt_z: int | None = None
+
+
+class ArtMode(BaseModel):
+    """Another look a level is drawn in besides its own export: a Spell Tower's spell or a Crafting Station's defence, with the file, export and ground pad drawing it."""
+
+    name: str
+    swf: str
+    export: str
+    base: str | None = None
+
+
+class ArtLooks(BaseModel):
+    """What `dataset buildings` reads besides a building's own rows: each character's idle pose by name, each weapon's file and export by name and level, and every crafted defence's levels."""
+
+    poses: dict[str, ArtDefender]
+    weapons: dict[str, dict[int, tuple[str, str]]]
+    crafted: list[ArtMode]
+
+
 class ArtLevel(BaseModel):
-    """One level of a thing `dataset buildings` draws: the file and export drawing it, and the alternate mode's export where it has one."""
+    """One level of a thing `dataset buildings` draws: the file and export drawing it, the alternate mode's export where it has one, the ground pad under it, the figures on it and the other looks it is drawn in."""
 
     lvl: int
     swf: str
     export: str
     alt: str | None = None
+    base: str | None = None
+    defender: ArtDefender | None = None
+    modes: list[ArtMode] = Field(default_factory=list)
+
+
+class ArtLook(BaseModel):
+    """One picture `dataset buildings` draws of a class: its variant's name, the mode whose export and pad it draws, and how the export is drawn."""
+
+    variant: ArtVariant
+    mode: ArtMode
+    view: ScView
 
 
 class ArtItem(BaseModel):
