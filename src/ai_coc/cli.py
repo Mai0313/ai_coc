@@ -472,14 +472,16 @@ def _dataset_flags(collector: argparse.ArgumentParser) -> None:
         dest="folder",
         type=Path,
         metavar="資料夾",
-        help="在這裡放一個以遊戲版本命名的資料夾，同版本再跑一次就整個換掉；不給是 ~/.ai_coc/dataset/icons/",
+        required=True,
+        help="在這裡放一個以遊戲版本命名的資料夾，同版本再跑一次就整個換掉；一定要給",
     )
     scouter.add_argument(
         "--dir",
         dest="folder",
         type=Path,
         metavar="資料夾",
-        help="偵察畫面存到這裡，沒有就建；不給是 ~/.ai_coc/dataset/scout/",
+        required=True,
+        help="偵察畫面存到這裡，沒有就建；一定要給",
     )
     scouter.add_argument("--count", type=int, default=100, help="存幾張就收工；預設 100")
     scouter.add_argument(

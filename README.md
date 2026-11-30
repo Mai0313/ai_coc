@@ -92,14 +92,14 @@ ai_coc attack --plan used.json     # play that one again, edits included
 ### Collecting a dataset
 
 ```bash
-ai_coc dataset scout --count 200                                   # home village only: keep each opponent's scout screen and press next, attacking nobody
-ai_coc dataset scout --dir D:/dataset/scout --count 200 --keep-gold 2000000  # into a folder of your own, on any drive, stopping before a search would take the gold under 2,000,000
+ai_coc dataset scout --dir D:/dataset/scout --count 200            # home village only: keep each opponent's scout screen in a folder of your own, on any drive, and press next, attacking nobody
+ai_coc dataset scout --dir D:/dataset/scout --count 200 --keep-gold 2000000  # the same, stopping before a search would take the gold under 2,000,000
 ai_coc dataset icons --dir D:/dataset/icons                        # every battle card's picture, both villages, cut from the game's own files
 ```
 
-`dataset scout` keeps the whole 1600x900 scout screen, lossless, once the loot panel has finished painting, as `<run directory>-0001.png` and on into `--dir` (`~/.ai_coc/dataset/scout/` when it is left out). Every frame also gets a line in `~/.ai_coc/runs.jsonl` with its path and the loot on offer. Every next costs a search fee in gold, so `--keep-gold` is the floor the run keeps. If a scout countdown runs out, the battle it starts is waited out with nothing deployed. `--yield` makes the run lendable background work, like farming.
+`dataset scout` keeps the whole 1600x900 scout screen, lossless, once the loot panel has finished painting, as `<run directory>-0001.png` and on into `--dir`, which it needs. Every frame also gets a line in `~/.ai_coc/runs.jsonl` with its path and the loot on offer. Every next costs a search fee in gold, so `--keep-gold` is the floor the run keeps. If a scout countdown runs out, the battle it starts is waited out with nothing deployed. `--yield` makes the run lendable background work, like farming.
 
-`dataset icons` touches no screen: it reads the game's own sprite file and textures off the emulator and draws every icon a battle card shows, at the game's own size on a transparent background, for both villages: troops and squads, super troops, spells, siege machines, heroes with their ability icons, and event troops. They go into `--dir` (`~/.ai_coc/dataset/icons/` when it is left out) under a folder named for the game version, sorted by village and kind and named in English, with a `manifest.json` giving each one's English and Chinese names and data id from the game's tables, and an `overview.png` laying every picture out on one sheet. Run it after a game update; a second run on the same version replaces that folder. Nothing culls either folder.
+`dataset icons` touches no screen: it reads the game's own sprite file and textures off the emulator and draws every icon a battle card shows, at the game's own size on a transparent background, for both villages: troops and squads, super troops, spells, siege machines, heroes with their ability icons, and event troops. They go into `--dir`, which it needs, under a folder named for the game version, sorted by village and kind and named in English, with a `manifest.json` giving each one's English and Chinese names and data id from the game's tables, and an `overview.png` laying every picture out on one sheet. Run it after a game update; a second run on the same version replaces that folder. Nothing culls either folder.
 
 ### Spending what you farmed
 

@@ -405,14 +405,16 @@ def test_the_answer_says_what_was_kept_where_and_the_gold_it_took(tmp_path: Path
 
 def test_the_command_hands_the_collector_its_folder_and_the_runs_name(tmp_path: Path) -> None:
     run = RunLog(directory=tmp_path / PREFIX)
-    asked = []
     with (
         patch.object(commands, "_controller"),
         patch.object(commands, "_settle_game"),
         patch.object(commands, "ScoutCollector") as built,
     ):
-        for folder in (None, tmp_path / "mine"):
-            commands.scout(ScoutOptions(folder=folder, count=5, keep_gold=7), run.frames)
-            made = built.call_args.kwargs
-            asked.append((made["folder"], made["prefix"], made["count"], made["keep_gold"]))
-    assert asked == [(commands.SCOUT_DATASET, PREFIX, 5, 7), (tmp_path / "mine", PREFIX, 5, 7)]
+        commands.scout(ScoutOptions(folder=tmp_path / "mine", count=5, keep_gold=7), run.frames)
+    made = built.call_args.kwargs
+    assert (made["folder"], made["prefix"], made["count"], made["keep_gold"]) == (
+        tmp_path / "mine",
+        PREFIX,
+        5,
+        7,
+    )
