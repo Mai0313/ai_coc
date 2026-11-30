@@ -18,6 +18,7 @@ import logging
 import itertools
 
 from PIL import Image, ImageDraw, ImageChops
+import numpy as np
 
 from ai_coc.models import DEFAULT_MAP_CENTRE, BaseGrid, MapFrame, GridCorner
 from ai_coc.parsers.frame import SCREEN_SIZE, open_frame
@@ -100,6 +101,14 @@ MIN_VILLAGE_SPAN = (400, 250)
 def _stroke(data: bytes, offset: int) -> bool:
     red, green, blue = data[offset], data[offset + 1], data[offset + 2]
     return STROKE_RED[0] <= red <= STROKE_RED[1] and red - max(green, blue) >= STROKE_SCORE
+
+
+def stroke_mask(rgb: np.ndarray) -> np.ndarray:
+    """`_stroke` over a whole (height, width, 3) frame at once, for readers that take every pixel."""
+    rgb = rgb.astype(np.int16)
+    red = rgb[..., 0]
+    score = red - np.maximum(rgb[..., 1], rgb[..., 2])
+    return (red >= STROKE_RED[0]) & (red <= STROKE_RED[1]) & (score >= STROKE_SCORE)
 
 
 def _on_panel(x: int, y: int) -> bool:

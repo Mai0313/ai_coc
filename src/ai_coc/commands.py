@@ -41,6 +41,7 @@ from ai_coc.models import (
     ScView,
     ArtItem,
     ArtKind,
+    Lattice,
     MapEdge,
     Sailing,
     ScMovie,
@@ -74,6 +75,7 @@ from ai_coc.models import (
     DrawReport,
     HelperName,
     HoldReport,
+    LatticeGap,
     NoteAction,
     NoteReport,
     PlateCount,
@@ -198,6 +200,7 @@ from ai_coc.drawing import (
     row_line,
     draw_plan,
     art_overview,
+    draw_lattice,
     icon_overview,
     draw_detections,
 )
@@ -262,6 +265,7 @@ from ai_coc.parsers.scout import (
 from ai_coc.parsers.world import current_world
 from ai_coc.adapters.config import ConfigStore, gemini_key
 from ai_coc.adapters.detect import UNIT_MODEL, UNIT_LABELS, UnitModel
+from ai_coc.parsers.lattice import read_lattice
 from ai_coc.parsers.village import (
     ROLES,
     SPEED_UPS,
@@ -7227,6 +7231,14 @@ OPENING = re.compile(
 DRAW_LINES: dict[DrawOutcome, str] = {
     "drawn": "圖畫好了",
     "no_frame": "找不到下兵前的畫面: 給的圖不存在, 或那次執行沒有打過一場、畫面已經清掉",
+    "no_lattice": "這張圖定不出格線, 什麼都沒畫",
+    "on_night": "夜世界還不支援格線 (格子比較小、紅線是一片淡色、地圖大小也不同), 什麼都沒畫",
+}
+LATTICE_GAP_LINES: dict[LatticeGap, str] = {
+    "little_line": "紅線的直線段太少, 量不出格子",
+    "no_period": "紅線對不上任何一種格子大小",
+    "open_period": "紅線對得上好幾種格子大小, 草地的棋盤格又淡到分不出是哪一種",
+    "short_line": "找到的紅線只跨幾格, 不像村莊的紅線",
 }
 
 
@@ -7346,10 +7358,48 @@ def _draw_notes(report: DrawReport) -> list[str]:
     return notes
 
 
+def lattice_notes(lattice: Lattice) -> list[str]:
+    """What a lattice picture shows as numbers, how each part was settled, and how to name a spot on it."""
+    square = lattice.buildable
+    whole = lattice.map
+    point = lambda at: f"({at[0]:.0f}, {at[1]:.0f})"  # noqa: E731
+    notes = [
+        f"一格 {lattice.tile_width:.1f} px 寬 (格線間距 {lattice.period:.2f} px)",
+        f"50 格地圖 (紅框): 左角 {point(whole.left)}, 上角 {point(whole.top)}, "
+        f"右角 {point(whole.right)}, 下角 {point(whole.bottom)}",
+        f"44 格可建區 (青框, 第 3 到 47 條線): 左角 {point(square.left)}, 上角 {point(square.top)}, "
+        f"右角 {point(square.right)}, 下角 {point(square.bottom)}",
+        "格子叫 (i, j): i 從左下邊 (0) 數到右上邊 (50), 標在左上邊; j 從左上邊 (0) 數到右下邊 (50), 標在右上邊; "
+        "(0, 0) 是左角, (50, 0) 上角, (50, 50) 右角, (0, 50) 下角",
+        f"紅線最外圈在 i 第 {lattice.red_i[0]} 到 {lattice.red_i[1]} 條線, j 第 {lattice.red_j[0]} 到 {lattice.red_j[1]} 條線",
+    ]
+    lawn = [
+        name
+        for name, anchor in (("i", lattice.anchor_i), ("j", lattice.anchor_j))
+        if anchor == "lawn_edge"
+    ]
+    if lawn:
+        notes.append(
+            f"{' 跟 '.join(lawn)} 的第 0 條線是看草地邊緣定的 (紅線沒碰到第 2、48 條線), "
+            "場景看不出可建區時可能差一兩格; 格線本身的大小跟角度不受影響"
+        )
+    return notes
+
+
 def draw_text(report: DrawReport) -> str:
     """The picture's path on the first line, then what it shows and what it cannot."""
     if report.image is None:
+        if report.lattice_gap is not None:
+            return f"{DRAW_LINES[report.outcome]}: {LATTICE_GAP_LINES[report.lattice_gap]}"
         return DRAW_LINES[report.outcome]
+    if report.lattice is not None:
+        shown = [str(report.image), f"底圖 {report.frame}"]
+        if report.on is not None:
+            shown.append(
+                f"格線是從下兵前那一張量的, 畫在同一場稍後的 {os.path.basename(report.on)} 上: "
+                "鏡頭在第一下之後沒再動才對得上"
+            )
+        return "\n".join([*shown, *lattice_notes(report.lattice)])
     shown = [str(report.image), f"底圖 {report.frame}", *_draw_notes(report)]
     if (grid := report.grid) is not None:
         shown.append(f"上角 {grid.top}, 右角 {grid.right}, 下角 {grid.bottom}, 左角 {grid.left}")
@@ -7362,6 +7412,23 @@ def draw_text(report: DrawReport) -> str:
             points.append(f"{name} ({across:.1f}, {down:.1f}){blocked}")
         shown.append("格子中心跟四格交會的地方寫成計畫的 (x_pct, y_pct): " + ", ".join(points))
     return "\n".join(shown)
+
+
+def _draw_lattice(
+    asked: DrawOptions, report: DrawReport, png: bytes, canvas: bytes, frames: FrameLog
+) -> DrawReport:
+    """The lattice layer alone; nothing drawn where the frame does not settle it or on the builder base."""
+    if asked.world == "night":
+        report.outcome = "on_night"
+    else:
+        fitted = read_lattice(png)
+        if isinstance(fitted, Lattice):
+            report.lattice = fitted
+            report.image = frames.write("drawn", draw_lattice(canvas, fitted))
+        else:
+            report.outcome, report.lattice_gap = "no_lattice", fitted
+    logger.info("Draw: %s, on %s", DRAW_LINES[report.outcome], report.frame)
+    return report
 
 
 def draw(asked: DrawOptions, frames: FrameLog) -> DrawReport:
@@ -7384,10 +7451,10 @@ def draw(asked: DrawOptions, frames: FrameLog) -> DrawReport:
         only=asked.only,
         on=asked.on.resolve() if asked.on else None,
     )
-    if asked.only != "plan":
+    if asked.only in (None, "grid"):
         report.grid = boundary_diamond(png)
     against: list[PlannedDrop] = []
-    if asked.only != "grid":
+    if asked.only in (None, "plan"):
         plan = plans.called(asked.plan, asked.world)
         report.plan, report.world = asked.plan, _PLAN_WORLD[type(plan)]
         report.tactic = planned_drops(plan, png, camera)
@@ -7395,6 +7462,8 @@ def draw(asked: DrawOptions, frames: FrameLog) -> DrawReport:
             report.against = asked.against
             against = planned_drops(plans.called(asked.against, report.world), png, camera).steps
     canvas = asked.on.read_bytes() if asked.on else png
+    if asked.only == "lattice":
+        return _draw_lattice(asked, report, png, canvas, frames)
     report.image = frames.write(
         "drawn",
         draw_plan(canvas, report.grid, report.tactic.steps if report.tactic else [], against),

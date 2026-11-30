@@ -20,6 +20,7 @@ import itertools
 
 from PIL import Image, ImageOps, ImageDraw, ImageFont
 
+from ai_coc.models import MAP_TILES
 from ai_coc.parsers.frame import open_frame
 from ai_coc.parsers.boundary import MAP_SLOPE, PLAYFIELD
 
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
 
     from ai_coc.models import (
         CardRow,
+        Lattice,
         ArtImage,
         BaseGrid,
         HeroKind,
@@ -403,6 +405,57 @@ def draw_plan(
         _grid_labels(draw, grid, taken)
     drawn = Image.alpha_composite(image, over)
     # The card row back on top of whatever reached it: a grid's lower corner does.
+    drawn.paste(image.crop((0, CARD_ROW_TOP, *image.size)), (0, CARD_ROW_TOP))
+    out = io.BytesIO()
+    drawn.convert("RGB").save(out, format="PNG")
+    return out.getvalue()
+
+
+# The lattice layer: every tile line faint, every fifth stronger, the map red
+# and the buildable square in the corner colour, and the line numbers yellow
+# along i and cyan along j.
+LATTICE_LINE = (*WHITE, 60)
+LATTICE_FIFTH = (*WHITE, 150)
+MAP_COLOUR: Colour = (255, 60, 60)
+LATTICE_EVERY = 5
+
+
+def draw_lattice(frame: bytes, lattice: Lattice) -> bytes:
+    """The frame with the tile lattice, the 50- and 44-tile squares and the line numbers every five.
+
+    i is numbered along the top-left edge and j along the top-right one, the
+    two that stay on screen; the bottom two run under the card row.
+    """
+    image = open_frame(frame).convert("RGBA")
+    over = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(over)
+    for k in range(MAP_TILES + 1):
+        shade = LATTICE_FIFTH if k % LATTICE_EVERY == 0 else LATTICE_LINE
+        draw.line([lattice.at(k, 0), lattice.at(k, MAP_TILES)], fill=shade, width=1)
+        draw.line([lattice.at(0, k), lattice.at(MAP_TILES, k)], fill=shade, width=1)
+    for square, colour in ((lattice.map, MAP_COLOUR), (lattice.buildable, CORNER_COLOUR)):
+        corners = [square.left, square.top, square.right, square.bottom, square.left]
+        draw.line(corners, fill=(*colour, 255), width=2)
+    font = _font(15)
+    for k in range(0, MAP_TILES + 1, LATTICE_EVERY):
+        for (x, y), text, colour, dx in (
+            (lattice.at(k, 0), f"i{k}", SIDE_COLOUR, -28),
+            (lattice.at(MAP_TILES, k), f"j{k}", CORNER_COLOUR, 6),
+        ):
+            if (
+                PLAYFIELD[0] <= x + dx
+                and x + dx + 30 <= PLAYFIELD[2]
+                and PLAYFIELD[1] - 100 <= y <= PLAYFIELD[3]
+            ):
+                draw.text(
+                    (x + dx, y - 18),
+                    text,
+                    fill=(*colour, 255),
+                    font=font,
+                    stroke_width=2,
+                    stroke_fill=(0, 0, 0, 255),
+                )
+    drawn = Image.alpha_composite(image, over)
     drawn.paste(image.crop((0, CARD_ROW_TOP, *image.size)), (0, CARD_ROW_TOP))
     out = io.BytesIO()
     drawn.convert("RGB").save(out, format="PNG")

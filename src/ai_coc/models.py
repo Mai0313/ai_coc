@@ -3828,6 +3828,98 @@ class DonateOptions(BaseModel):
     rounds: int = 0
 
 
+# The home village map in tiles, and how far in from its edge the buildable
+# square starts: the default lawn's smooth checker begins on line 3 and ends on
+# line 47 of the fitted lattice on every frame of it looked at, and Wei's dark
+# floor's border runs along line 50 (`parsers.lattice` has the measurements).
+MAP_TILES = 50
+BUILD_INSET = 3
+# How the period was chosen: the red line alone, where no other period fits it
+# nearly as well and the lawn agrees; the lawn checker among several the line
+# fits as well; or the one of those whose runs span exactly the 46 tiles a
+# village built to the edge gives.
+LatticePeriodBy = Literal["alone", "checker", "span"]
+# How line 0 was placed along one direction: the red runs reaching lines 2 and
+# 48 fix it, otherwise the lawn's change across lines 3 and 47 decides, which
+# can be a tile or two out where the scenery draws no buildable square.
+LatticeAnchor = Literal["red_line", "lawn_edge"]
+# Why a frame gave no lattice: too little straight red line, no period the
+# line fits, several periods it fits with nothing on the frame to choose, or
+# runs spanning too few tiles to be a village's.
+LatticeGap = Literal["little_line", "no_period", "open_period", "short_line"]
+
+
+class MapDiamond(BaseModel):
+    """A square of the map as its four corners on screen, which can lie off it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    left: tuple[float, float]
+    top: tuple[float, float]
+    right: tuple[float, float]
+    bottom: tuple[float, float]
+
+
+class Lattice(BaseModel):
+    """The home village's tile lattice fitted on one battle frame (`parsers.lattice.read_lattice`).
+
+    Lines run along `u = y - 0.75x` and `v = y + 0.75x`. Tile corner (i, j)
+    sits at `u = u0 - i * period`, `v = v0 + j * period`: i counts from the
+    bottom-left edge (0) to the top-right one (50), j from the top-left edge
+    (0) to the bottom-right one (50), so (0, 0) is the left corner, (50, 0) the
+    top, (50, 50) the right and (0, 50) the bottom.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    period: float
+    u0: float
+    v0: float
+    period_by: LatticePeriodBy
+    anchor_i: LatticeAnchor
+    anchor_j: LatticeAnchor
+    # The outermost lines the red line's straight runs lie on, each way.
+    red_i: tuple[int, int]
+    red_j: tuple[int, int]
+
+    def at(self, i: float, j: float) -> tuple[float, float]:
+        """Tile corner (i, j) on screen; fractions land inside a tile."""
+        u = self.u0 - i * self.period
+        v = self.v0 + j * self.period
+        return ((v - u) / 1.5, (u + v) / 2)
+
+    def tile_of(self, x: float, y: float) -> tuple[float, float]:
+        """The (i, j) a point on screen sits at, the inverse of `at`."""
+        return ((self.u0 - (y - 0.75 * x)) / self.period, ((y + 0.75 * x) - self.v0) / self.period)
+
+    def diamond(self, low: int, high: int) -> MapDiamond:
+        """The square from line `low` to line `high` both ways."""
+        return MapDiamond(
+            left=self.at(low, low),
+            top=self.at(high, low),
+            right=self.at(high, high),
+            bottom=self.at(low, high),
+        )
+
+    @computed_field
+    @property
+    def tile_width(self) -> float:
+        """One tile across on screen, in px; a tile is three quarters of that down."""
+        return self.period / 0.75
+
+    @computed_field
+    @property
+    def map(self) -> MapDiamond:
+        """The whole 50-tile map."""
+        return self.diamond(0, MAP_TILES)
+
+    @computed_field
+    @property
+    def buildable(self) -> MapDiamond:
+        """The 44-tile square buildings stand in."""
+        return self.diamond(BUILD_INSET, MAP_TILES - BUILD_INSET)
+
+
 class DrawOptions(BaseModel):
     """What one `ai_coc draw` was asked to draw, and on which frame."""
 
@@ -3846,13 +3938,17 @@ class DrawOptions(BaseModel):
     # A second plan whose own marks are drawn in white dashes, to hold `plan` against.
     against: str | None = None
     # Draw the plan without the grid or the grid without a plan; None draws both.
-    only: Literal["plan", "grid"] | None = None
+    # `lattice` draws the fitted tile lattice alone, on the home village only.
+    only: Literal["plan", "grid", "lattice"] | None = None
     # A later frame of the same battle to paint on instead, to see where the
     # army stood against the grid and the plan read off the frame above.
     on: Path | None = None
 
 
-DrawOutcome = Literal["drawn", "no_frame"]
+# `no_lattice`: the lattice was asked for and the frame did not settle it
+# (`DrawReport.lattice_gap` says why); `on_night`: asked for on the builder
+# base, which has none. Neither draws anything.
+DrawOutcome = Literal["drawn", "no_frame", "no_lattice", "on_night"]
 
 
 class DrawReport(BaseModel):
@@ -3870,10 +3966,12 @@ class DrawReport(BaseModel):
     world: World | None = None
     against: str | None = None
     # What was asked for alone (`--only`); None is both the plan and the grid.
-    only: Literal["plan", "grid"] | None = None
+    only: Literal["plan", "grid", "lattice"] | None = None
     # None with a grid asked for is a frame whose red line would not read.
     grid: BaseGrid | None = None
     tactic: PlannedTactic | None = None
+    lattice: Lattice | None = None
+    lattice_gap: LatticeGap | None = None
 
 
 class ModelInput(BaseModel):

@@ -32,6 +32,7 @@ dependencies = [
     { name = "adbutils" },
     { name = "filelock" },
     { name = "google-genai" },
+    { name = "numpy" },
     { name = "onnxruntime" },
     { name = "pillow" },
     { name = "psutil" },

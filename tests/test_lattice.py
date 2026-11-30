@@ -1,0 +1,269 @@
+"""The home village tile lattice: fitting it on a battle frame, and `ai_coc draw --only lattice`.
+
+The two whole battle screens committed are the frames the lattice is pinned on:
+`battle_flat_reference.png`, whose 44-tile square the hub session checked
+against the lawn's edge on 2026-11-30, and `battle_red_scenery.png`, a village
+built to the edge on a scenery with red of its own.
+"""
+
+from __future__ import annotations
+
+import io
+import sys
+import json
+from typing import get_args
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image, ImageChops
+import numpy as np
+import pytest
+
+from ai_coc import cli, commands
+from ai_coc.models import Lattice, FrameLog, LatticeGap, DrawOptions
+from ai_coc.drawing import CARD_ROW_TOP, draw_lattice
+from ai_coc.parsers import lattice as fitter
+from ai_coc.parsers.frame import open_frame
+from ai_coc.parsers.lattice import read_lattice
+from ai_coc.parsers.boundary import _stroke, stroke_mask
+
+FRAMES = Path(__file__).parent / "frames"
+DAY = (FRAMES / "battle_flat_reference.png").read_bytes()
+RED = (FRAMES / "battle_red_scenery.png").read_bytes()
+
+# How far a pinned corner may move. One line further along i or j moves a
+# corner 16 px, and the next period the red line fits (0.4 px off or more)
+# moves the map's corners 13 px or more, so 4 px tells both apart while
+# leaving room for a change in how the phase is refined.
+CORNER_PX = 4
+PERIOD_PX = 0.05
+# The committed frames a lattice is read on. `home_builders_busy.png` is the
+# home village itself, whose lawn and lattice read as they do in battle.
+FITTED = {
+    "battle_flat_reference.png",
+    "battle_in_progress.png",
+    "battle_red_scenery.png",
+    "home_builders_busy.png",
+}
+
+
+def _fitted(png: bytes) -> Lattice:
+    found = read_lattice(png)
+    assert isinstance(found, Lattice), found
+    return found
+
+
+def _corners(lattice: Lattice) -> dict[str, tuple[float, float]]:
+    square = lattice.map
+    return {"left": square.left, "top": square.top, "right": square.right, "bottom": square.bottom}
+
+
+def _assert_corners(lattice: Lattice, expected: dict[str, tuple[float, float]]) -> None:
+    for name, (x, y) in expected.items():
+        found = _corners(lattice)[name]
+        assert abs(found[0] - x) <= CORNER_PX, (name, found)
+        assert abs(found[1] - y) <= CORNER_PX, (name, found)
+
+
+class TestFit:
+    def test_the_flat_reference_fits_the_lattice_checked_against_its_lawn(self) -> None:
+        lattice = _fitted(DAY)
+        assert abs(lattice.period - 19.114) <= PERIOD_PX
+        _assert_corners(
+            lattice,
+            {
+                "left": (162.8, 503.8),
+                "top": (799.9, 25.9),
+                "right": (1437.0, 503.8),
+                "bottom": (799.9, 981.6),
+            },
+        )
+        # Its red line reaches neither edge along i, so the lawn placed line 0 there.
+        assert lattice.anchor_i == "lawn_edge"
+
+    def test_a_village_built_to_the_edge_puts_its_red_line_on_lines_2_and_48(self) -> None:
+        lattice = _fitted(RED)
+        assert abs(lattice.period - 19.874) <= PERIOD_PX
+        assert (lattice.red_i, lattice.red_j) == ((2, 48), (2, 48))
+        assert (lattice.anchor_i, lattice.anchor_j) == ("red_line", "red_line")
+        _assert_corners(
+            lattice,
+            {
+                "left": (136.7, 438.1),
+                "top": (799.2, -58.7),
+                "right": (1461.6, 438.1),
+                "bottom": (799.2, 935.0),
+            },
+        )
+
+    def test_the_buildable_square_is_three_lines_inside_the_map(self) -> None:
+        lattice = _fitted(RED)
+        assert lattice.buildable.left == pytest.approx(lattice.at(3, 3))
+        assert lattice.buildable.right == pytest.approx(lattice.at(47, 47))
+        assert lattice.map.top == pytest.approx(lattice.at(50, 0))
+        # A tile is a period and a third across, which is how the editor frame measured 26.0 px for 19.5.
+        assert lattice.tile_width == pytest.approx(lattice.period / 0.75)
+
+    def test_a_point_on_screen_names_the_tile_it_sits_in(self) -> None:
+        lattice = _fitted(RED)
+        x, y = lattice.at(12.5, 30.25)
+        assert lattice.tile_of(x, y) == pytest.approx((12.5, 30.25))
+
+    @pytest.mark.parametrize("path", sorted(FRAMES.glob("*.png")), ids=lambda path: path.name)
+    def test_only_home_battle_frames_give_a_lattice(self, path: Path) -> None:
+        """Every committed frame: a village, a menu or a builder base battle names why it gave none."""
+        found = read_lattice(path.read_bytes())
+        if path.name in FITTED:
+            assert isinstance(found, Lattice)
+        else:
+            assert found in get_args(LatticeGap)
+
+    def test_a_frame_with_no_red_line_gives_no_lattice(self) -> None:
+        assert read_lattice((FRAMES / "battle_result.png").read_bytes()) == "little_line"
+
+
+class _Option:
+    """A period candidate as `_pick` weighs it."""
+
+    def __init__(
+        self,
+        p: float,
+        *,
+        comb: float = 1.0,
+        checker: float = 0.0,
+        spans: tuple[int, int] = (40, 40),
+    ) -> None:
+        self.p, self.comb, self.lost, self.spans, self.checker = p, comb, 0.0, spans, checker
+
+
+class TestPeriodChoice:
+    """Where the red line fits several periods, nothing is guessed."""
+
+    def _pick(self, *options: _Option) -> tuple[float, str] | None:
+        picked = fitter._pick(list(options), lambda c: c.checker)  # ty: ignore[invalid-argument-type]
+        return None if picked is None else (picked[0].p, picked[1])
+
+    def test_a_checker_that_does_not_stand_out_leaves_the_period_open(self) -> None:
+        assert self._pick(_Option(19.5, checker=0.3), _Option(20.5, checker=0.25)) is None
+        assert self._pick(_Option(19.5, checker=0.3), _Option(20.5, checker=0.1)) == (
+            19.5,
+            "checker",
+        )
+        # The lawn has to agree before the checker decides, however far it leads.
+        assert self._pick(_Option(19.5, checker=0.17), _Option(20.5, checker=0.01)) is None
+
+    def test_one_candidate_the_line_fits_best_by_far_still_needs_the_lawn(self) -> None:
+        assert self._pick(_Option(19.5, checker=0.12), _Option(20.5, comb=0.8)) == (19.5, "alone")
+        assert self._pick(_Option(19.5, checker=0.03), _Option(20.5, comb=0.8)) is None
+
+    def test_an_exact_46_tile_span_settles_a_tie_only_when_one_has_it(self) -> None:
+        full = _Option(19.5, spans=(46, 46))
+        assert self._pick(full, _Option(20.5)) == (19.5, "span")
+        assert self._pick(full, _Option(20.5, spans=(46, 46))) is None
+
+
+def test_the_stroke_test_is_the_boundary_readers_own() -> None:
+    """The lattice and the boundary reader take the same pixels for the red line."""
+    image = open_frame(RED)
+    data = image.tobytes()
+    width = image.size[0]
+    mask = stroke_mask(np.asarray(image))
+    for y in range(300, 700, 7):
+        for x in range(0, width, 5):
+            assert mask[y, x] == _stroke(data, (y * width + x) * 3), (x, y)
+
+
+class TestPicture:
+    def test_the_card_row_is_left_as_it_was_and_the_map_is_drawn(self) -> None:
+        lattice = _fitted(RED)
+        before = open_frame(RED)
+        after = Image.open(io.BytesIO(draw_lattice(RED, lattice))).convert("RGB")
+        assert (
+            ImageChops.difference(after, before).crop((0, CARD_ROW_TOP, 1600, 900)).getbbox()
+            is None
+        )
+        x, y = lattice.at(50, 25)  # the middle of the map's top-right edge, drawn red
+        r, g, b = after.getpixel((round(x), round(y)))
+        assert r > 200
+        assert g < 120
+        assert b < 120
+
+
+class TestDrawCommand:
+    def _draw(self, tmp_path: Path, **asked: object) -> commands.DrawReport:
+        return commands.draw(DrawOptions(**asked), FrameLog(directory=tmp_path / "own" / "frames"))
+
+    def test_the_lattice_is_drawn_alone_with_its_numbers(self, tmp_path: Path) -> None:
+        report = self._draw(tmp_path, png=FRAMES / "battle_red_scenery.png", only="lattice")
+        assert report.outcome == "drawn"
+        assert (report.grid, report.tactic, report.plan) == (None, None, None)
+        assert report.lattice == read_lattice(RED)
+        text = commands.draw_text(report)
+        assert text.splitlines()[0] == str(report.image)
+        left = report.lattice.map.left
+        assert f"({left[0]:.0f}, {left[1]:.0f})" in text
+        # Both directions were set by the red line, so nothing warns of the lawn's guess.
+        assert "草地邊緣" not in text
+
+    def test_a_line_0_set_by_the_lawn_is_said_to_be_less_sure(self, tmp_path: Path) -> None:
+        report = self._draw(tmp_path, png=FRAMES / "battle_flat_reference.png", only="lattice")
+        assert "草地邊緣" in commands.draw_text(report)
+
+    def test_a_lattice_painted_on_a_later_frame_says_where_it_was_measured(
+        self, tmp_path: Path
+    ) -> None:
+        later = FRAMES / "battle_in_progress.png"
+        report = self._draw(
+            tmp_path, png=FRAMES / "battle_red_scenery.png", only="lattice", on=later
+        )
+        assert report.lattice == read_lattice(RED)
+        assert later.name in commands.draw_text(report)
+
+    def test_a_frame_that_settles_no_lattice_draws_nothing_and_says_why(
+        self, tmp_path: Path
+    ) -> None:
+        report = self._draw(tmp_path, png=FRAMES / "battle_result.png", only="lattice")
+        assert (report.outcome, report.image, report.lattice_gap) == (
+            "no_lattice",
+            None,
+            "little_line",
+        )
+        assert commands.LATTICE_GAP_LINES["little_line"] in commands.draw_text(report)
+
+    def test_the_builder_base_has_no_lattice(self, tmp_path: Path) -> None:
+        report = self._draw(
+            tmp_path, png=FRAMES / "night_flat_reference.png", only="lattice", world="night"
+        )
+        assert (report.outcome, report.image) == ("on_night", None)
+
+    def test_every_gap_has_a_line_of_its_own(self) -> None:
+        assert set(commands.LATTICE_GAP_LINES) == set(get_args(LatticeGap))
+        assert len(set(commands.LATTICE_GAP_LINES.values())) == len(commands.LATTICE_GAP_LINES)
+
+
+class TestDrawCli:
+    def _main(self, tmp_path: Path, *line: str) -> int:
+        with (
+            patch.object(sys, "argv", ["ai_coc", "draw", *line]),
+            patch.object(cli.RunLog, "open", return_value=cli.RunLog(directory=tmp_path)),
+            patch.object(cli, "configure_logging"),
+        ):
+            return cli.main()
+
+    def test_result_json_carries_the_lattices_numbers(self, tmp_path: Path) -> None:
+        assert (
+            self._main(tmp_path, str(FRAMES / "battle_red_scenery.png"), "--only", "lattice") == 0
+        )
+        answer = json.loads((tmp_path / "result.json").read_text(encoding="utf-8"))
+        lattice = answer["lattice"]
+        assert lattice["red_i"] == [2, 48]
+        assert set(lattice["map"]) == {"left", "top", "right", "bottom"}
+        assert lattice["tile_width"] == pytest.approx(lattice["period"] / 0.75)
+
+    def test_no_lattice_is_not_exit_zero(self, tmp_path: Path) -> None:
+        assert (
+            self._main(
+                tmp_path, str(FRAMES / "night_flat_reference.png"), "--night", "--only", "lattice"
+            )
+            == 1
+        )
