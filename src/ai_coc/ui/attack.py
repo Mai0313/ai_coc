@@ -746,6 +746,18 @@ def push_line(
     return [push_out(anchor, steps, centre) for anchor in anchors]
 
 
+# The acts that cast a spell. Only freeze cards are told apart on the row
+# (`freeze_cards`); every other spell card is one bucket, which `rage` and
+# `haste` both cast from, so a plan names what it means to cast while an army
+# carrying both would have either step take the first such card.
+SPELL_ACTS = ("rage", "haste", "freeze")
+
+
+def cast_from(act: str) -> str:
+    """The act whose cards a step takes: `haste` shares `rage`'s bucket, every other act is its own."""
+    return "rage" if act == "haste" else act
+
+
 def merged(steps: list[AttackStep]) -> list[AttackStep]:
     """Neighbouring spell steps of one kind, folded into the single cast they mean.
 
@@ -764,7 +776,7 @@ def merged(steps: list[AttackStep]) -> list[AttackStep]:
     """
     out: list[AttackStep] = []
     for step in steps:
-        if out and step.act == out[-1].act and step.act in ("rage", "freeze"):
+        if out and step.act == out[-1].act and step.act in SPELL_ACTS:
             out[-1] = out[-1].model_copy(update={"at": [*out[-1].at, *step.at]})
             continue
         out.append(step)
@@ -1266,7 +1278,7 @@ def _day_steps(
         else None
     )
     steps = merged(plan.steps)
-    left = Counter(step.act for step in steps)
+    left = Counter(cast_from(step.act) for step in steps)
     spent: dict[int, int] = {}
     clock = 0
     drops: list[PlannedDrop] = []
@@ -1288,9 +1300,9 @@ def _day_steps(
         elif step.act == "troops":
             drop.lines = [line]
             drop.cards = len(troops)
-        elif step.act in ("rage", "freeze"):
-            own = cards[step.act]
-            unread = RAGE_BOTTLES if step.act == "rage" else 1
+        elif step.act in SPELL_ACTS:
+            own = cards[cast_from(step.act)]
+            unread = 1 if step.act == "freeze" else RAGE_BOTTLES
             wanted = max(sum(held[x] or unread for x in own), 1)
             targets = tuple(spaced(list(points))) or (middle,)
             # A frame with no card row says nothing about the bottles, so no
@@ -1298,13 +1310,13 @@ def _day_steps(
             # The runner casts over as many points as the row has bottles; the
             # plan's points past that count are as bare as the ones inside it.
             if groups:
-                last = left[step.act] == 1
+                last = left[cast_from(step.act)] == 1
                 drop.at = _bottles(own, held, spent, targets[:wanted], last=last)
             drop.unused = [spot for spot in targets if spot not in drop.at]
             drop.cards = len(own)
         if row is None:
             drop.cards = None
-        left[step.act] -= 1
+        left[cast_from(step.act)] -= 1
         drops.append(drop)
     return row, drops
 
@@ -2890,7 +2902,7 @@ class AttackRunner(ScreenRunner):
         self._named, self._spent = {}, {}
         # How many steps of each act are still to play, so a troop or spell step
         # knows whether a later one of its kind should be left the rest.
-        left = Counter(step.act for step in steps)
+        left = Counter(cast_from(step.act) for step in steps)
         opened = done = time.monotonic()
         settled = False
         for step in steps:
@@ -2916,8 +2928,8 @@ class AttackRunner(ScreenRunner):
                 if (remaining := done + step.seconds - time.monotonic()) > 0:
                     time.sleep(remaining)
                 continue
-            self._act(step, row, line, remaining=left[step.act])
-            left[step.act] -= 1
+            self._act(step, row, line, remaining=left[cast_from(step.act)])
+            left[cast_from(step.act)] -= 1
             logger.info("Played %s, %.0fs in", step.act, time.monotonic() - opened)
             done = time.monotonic()
         # Whatever the last pause was too short to cover, or a tactic that ended
@@ -3005,13 +3017,13 @@ class AttackRunner(ScreenRunner):
             ])
         elif step.act == "troops":
             self._pour(row.troops, line, row.frame, remaining)
-        elif step.act in ("rage", "freeze"):
-            cards = row.rages if step.act == "rage" else row.freezes
+        elif step.act in SPELL_ACTS:
+            cards = row.freezes if step.act == "freeze" else row.rages
             # Bottles, not cards, and the same number the planner was asked to
             # draw points for. Freeze counted its *cards* here, so one card of
             # three bottles kept one of the three points it asked for and
             # `_cast` stacked the whole cargo on it.
-            wanted = max(row.rage_count if step.act == "rage" else row.freeze_count, 1)
+            wanted = max(row.freeze_count if step.act == "freeze" else row.rage_count, 1)
             # `spaced` can drop every point it could not clear, which is what
             # the fallback below covers — so `targets` is never empty, `wanted`
             # is at least one, and the slice always carries something.

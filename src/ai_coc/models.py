@@ -932,7 +932,7 @@ class AttackStep(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    act: Literal["siege", "troops", "hero", "ability", "rage", "freeze", "wait"]
+    act: Literal["siege", "troops", "hero", "ability", "rage", "haste", "freeze", "wait"]
     # Which hero this is about, for `hero` and `ability`. The loop matches it
     # against the row left to right, so a kind naming no card on the row is a
     # step that gets skipped rather than one that shifts everything after it.
@@ -1185,7 +1185,7 @@ class PlannedDrop(BaseModel):
     """One step of a plan as it would land on one frame, which is what `ai_coc draw` draws."""
 
     # `machine` is the builder base's, whose plan has no steps to name it.
-    act: Literal["siege", "troops", "hero", "ability", "rage", "freeze", "machine"]
+    act: Literal["siege", "troops", "hero", "ability", "rage", "haste", "freeze", "machine"]
     who: HeroKind = "unknown"
     # The plan's own clock: every `wait` before this step, added up.
     seconds: int

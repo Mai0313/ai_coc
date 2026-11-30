@@ -52,9 +52,9 @@ FONTS = ("msjhbd.ttc", "msjh.ttc", "PingFang.ttc", "NotoSansCJK-Bold.ttc", "wqy-
 # `y - 0.75x` (gaps of 19, 59, 96 and 19 on `battle_flat_reference.png`,
 # which are 1, 3, 5 and 1 tiles), and that distance is 1.5 edges.
 TILE = 12.8
-# A spell's radius in tiles, from the game's own `spells.csv` (`Radius` 500 and
-# 350, game version 19.32.4).
-SPELL_TILES = {"rage": 5.0, "freeze": 3.5}
+# A spell's radius in tiles, from the game's own `spells.csv` (`Radius` 500,
+# 400 and 350, game version 19.32.4).
+SPELL_TILES = {"rage": 5.0, "haste": 4.0, "freeze": 3.5}
 
 Colour = tuple[int, int, int]
 WHITE: Colour = (255, 255, 255)
@@ -66,6 +66,7 @@ COLOURS: dict[str, Colour] = {
     "siege": (255, 80, 80),
     "machine": (255, 80, 80),
     "rage": (200, 60, 255),
+    "haste": (255, 120, 200),
     "freeze": (90, 220, 255),
 }
 ACT_NAMES = {
@@ -75,6 +76,7 @@ ACT_NAMES = {
     "siege": "攻城機具",
     "machine": "戰爭機器",
     "rage": "狂暴",
+    "haste": "加速",
     "freeze": "冰凍",
 }
 HERO_NAMES: dict[HeroKind, str] = {
@@ -335,7 +337,8 @@ def row_line(row: CardRow | None) -> str:
     held = f" ({counts(row.troops)})" if any(count is not None for count in row.troops) else ""
     parts = [f"部隊 {len(row.troops)} 張卡{held}", f"單張的卡 {row.singles} 張"]
     if row.rages or row.freezes:
-        parts += [f"狂暴 {counts(row.rages)}", f"冰凍 {counts(row.freezes)}"]
+        # Only freeze cards are told apart: rage and haste are one bucket.
+        parts += [f"狂暴或加速 {counts(row.rages)}", f"冰凍 {counts(row.freezes)}"]
     return f"這張圖的卡片列: {', '.join(parts)}"
 
 

@@ -205,7 +205,7 @@ class TestPlannedDrops:
             elif one.act == "troops":
                 assert taps, one
                 assert max(_near(point, drop.lines[0]) for point in taps) <= 2, one
-            elif one.act in ("rage", "freeze"):
+            elif one.act in ("rage", "haste", "freeze"):
                 # The last cast of a kind taps each card once more than it holds.
                 bottles = [
                     point
@@ -225,10 +225,17 @@ class TestPlannedDrops:
 
     def test_every_step_of_a_tile_plan_is_what_the_runner_taps(self) -> None:
         """The top-right plan: its line laid by tile and its spells off the frame's own lattice, in both."""
-        plan = plans.named("top_right", "day")
+        plan = plans.named("dragon_balloon_top_right", "day")
         assert isinstance(plan, AttackPlan)
         assert planned_drops(plan, DAY, DAY_CAMERA).tiles is not None
         assert len(self._played_as_drawn(plan)) == 9
+
+    def test_every_step_of_the_haste_plan_is_what_the_runner_taps(self) -> None:
+        """Its haste rows cast from the non-freeze cards as rage would."""
+        plan = plans.named("valkyrie_haste_top_right", "day")
+        assert isinstance(plan, AttackPlan)
+        steps = self._played_as_drawn(plan)
+        assert [step.act for step in steps if step.act == "haste"] == ["haste"] * 3
 
     def test_a_plan_that_leans_on_the_runners_corrections_is_drawn_with_them(self) -> None:
         """A hero and a machine aimed inside the troops' line, and a rage cast wider than its first card.

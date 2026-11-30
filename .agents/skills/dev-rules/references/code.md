@@ -36,7 +36,7 @@ The layers are directories. Imports across layers are absolute (`from ai_coc.mod
 - **Pictures** — `drawing.py` paints what `ai_coc draw` shows a person (a plan's steps and the pointing grid on a battle frame, or the tile lattice alone), and the boxes `ai_coc detect` keeps a frame with. The picture carries marks and short labels only, a step's number and its second; what it assumes and cannot show is the command's text (`commands.draw_text`), since the user wants no prose on a picture he is asked to judge. It is pure and decides nothing: where a step lands is `ui/attack.py`'s `planned_drops`, where the grid sits `parsers/boundary.py`'s `boundary_diamond`, and where the lattice lies `parsers/lattice.py`'s `read_lattice`.
 - **Data shapes** — `models.py` holds every data-shape model in the project; the adapters and runners, which are models too, live in their own modules.
 - **Prompts** — `prompts/*.md`, one file per prompt, loaded once into `PROMPTS`. Each is a `str.format` template, so a literal brace is doubled.
-- **Plans** — `plans/*.json`, written tactics; `flat.json` and `night_flat.json` are the no-key defaults, and `top_right.json` a home village plan written in tiles.
+- **Plans** — `plans/*.json`, written tactics; `flat.json` and `night_flat.json` are the no-key defaults, and the per-army plans (`<army>_<side>.json`, such as `dragon_balloon_top_right.json`) home village plans written in tiles.
 
 ## Code rules
 

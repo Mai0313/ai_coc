@@ -21,7 +21,7 @@ from ai_coc.models import World, NightPlan, AttackPlan
 PLAN_DIR = Path(__file__).parent
 # The plans here that `--plan` takes by name, each written for the home village
 # and some for the builder base too: `flat` is `flat.json` at home and
-# `night_flat.json` on the builder base, `top_right` the home village's alone.
+# `night_flat.json` on the builder base, the per-army tile plans the home village's alone.
 NAMES = tuple(
     sorted(path.stem for path in PLAN_DIR.glob("*.json") if not path.stem.startswith("night_"))
 )

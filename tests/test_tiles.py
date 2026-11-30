@@ -51,7 +51,7 @@ RED = (FRAMES / "battle_red_scenery.png").read_bytes()
 DAY = (FRAMES / "battle_flat_reference.png").read_bytes()
 NIGHT = (FRAMES / "night_flat_reference.png").read_bytes()
 DAY_CAMERA = (0, 102)
-TOP_RIGHT = plans.named("top_right", "day")
+TOP_RIGHT = plans.named("dragon_balloon_top_right", "day")
 
 
 def _lattice(png: bytes) -> Lattice:
@@ -67,7 +67,7 @@ def _troops(*at: tuple[float, float]) -> AttackStep:
 
 
 class TestPlanFile:
-    def test_the_top_right_plan_names_side_b_from_j4_to_j20_on_flats_clock(self) -> None:
+    def test_the_dragon_plan_names_side_b_from_j4_to_j20_on_flats_clock(self) -> None:
         assert isinstance(TOP_RIGHT, AttackPlan)
         assert TOP_RIGHT.tiled
         assert TOP_RIGHT.tile_span == TileSpan(side="B", start=4, end=20)
@@ -75,6 +75,13 @@ class TestPlanFile:
         assert (TOP_RIGHT.deploy_start, TOP_RIGHT.deploy_from) == (None, "top_right")
         clock = [(step.act, step.who, step.seconds) for step in plans.flat().steps]
         assert [(step.act, step.who, step.seconds) for step in TOP_RIGHT.steps] == clock
+
+    def test_the_valkyrie_plan_names_side_b_from_j10_to_j30_and_casts_haste(self) -> None:
+        plan = plans.named("valkyrie_haste_top_right", "day")
+        assert isinstance(plan, AttackPlan)
+        assert plan.tile_span == TileSpan(side="B", start=10, end=30)
+        assert [len(step.at) for step in plan.acts("haste")] == [4, 4, 3]
+        assert not plan.acts("rage")
 
     def test_flat_names_no_tile(self) -> None:
         assert not plans.flat().tiled
@@ -114,11 +121,14 @@ class TestPlanFile:
         assert '"i"' not in schema
 
     def test_a_name_written_for_the_home_village_alone_plays_it(self) -> None:
-        """`--plan top_right` on the builder base ends the series rather than loading a missing file."""
+        """`--plan dragon_balloon_top_right` on the builder base ends the series rather than loading a missing file."""
         assert plans.both("flat")
-        assert not plans.both("top_right")
-        assert plans.named("top_right", "night") == TOP_RIGHT
-        assert commands._handed_plan(AttackOptions(plan_name="top_right")) == (TOP_RIGHT, "day")
+        assert not plans.both("dragon_balloon_top_right")
+        assert plans.named("dragon_balloon_top_right", "night") == TOP_RIGHT
+        assert commands._handed_plan(AttackOptions(plan_name="dragon_balloon_top_right")) == (
+            TOP_RIGHT,
+            "day",
+        )
         assert commands._handed_plan(AttackOptions(plan_name="flat")) == (None, None)
 
 
@@ -254,7 +264,7 @@ class TestFallbacks:
 class TestPicture:
     def test_a_tile_plan_is_drawn_on_its_lattice_with_the_band(self, tmp_path: Path) -> None:
         report = commands.draw(
-            DrawOptions(png=FRAMES / "battle_red_scenery.png", plan="top_right"),
+            DrawOptions(png=FRAMES / "battle_red_scenery.png", plan="dragon_balloon_top_right"),
             FrameLog(directory=tmp_path / "own" / "frames"),
         )
         assert report.grid is None
@@ -277,10 +287,29 @@ class TestPicture:
         self, tmp_path: Path
     ) -> None:
         report = commands.draw(
-            DrawOptions(png=FRAMES / "night_flat_reference.png", plan="top_right"),
+            DrawOptions(png=FRAMES / "night_flat_reference.png", plan="dragon_balloon_top_right"),
             FrameLog(directory=tmp_path / "own" / "frames"),
         )
         assert "改打 flat" in commands.draw_text(report)
+
+
+class TestHaste:
+    """Haste casts from the spell cards that are not freeze, the bucket rage casts from."""
+
+    def test_haste_and_rage_share_one_count_of_the_cards_bottles(self) -> None:
+        """A haste step after a rage one is the last of that bucket and empties it."""
+        rage = AttackStep(act="rage", who="unknown", at=[TilePoint(i=40, j=10)], seconds=0)
+        haste = AttackStep(act="haste", who="unknown", at=[TilePoint(i=30, j=10)], seconds=0)
+        wait = AttackStep(act="wait", who="unknown", at=[], seconds=3)
+        plan = AttackPlan(steps=[rage, wait, haste])
+        steps = planned_drops(plan, DAY, DAY_CAMERA).steps
+        # The reference row holds six non-freeze bottles: one to the first step, five to the last.
+        assert [(step.act, len(step.at)) for step in steps] == [("rage", 1), ("haste", 5)]
+
+    def test_neighbouring_haste_steps_fold_into_one_cast(self) -> None:
+        one = AttackStep(act="haste", who="unknown", at=[TilePoint(i=40, j=10)], seconds=0)
+        two = AttackStep(act="haste", who="unknown", at=[TilePoint(i=40, j=19)], seconds=0)
+        assert [len(step.at) for step in attack.merged([one, two])] == [2]
 
 
 def test_a_screen_point_plan_still_reads_as_before() -> None:
