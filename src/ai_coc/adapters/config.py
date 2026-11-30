@@ -9,7 +9,7 @@ from pathlib import Path
 from pydantic import Field, BaseModel
 
 from ai_coc.models import AppConfig, GeminiSetting
-from ai_coc.constants import data_root
+from ai_coc.constants import input_root
 
 # Development fallback for a machine with no key saved yet. Never written to,
 # and always outranked by a key saved in the settings file.
@@ -36,7 +36,7 @@ def gemini_key(setting: GeminiSetting) -> str:
 
 
 class ConfigStore(BaseModel):
-    path: Path = Field(default_factory=lambda: data_root() / "config.json")
+    path: Path = Field(default_factory=lambda: input_root() / "config.json")
 
     def load(self) -> AppConfig:
         """The saved settings, or the defaults where nothing has been saved yet.

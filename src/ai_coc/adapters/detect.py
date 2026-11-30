@@ -8,7 +8,7 @@ its classes. Its export decodes inside the graph, peaks, the strongest 100 and
 no box overlapping a stronger one, so a picture comes back as one row and
 nothing here suppresses duplicates. coc-vision owns the model, its training
 and its data; this side only reads the two files its export writes, kept in
-`~/.ai_coc/models/` (`MODELS_DIR`).
+`data/models/` in the main checkout (`MODELS_DIR`).
 """
 
 from __future__ import annotations
