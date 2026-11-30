@@ -43,6 +43,7 @@ FITTED = {
     "battle_flat_reference.png",
     "battle_in_progress.png",
     "battle_red_scenery.png",
+    "cards_valkyrie_x44.png",
     "home_builders_busy.png",
 }
 

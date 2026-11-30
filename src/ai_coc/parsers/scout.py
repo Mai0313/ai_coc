@@ -476,15 +476,25 @@ COUNT_WHITE_RATIO = 0.16
 # machines, selected or not, read 0 to 0.0353 on every committed frame; this
 # sits midway between the two.
 NIGHT_COUNT_WHITE_RATIO = 0.06
-# The count itself is readable on a card with a dark, saturated illustration and
-# not on a pale one, so `card_count` reports a failed read rather than a guess.
-# It needs a higher floor than the loot panel: the card art is brighter than a
-# village. `x` leads every count and is 16 px wide, which is the sanity check.
+# The count's ink needs a higher floor than the loot panel: the card art is
+# brighter than a village. `x` leads every count and is 16 px wide, or wider
+# where a pale illustration runs into it, so `card_count` takes a glyph that
+# matches no digit as the `x` from this width up.
 COUNT_INK_BRIGHTNESS = 225
-COUNT_X_WIDTH = (13, 19)
+COUNT_X_MIN = 13
 # A real count's digits sit at 18 and 9 bits off their templates over this
 # artwork while the scraps of it that survive read 31, so the line goes between.
 COUNT_DIGIT_TOLERANCE = 30
+# Where `card_count` starts reading, left of the card's slot. The count is
+# right-aligned, its last digit ending 46 or 47 px right of the slot, so its `x`
+# moves left as digits are added: 14 to 21 px right of the slot at one digit, 4
+# at x12 and 8 px left of it at x44, where reading from `COUNT_LEFT` cut the `x`
+# off and took the first 4 for it (x44 read 4, 2026-12-01). 24 leaves room for
+# a third digit.
+COUNT_READ_LEFT = -24
+# Nothing of the count starts this far right of the slot: a scrap of card art
+# there is what made a pale x12 read 121 (a four-pixel sliver at 48).
+COUNT_END = 47
 
 # Freeze is the one spell CoC draws in cyan. Measured over the recorded rows, a
 # freeze card's lower half reads (141, 224, 242) against rage's (163, 137, 201),
@@ -1892,43 +1902,49 @@ def card_count(png: bytes, slot: int) -> int | None:
     """The `xN` on one card, or None when the artwork behind it swallows the digits.
 
     Lets a one-off drop be tapped as many times as the card actually holds
-    instead of a fixed guess. A pale illustration merges into the count, and
-    that shows up as an `x` glyph of the wrong width, so it reports the failure.
+    instead of a fixed guess.
 
-    The `x`'s width was the only check here, and it is not enough: what follows
-    it was matched against the templates with no tolerance at all, so any scrap
-    of card art left standing became a digit. Measured, a four-pixel sliver off
-    the `x` matched a 1 at 31 bits and turned a card of twelve into one of a
-    hundred and twenty-one.
+    **Read from the right, where the count is aligned.** Each digit is matched
+    within `COUNT_DIGIT_TOLERANCE`, and the first glyph that matches none ends
+    the count, which then counts only if that glyph is an `x`: one at least
+    `COUNT_X_MIN` wide. A pale illustration runs into the `x` from the left
+    and widens it, which is why there is no upper bound. Reading left to right
+    from the `x` instead cut a two-digit count's `x` off (x44 read 4), and with
+    no tolerance a four-pixel sliver past the last digit matched a 1 at 31 bits
+    and turned a card of twelve into one of a hundred and twenty-one;
+    `COUNT_END` leaves such a sliver out.
 
     **This reads the home village only, and reports the builder base as
     unreadable rather than wrongly.** The two write the count differently — `x4`
-    there against `4x` here — and the builder base draws it half as big again,
-    18 px against 9 to 15. Both of those were measured while trying to make one
-    reader serve both, and both say not to: finding the `x` by which end matches
-    no digit template breaks a home card whose own digit is as wide as its `x`
-    (`cards_full`'s third card reads 2 and would stop reading at all), and the
-    builder base's digits miss every template so far that its 4 comes back as a
-    9, 23 bits off — inside `COUNT_DIGIT_TOLERANCE`, so it would be believed. A
-    count nobody can read costs the fallback tap count; a count read as more than
+    here against `4x` there — and the builder base draws it half as big again,
+    18 px against 9 to 15. Its rightmost glyph is the `x`, which matches no
+    digit, so no count is read; read as digits, its 4 comes back as a 9, 23 bits
+    off — inside `COUNT_DIGIT_TOLERANCE`, so it would be believed. A count
+    nobody can read costs the fallback tap count; a count read as more than
     twice what the card holds costs the burst that follows it.
     """
     image = open_frame(png)
-    band = image.crop((slot + COUNT_LEFT, COUNT_TOP, slot + COUNT_RIGHT, COUNT_BOTTOM))
+    band = image.crop((slot + COUNT_READ_LEFT, COUNT_TOP, slot + COUNT_RIGHT, COUNT_BOTTOM))
     mask = ink_mask(band, COUNT_INK_BRIGHTNESS)
-    spans = [(a, b) for a, b in glyph_columns(mask) if b - a > 3]
-    if not spans or not COUNT_X_WIDTH[0] <= spans[0][1] - spans[0][0] <= COUNT_X_WIDTH[1]:
-        return None
+    spans = [
+        (a, b) for a, b in glyph_columns(mask) if b - a > 3 and a + COUNT_READ_LEFT < COUNT_END
+    ]
+    # Read from the right, where the count is aligned: digits for as long as
+    # they match, and then its `x`, which matches no digit (50 bits or more off
+    # every one) and is at least `COUNT_X_MIN` wide: a pale card's art runs
+    # into it from the left and widens it. Art left of the `x` is not read.
     digits = ""
-    for left, right in spans[1:]:
+    while spans:
+        left, right = spans.pop()
         pattern = signature(mask, left, right)
         if pattern is None:
             continue
         digit, distance = nearest(pattern)
         if distance > COUNT_DIGIT_TOLERANCE:
-            return None
-        digits += digit
-    return int(digits) if digits else None
+            is_x = right - left >= COUNT_X_MIN
+            return int(digits) if digits and is_x else None
+        digits = digit + digits
+    return None
 
 
 def _corner(image: Image.Image, slot: int) -> bytes:
