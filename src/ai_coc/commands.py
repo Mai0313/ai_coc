@@ -14,6 +14,7 @@ import shutil
 from typing import TYPE_CHECKING, Self, Literal
 import hashlib
 import logging
+from pathlib import Path
 from datetime import UTC, date, datetime, timedelta
 import itertools
 import mimetypes
@@ -22,9 +23,10 @@ from contextlib import suppress, contextmanager
 import statistics
 from collections import Counter
 
+from PIL import Image, ImageStat, ImageChops
 import psutil
 from filelock import Timeout, FileLock
-from pydantic import BaseModel, PrivateAttr
+from pydantic import Field, BaseModel, PrivateAttr
 
 from ai_coc import plans, logging_setup
 from ai_coc.models import (
@@ -36,9 +38,15 @@ from ai_coc.models import (
     World,
     YesNo,
     Caller,
+    ScView,
+    ArtItem,
+    ArtKind,
     MapEdge,
     Sailing,
     ScMovie,
+    ArtImage,
+    ArtLevel,
+    ArtTable,
     BaseGrid,
     CardIcon,
     FrameLog,
@@ -60,6 +68,7 @@ from ai_coc.models import (
     SearchHit,
     StateFile,
     WatchStop,
+    ArtVariant,
     AttackPlan,
     CartReport,
     DrawReport,
@@ -76,6 +85,7 @@ from ai_coc.models import (
     ViewReport,
     WaitReport,
     AdbEndpoint,
+    ArtManifest,
     BoostReport,
     CartOutcome,
     DrawOptions,
@@ -161,6 +171,7 @@ from ai_coc.models import (
     HelperCooldown,
     JournalConfirm,
     LootThresholds,
+    BuildingsReport,
     DecisionOutcome,
     GivebackOutcome,
     ListPriceReport,
@@ -168,6 +179,8 @@ from ai_coc.models import (
     StorageCapacity,
     ThresholdWaiver,
     TurnaroundGroup,
+    BuildingsOptions,
+    BuildingsOutcome,
     EmulatorInstance,
     ProspectorReport,
     StandDownOutcome,
@@ -179,9 +192,17 @@ from ai_coc.models import (
     TurnaroundOutcome,
     labelled,
 )
-from ai_coc.drawing import GHOST, legend, row_line, draw_plan, icon_overview, draw_detections
+from ai_coc.drawing import (
+    GHOST,
+    legend,
+    row_line,
+    draw_plan,
+    art_overview,
+    icon_overview,
+    draw_detections,
+)
 from ai_coc.constants import LOG_DIR, MODELS_DIR, STATE_PATH, COC_PACKAGE, ACCOUNT_JSON_DIR
-from ai_coc.parsers.sc import render, read_movie, read_texture
+from ai_coc.parsers.sc import ScError, drawn, render, read_movie, clip_frames, read_texture
 from ai_coc.adapters.ai import GeminiClient
 from ai_coc.adapters.adb import ZOOM_PINCHES, AdbController, AdbControlError
 from ai_coc.parsers.clan import donatable_cards
@@ -310,10 +331,10 @@ from ai_coc.parsers.building import (
     research_running,
     helper_stop_prompt,
 )
-from ai_coc.parsers.gamedata import ICON_SWF, ICON_TABLES, card_icons
+from ai_coc.parsers.gamedata import ICON_SWF, ICON_TABLES, card_icons, building_art
 from ai_coc.parsers.settings import export_row, window_open, settings_open, more_settings_open
 from ai_coc.adapters.emulator import Emulator, EmulatorError
-from ai_coc.adapters.gamedata import game_data, attachments, newest_kept
+from ai_coc.adapters.gamedata import game_data, attachments, newest_kept, pack_tables
 from ai_coc.adapters.ldplayer import LDPlayerAdapter
 from ai_coc.adapters.clipboard import read_clipboard, clear_clipboard, write_clipboard
 
@@ -352,10 +373,7 @@ from .ui.upkeep import UpkeepRunner
 from .ui.scouting import SEARCH_MISSES, WRITE_FAILURES, ScoutCollector
 
 if TYPE_CHECKING:
-    from pathlib import Path
     from collections.abc import Callable, Iterable, Iterator, Generator
-
-    from PIL import Image
 
 logger = logging.getLogger(__name__)
 
@@ -3194,6 +3212,396 @@ def _write_icons(
     return written, missing
 
 
+# The tables `dataset buildings` reads off the asset pack itself, since
+# `game_data` keeps only the ones its entities are built from.
+ART_PACK_TABLES: tuple[ArtTable, ...] = ("obstacles", "village_backgrounds")
+# The layers drawn only while a player looks at a building: the gear-up lever,
+# the outline and size a building shows while it is moved, and the range
+# sectors of the Air Sweeper and the Firespitter.
+ART_HIDDEN = ("gearup", "bounds", "building_dimensions", "turret_sector", "base_sector")
+# The layers a building's look changes by: the turret's aim, one frame per
+# direction (365 frames on the cannons of 19.32.4), drawn at 16 directions
+# evenly over its frames, and how full a mine or storage is, from its first
+# frame (empty) to its last (full).
+TURRET = "turret"
+TURRET_DIRECTIONS = 16
+RESOURCE = "resource"
+FILLS = {"empty": 0.0, "half": 0.5, "full": 1.0}
+# Two levels' pictures are one look when they are the same size and differ by
+# less than this on average, in 0-255 over every band: what the game redraws
+# between two levels is far more than that, and the levels that look alike on
+# 19.32.4 (a Blacksmith's pairs, Cannon 7 and 8) came out under it.
+SAME_LOOK = 2.0
+# One tile across in an SC file's units: the base pads under a 2x2, 3x3 and 4x4
+# building centre 1, 1.5 and 2 tiles below the export's origin at 42 units a
+# tile down, which is 56 across at the map's 0.75 slope; on a 1600x900 scout
+# frame a tile spans 26.0 px and buildings draw at 0.462 to 0.465 of these
+# units (measured on 19.32.4, 2026-11-30).
+TILE_UNITS = 56
+# A wall level's pieces, by the suffix on its export: the post alone, linked
+# to the front-right neighbour (`_1`), the front-left one (`_2`) or both
+# (`_3`), and the corner pieces.
+WALL_PIECES = {
+    "": "post",
+    "_1": "link1",
+    "_2": "link2",
+    "_3": "link3",
+    "_corner": "corner",
+    "_corner_1": "corner1",
+    "_corner_2": "corner2",
+    "_corner_3": "corner3",
+}
+# The files whose every export is a decoration, by the village they belong to:
+# no table names the decorations (only a binary index), so the ones an
+# obstacle row draws are left to that row and the rest go in as decorations.
+DECORATION_FILES: dict[str, World] = {"sc/decos.sc": "day", "sc/decos2.sc": "night"}
+# A texture of a sprite file, named by its stem and number.
+ART_TEXTURE = re.compile(r"(.+)_\d+\.sctx")
+ART_KINDS: dict[ArtKind, str] = {
+    "building": "建築",
+    "wall": "城牆",
+    "trap": "陷阱",
+    "obstacle": "障礙物",
+    "decoration": "裝飾",
+    "ground": "地面",
+}
+# Why a `dataset buildings` run ended, for whoever reads its answer.
+BUILDINGS_LINES: dict[BuildingsOutcome, str] = {
+    "collected": "這個版本的建築圖都換成新切的了",
+    "stale_tables": "讀不到模擬器上這個遊戲版本的表,沒有名字可以對,什麼都沒寫",
+    "no_art": "遊戲的素材包裡找不到表指名的圖檔,或一張都畫不出來,什麼都沒寫",
+    "unwritable": "資料夾寫不進去,原本的圖沒動",
+}
+
+
+def buildings_text(report: BuildingsReport) -> str:
+    """A `dataset buildings` run as its answer prints it: looks and pictures per village and kind, where, and what drew nothing."""
+    lines = []
+    if report.folder is not None:
+        lines.append(
+            f"存了 {sum(report.images.values())} 張 {report.game_version} 的建築圖到 {report.folder}"
+        )
+        for world, name in ICON_WORLDS.items():
+            kinds = [
+                f"{kind_name} {report.classes[f'{world}/{kind}']} 種"
+                f" ({report.images[f'{world}/{kind}']} 張)"
+                for kind, kind_name in ART_KINDS.items()
+                if f"{world}/{kind}" in report.classes
+            ]
+            if kinds:
+                lines.append(f"{name}: " + "、".join(kinds))
+        lines.append(f"每一種的第一張排在一張總覽圖: {report.folder / ICON_OVERVIEW}")
+    if report.missing:
+        lines.append(
+            f"表裡有、畫不出來的圖 {len(report.missing)} 個: " + "、".join(report.missing)
+        )
+    lines.append(BUILDINGS_LINES[report.outcome])
+    return "\n".join(lines)
+
+
+def buildings(options: BuildingsOptions, frames: FrameLog) -> BuildingsReport:
+    """Draw every building, wall, trap, obstacle, decoration and village ground out of the installed game's own files, named from its tables.
+
+    Like `icons`: the tables say what each level draws (`building_art`), the
+    sprite files out of the asset pack draw it, it reads files over ADB and
+    never the screen, takes no claim and starts nothing (`_attached`), and the
+    version's folder is written whole beside the old one before it takes its
+    place. A ground whose scenery is a download the pack does not hold is left
+    out without a word, since the pack holds only the free sceneries.
+    """
+    adb = _attached(frames)
+    data = game_data(lambda: adb)
+    version = data.game_version
+    if version != data.installed:
+        return BuildingsReport(outcome="stale_tables", game_version=data.installed)
+    logic = data.directory / "logic"
+    items = building_art(
+        (data.directory / "cnt.csv").read_text(encoding="utf-8"),
+        (data.directory / "texts.csv").read_text(encoding="utf-8"),
+        {
+            "buildings": (logic / "buildings.csv").read_text(encoding="utf-8"),
+            "traps": (logic / "traps.csv").read_text(encoding="utf-8"),
+            **pack_tables(adb, ART_PACK_TABLES),
+        },
+    )
+    sprites = {level.swf for item in items for level in item.levels} | DECORATION_FILES.keys()
+    stems = {swf.removesuffix(".sc") for swf in sprites}
+    files = attachments(
+        adb,
+        lambda path: (
+            path in sprites
+            or ((found := ART_TEXTURE.fullmatch(path)) is not None and found[1] in stems)
+        ),
+    )
+    movies = {}
+    for swf in sorted(sprites & files.keys()):
+        try:
+            movie = read_movie(files[swf])
+        except ScError:
+            logger.warning("%s does not read as an SC file", swf, exc_info=True)
+            continue
+        if all(source.data or f"sc/{source.file}" in files for source in movie.sources):
+            movies[swf] = movie
+    # A file the pack holds that will not read, or whose textures it lacks, is
+    # named as not drawn; one it does not hold is a scenery left to download.
+    unread = sorted(swf for swf in sprites & files.keys() if swf not in movies)
+    if not movies:
+        return BuildingsReport(outcome="no_art", game_version=version)
+    items = _with_decorations(_with_grounds(items, movies), movies)
+    target = options.folder / version
+    scratch = target.with_name(f"{version}.partial")
+    try:
+        shutil.rmtree(scratch, ignore_errors=True)
+        writer = _ArtWriter(folder=scratch, movies=movies, files=files)
+        writer.write(items)
+        written, missing = writer.written, sorted({*writer.missing, *unread})
+        if written:
+            manifest = ArtManifest(game_version=version, tile_units=TILE_UNITS, images=written)
+            (scratch / "manifest.json").write_text(
+                manifest.model_dump_json(indent=1), encoding="utf-8"
+            )
+            art_overview(scratch, written).save(scratch / ICON_OVERVIEW)
+            _swap_in(scratch, target)
+    except OSError:
+        logger.warning("The building art would not write to %s", target, exc_info=True)
+        return BuildingsReport(outcome="unwritable", game_version=version)
+    if not written:
+        return BuildingsReport(outcome="no_art", game_version=version, missing=missing)
+    looks = {(one.world, one.kind, one.class_id): one for one in written}
+    report = BuildingsReport(
+        outcome="collected",
+        game_version=version,
+        folder=target,
+        classes=dict(Counter(f"{world}/{kind}" for world, kind, _ in looks)),
+        images=dict(Counter(f"{one.world}/{one.kind}" for one in written)),
+        missing=missing,
+    )
+    logger.info("Buildings: %s", buildings_text(report).replace("\n", "; "))
+    return report
+
+
+def _with_grounds(items: list[ArtItem], movies: dict[str, ScMovie]) -> list[ArtItem]:
+    """`items` with each scenery's base file (a ground with no export) opened into one ground per export it holds, and the grounds whose file the pack lacks left out."""
+    out = []
+    for item in items:
+        level = item.levels[0]
+        if item.kind != "ground":
+            out.append(item)
+        elif level.swf not in movies:
+            continue
+        elif level.export:
+            out.append(item)
+        else:
+            out.extend(
+                item.model_copy(update={"levels": [level.model_copy(update={"export": export})]})
+                for export in sorted(movies[level.swf].exports)
+            )
+    return out
+
+
+def _with_decorations(items: list[ArtItem], movies: dict[str, ScMovie]) -> list[ArtItem]:
+    """`items` with every export of `DECORATION_FILES` no item draws added as a decoration of its file's village, named after the export."""
+    taken = {(level.swf, level.export) for item in items for level in item.levels}
+    return [
+        *items,
+        *(
+            ArtItem(
+                world=world,
+                kind="decoration",
+                name=export,
+                levels=[ArtLevel(lvl=1, swf=swf, export=export)],
+            )
+            for swf, world in DECORATION_FILES.items()
+            if swf in movies
+            for export in sorted(movies[swf].exports)
+            if (swf, export) not in taken
+        ),
+    ]
+
+
+def _variants(movie: ScMovie, export: str, mode: str) -> list[tuple[str, dict[str, int]]]:
+    """The looks one export is drawn in: each turret direction and each fill where it has those layers, else its first frame alone, each named for `ArtImage.variant`."""
+    named = clip_frames(movie, export)
+    aims: list[tuple[str, dict[str, int]]] = [("", {})]
+    if (turns := named.get(TURRET, 0)) > 1:
+        aims = [
+            (f"turret{k:02d}", {TURRET: k * turns // TURRET_DIRECTIONS})
+            for k in range(TURRET_DIRECTIONS)
+        ]
+    fills: list[tuple[str, dict[str, int]]] = [("", {})]
+    if (levels := named.get(RESOURCE, 0)) > 1:
+        fills = [(name, {RESOURCE: round(share * (levels - 1))}) for name, share in FILLS.items()]
+    return [
+        (mode + ("_".join(part for part in (aim, fill) if part) or "base"), aimed | filled)
+        for aim, aimed in aims
+        for fill, filled in fills
+    ]
+
+
+class ArtCollisionError(ValueError):
+    """Two of `dataset buildings`' pictures would be written under one file name."""
+
+    def __init__(self, first: ArtImage, second: ArtImage) -> None:
+        super().__init__(
+            f"{second.file} 撞名: {first.name} 的 {first.export} ({first.class_id} {first.variant})"
+            f" 跟 {second.name} 的 {second.export} ({second.class_id} {second.variant})"
+        )
+
+
+class _ArtWriter(BaseModel):
+    """Draws `dataset buildings`' pictures into `folder` and keeps what it wrote and the exports that drew nothing.
+
+    A building's, trap's, obstacle's, decoration's or ground's levels go in
+    runs that draw the same (`SAME_LOOK`), one class per run, drawn from the
+    run's first level in each of `_variants`' looks and the alternate mode's;
+    a wall's every level is a class of its own, drawn as each of its pieces. A
+    texture is decoded the first time something needs it.
+    """
+
+    folder: Path
+    movies: dict[str, ScMovie]
+    files: dict[str, bytes] = Field(repr=False)
+    written: list[ArtImage] = Field(default_factory=list)
+    missing: list[str] = Field(default_factory=list)
+    _decoded: dict[tuple[str, int], Image.Image] = PrivateAttr(default_factory=dict)
+    _paths: dict[str, ArtImage] = PrivateAttr(default_factory=dict)
+
+    def write(self, items: list[ArtItem]) -> None:
+        for item in items:
+            if item.kind == "wall":
+                self._walls(item)
+                continue
+            for run in self._runs(item):
+                first = run[0]
+                for mode, export in (("", first.export), ("alt_", first.alt)):
+                    if export is None:
+                        continue
+                    if export not in self.movies[first.swf].exports:
+                        self.missing.append(export)
+                        continue
+                    for variant, frames in _variants(self.movies[first.swf], export, mode):
+                        self._keep(item, run, (variant, export, frames))
+
+    def _picture(
+        self, swf: str, export: str, frames: dict[str, int]
+    ) -> tuple[Image.Image, tuple[int, int]] | None:
+        movie = self.movies.get(swf)
+        if movie is None or export not in movie.exports:
+            return None
+
+        def texture(index: int) -> Image.Image:
+            if (swf, index) not in self._decoded:
+                source = movie.sources[index]
+                self._decoded[swf, index] = read_texture(
+                    source.data or self.files[f"sc/{source.file}"]
+                )
+            return self._decoded[swf, index]
+
+        try:
+            return drawn(movie, export, texture, ScView(frames=frames, hidden=ART_HIDDEN))
+        except ScError:
+            logger.warning("%s in %s would not draw", export, swf, exc_info=True)
+            return None
+
+    def _runs(self, item: ArtItem) -> list[list[ArtLevel]]:
+        """The item's levels in runs that draw the same, in both modes: the same export, or pictures `_same_look` cannot tell apart.
+
+        A level that draws nothing ends the run before it, so no class covers
+        a level it was not drawn from.
+        """
+        runs: list[tuple[list[ArtLevel], Image.Image, Image.Image | None]] = []
+        ended = True
+        for level in item.levels:
+            base = self._picture(level.swf, level.export, {})
+            if base is None:
+                self.missing.append(level.export)
+                ended = True
+                continue
+            alt = self._picture(level.swf, level.alt, {}) if level.alt else None
+            if not ended and self._alike(runs[-1], level, base[0], alt and alt[0]):
+                runs[-1][0].append(level)
+            else:
+                runs.append(([level], base[0], alt and alt[0]))
+            ended = False
+        return [run for run, _, _ in runs]
+
+    @staticmethod
+    def _alike(
+        run: tuple[list[ArtLevel], Image.Image, Image.Image | None],
+        level: ArtLevel,
+        base: Image.Image,
+        alt: Image.Image | None,
+    ) -> bool:
+        """Whether `level` draws as the run's first level does, its alternate mode included."""
+        first, first_base, first_alt = run[0][0], run[1], run[2]
+        if first.export != level.export and not _same_look(first_base, base):
+            return False
+        if first.alt == level.alt:
+            return True
+        return first_alt is not None and alt is not None and _same_look(first_alt, alt)
+
+    def _walls(self, item: ArtItem) -> None:
+        for level in item.levels:
+            movie = self.movies.get(level.swf)
+            pieces = [
+                (piece, level.export + suffix)
+                for suffix, piece in WALL_PIECES.items()
+                if movie is not None and level.export + suffix in movie.exports
+            ]
+            if not pieces:
+                self.missing.append(level.export)
+            for piece, export in pieces:
+                self._keep(item, [level], (piece, export, {}))
+
+    def _keep(
+        self, item: ArtItem, run: list[ArtLevel], look: tuple[ArtVariant, str, dict[str, int]]
+    ) -> None:
+        """Draw one look of a class (its variant, export and frames) and record it, or note the export when it draws nothing."""
+        variant, export, frames = look
+        drawing = self._picture(run[0].swf, export, frames)
+        if drawing is None:
+            self.missing.append(export)
+            return
+        # A scenery's grounds come from two files, which may name an export alike.
+        name = item.name
+        if item.kind == "ground":
+            name = f"{item.name}_{Path(run[0].swf).stem}_{export}"
+        stem = re.sub(r"[^A-Za-z0-9]+", "_", name).strip("_")
+        lo, hi = run[0].lvl, run[-1].lvl
+        class_id = f"{stem}_{lo}" if lo == hi else f"{stem}_{lo}-{hi}"
+        file = f"{item.world}/{item.kind}/{stem}/{class_id}__{variant}.png"
+        image = ArtImage(
+            file=file,
+            world=item.world,
+            kind=item.kind,
+            name=item.name,
+            en=item.en,
+            zh=item.zh,
+            data_id=item.data_id,
+            class_id=class_id,
+            levels=(lo, hi),
+            variant=variant,
+            footprint=item.footprint,
+            anchor=drawing[1],
+            export=export,
+        )
+        # Windows folds case, so two names differing only in it are one file.
+        if (taken := self._paths.get(file.lower())) is not None:
+            raise ArtCollisionError(taken, image)
+        self._paths[file.lower()] = image
+        (self.folder / file).parent.mkdir(parents=True, exist_ok=True)
+        drawing[0].save(self.folder / file)
+        self.written.append(image)
+
+
+def _same_look(one: Image.Image, other: Image.Image) -> bool:
+    """Whether two pictures are the same size and differ by less than `SAME_LOOK` on average."""
+    if one.size != other.size:
+        return False
+    means = ImageStat.Stat(ImageChops.difference(one, other)).mean
+    return sum(means) / len(means) < SAME_LOOK
+
+
 # Only ever used to build the line a person reads; `outcome` is what a caller
 # decides on. Both surveys measure the home village's battlefield and nothing
 # here sails, so on the builder base they stop before spending anything —
@@ -5581,6 +5989,7 @@ def answer_text(answer: BaseModel, within: int | None = None) -> str | None:
         AttackRun: attack_text,
         ScoutReport: scout_text,
         IconsReport: icons_text,
+        BuildingsReport: buildings_text,
         FarmedReport: farmed_report_text,
         TendedReport: tended_text,
         GrowthReport: growth_text,

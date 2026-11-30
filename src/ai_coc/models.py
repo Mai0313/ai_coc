@@ -3280,6 +3280,96 @@ class IconsReport(BaseModel):
     missing: list[str] = Field(default_factory=list)
 
 
+# What a picture of `ai_coc dataset buildings` shows. Only `building` is meant
+# as a detector's class; the others are drawn as clutter and backgrounds.
+ArtKind = Literal["building", "wall", "trap", "obstacle", "decoration", "ground"]
+# The tables `dataset buildings` names its pictures from.
+ArtTable = Literal["buildings", "traps", "obstacles", "village_backgrounds"]
+# The look a picture shows of its class: `base` is every named layer on its first
+# frame; `turretNN` one of the turret's 16 directions, `empty` / `half` / `full`
+# the resource layer's fill, each prefixed `alt_` in the alternate mode; a
+# wall's `post`, `link1`, `link2`, `link3` and `corner*` pieces.
+ArtVariant = str
+
+
+class ArtLevel(BaseModel):
+    """One level of a thing `dataset buildings` draws: the file and export drawing it, and the alternate mode's export where it has one."""
+
+    lvl: int
+    swf: str
+    export: str
+    alt: str | None = None
+
+
+class ArtItem(BaseModel):
+    """A building, wall, trap, obstacle, decoration or ground the game's files draw, with its names, data id, footprint in tiles and every level."""
+
+    world: World
+    kind: ArtKind
+    name: str
+    en: str | None = None
+    zh: str | None = None
+    data_id: int | None = None
+    footprint: tuple[int, int] | None = None
+    levels: list[ArtLevel]
+
+
+class ArtImage(BaseModel):
+    """One picture `dataset buildings` wrote, by its path under the version's folder.
+
+    `class_id` names the look it shows, one per run of levels that draw the
+    same (`levels`, first and last); `anchor` is the pixel of the export's
+    origin, which for a building, wall, trap, obstacle and decoration is its
+    footprint's back (top) corner.
+    """
+
+    file: str
+    world: World
+    kind: ArtKind
+    name: str
+    en: str | None
+    zh: str | None
+    data_id: int | None
+    class_id: str
+    levels: tuple[int, int]
+    variant: ArtVariant
+    footprint: tuple[int, int] | None
+    anchor: tuple[int, int]
+    export: str
+
+
+class ArtManifest(BaseModel):
+    """`manifest.json` in a version's folder of `dataset buildings`: every picture, the game version and how many file units one tile spans across."""
+
+    game_version: str
+    tile_units: int
+    images: list[ArtImage]
+
+
+class BuildingsOptions(BaseModel):
+    """What `ai_coc dataset buildings` was asked: where to keep the version's folder."""
+
+    folder: Path
+
+
+# `collected` wrote the version's folder; `stale_tables` found no tables of the
+# installed version to name the pictures from; `no_art` found none of the
+# sprite files the tables name, or drew nothing from them; `unwritable` could
+# not write the folder.
+BuildingsOutcome = Literal["collected", "stale_tables", "no_art", "unwritable"]
+
+
+class BuildingsReport(BaseModel):
+    """What a `dataset buildings` run wrote: the version's folder, how many looks and pictures of each village and kind, and the exports nothing drew."""
+
+    outcome: BuildingsOutcome
+    game_version: str | None = None
+    folder: Path | None = None
+    classes: dict[str, int] = Field(default_factory=dict)
+    images: dict[str, int] = Field(default_factory=dict)
+    missing: list[str] = Field(default_factory=list)
+
+
 # What `ai_coc search --section` lists, one per place a village's things are
 # upgraded: the build panel's four tabs and the Helper Hut. `builder` and `lab`
 # are the slots `UpgradeRole` names, with everything upgraded through them.

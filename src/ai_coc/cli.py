@@ -48,6 +48,7 @@ from ai_coc.models import (
     SearchSection,
     DecisionReport,
     StandDownReport,
+    BuildingsOptions,
 )
 from ai_coc.constants import FRAME_RETENTION_DAYS
 from ai_coc.logging_setup import Journal, configure_logging
@@ -79,7 +80,7 @@ def _log_uncaught(kind: type[BaseException], value: BaseException, trace: Any) -
 # `growth` compares saved exports, `turnaround`, `farmed` and `tended` read the
 # journal, `listprice` writes a line into it, `wait` reads it and one run's
 # process, and `search` reads the kept tables and exports, none of them opening ADB;
-# `gamedata` and `dataset icons` open it only to read the game's files, `hold` claims the
+# `gamedata`, `dataset icons` and `dataset buildings` open it only to read the game's files, `hold` claims the
 # emulator and does nothing with it, `decision` sends a PNG off the disk
 # to the Decisions API, and `draw` paints on one. Every other one captures the
 # screen, so every other one takes `--debug` and `--shot-every`.
@@ -98,6 +99,7 @@ NO_SCREEN = (
     "wait",
     "gamedata",
     "dataset-icons",
+    "dataset-buildings",
     "hold",
     "decision",
     "draw",
@@ -135,6 +137,7 @@ TEXT_ANSWERS = (
     "attack",
     "dataset-scout",
     "dataset-icons",
+    "dataset-buildings",
     "status",
     "growth",
     "turnaround",
@@ -280,7 +283,7 @@ COMMANDS = (
             ),
             (
                 "dataset",
-                "收集訓練用的圖：scout 存對手的偵察畫面，icons 從遊戲檔案切出每張戰鬥卡片的圖",
+                "收集訓練用的圖：scout 存對手的偵察畫面，icons 從遊戲檔案切出每張戰鬥卡片的圖，buildings 切出每棟建築每一級在地圖上的圖",
             ),
         ),
     ),
@@ -297,6 +300,11 @@ DATASET = (
         "icons",
         "不碰畫面，從模擬器上遊戲自己的檔案切出日夜兩個世界每張戰鬥卡片的圖（部隊、超級部隊、法術、攻城機器、英雄跟技能、活動部隊），"
         "照遊戲的表命名；遊戲更新後跑一次",
+    ),
+    (
+        "buildings",
+        "不碰畫面，從模擬器上遊戲自己的檔案切出日夜兩個世界每棟建築在地圖上的圖，看起來一樣的等級併成一種，"
+        "砲塔轉 16 個方向、倉庫空半滿各一張；城牆零件、陷阱、障礙物、裝飾跟村莊地面也切；遊戲更新後跑一次",
     ),
 )
 
@@ -459,22 +467,23 @@ def _watch_flags(
 
 
 def _dataset_flags(collector: argparse.ArgumentParser) -> None:
-    """`dataset` is a heading over its own sub-commands: `scout` searches like `attack` and keeps frames instead of fighting, `icons` reads the game's files.
+    """`dataset` is a heading over its own sub-commands: `scout` searches like `attack` and keeps frames instead of fighting, `icons` and `buildings` read the game's files.
 
     Its own function for the reason `_watch_flags` is.
     """
     ways = collector.add_subparsers(dest="dataset", metavar="<收集>", required=True)
     for name, note in DATASET:
         ways.add_parser(name, help=note, description=note).set_defaults(command=f"dataset-{name}")
-    scouter, iconer = ways.choices["scout"], ways.choices["icons"]
-    iconer.add_argument(
-        "--dir",
-        dest="folder",
-        type=Path,
-        metavar="資料夾",
-        required=True,
-        help="在這裡放一個以遊戲版本命名的資料夾，同版本再跑一次就整個換掉；一定要給",
-    )
+    scouter = ways.choices["scout"]
+    for name in ("icons", "buildings"):
+        ways.choices[name].add_argument(
+            "--dir",
+            dest="folder",
+            type=Path,
+            metavar="資料夾",
+            required=True,
+            help="在這裡放一個以遊戲版本命名的資料夾，同版本再跑一次就整個換掉；一定要給",
+        )
     scouter.add_argument(
         "--dir",
         dest="folder",
@@ -920,6 +929,9 @@ def _answer(arguments: argparse.Namespace, run: RunLog) -> BaseModel | str:
             ScoutOptions(folder=a.folder, count=a.count, keep_gold=a.keep_gold), run.frames
         ),
         "dataset-icons": lambda: commands.icons(IconsOptions(folder=a.folder), run.frames),
+        "dataset-buildings": lambda: commands.buildings(
+            BuildingsOptions(folder=a.folder), run.frames
+        ),
         "stop": lambda: commands.stop(_caller(a), a.target),
         "hold": lambda: commands.hold(a.seconds),
         "giveback": lambda: commands.giveback(_caller(a)),

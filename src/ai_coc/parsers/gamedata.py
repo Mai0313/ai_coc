@@ -11,12 +11,20 @@ import csv
 import lzma
 from typing import TYPE_CHECKING
 
-from ai_coc.models import CardIcon, GameLevel, GameEntity, GameEntities, GameTableSpec
+from ai_coc.models import (
+    ArtItem,
+    ArtLevel,
+    CardIcon,
+    GameLevel,
+    GameEntity,
+    GameEntities,
+    GameTableSpec,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from ai_coc.models import Hall, World, IconKind, GameTable, UpgradeRole
+    from ai_coc.models import Hall, World, ArtKind, ArtTable, IconKind, GameTable, UpgradeRole
 
 # A logic table opens with `Sig:` and a 64-byte signature ahead of its data;
 # the localization tables have neither.
@@ -525,6 +533,128 @@ def card_icons(zh: str, en: str, tables: dict[GameTable, str]) -> list[CardIcon]
                 )
             )
     return icons
+
+
+# What `building_art` leaves out of `buildings.csv`: the rows the game draws
+# only in its own single-player levels and tutorial (`BuildingClass` `Npc`,
+# `Npc Town Hall`), and the retired rows it keeps under the name `Unused2` to
+# `Unused6`, each drawn with another building's art.
+NPC_CLASS = "Npc"
+UNUSED = "Unused"
+WALL_CLASS = "Wall"
+# The sceneries `building_art` takes grounds from, by `village_backgrounds.csv`'s
+# `HomeType`, and the columns that name a scenery's exports in its `SWF`.
+GROUND_HOMES: dict[str, World] = {"HOME": "day", "WAR": "day", "BB": "night"}
+GROUND_LAYERS = ("Foreground", "Background", "AdditiveLayer", "TopLayer")
+
+
+def _world(row: Row) -> World:
+    night = row.get("VillageType") == NIGHT_VILLAGE or row["Name"].startswith(NIGHT_PREFIX)
+    return "night" if night else "day"
+
+
+def _footprint(row: Row) -> tuple[int, int] | None:
+    width, height = _number(row.get("Width", "")), _number(row.get("Height", ""))
+    return (width, height) if width and height else None
+
+
+def building_art(zh: str, en: str, tables: dict[ArtTable, str]) -> list[ArtItem]:
+    """Every building, wall, trap, obstacle and village ground the tables name an export for, each level with the file drawing it.
+
+    A trap marked `Disabled` is left out, and so are the buildings in
+    `NPC_CLASS` and `UNUSED`. A ground is each export a scenery's layer columns
+    name in its `SWF`, and its `BaseSWF` with no export, whose every export the
+    command opens up once it has the file.
+    """
+    names, texts = _texts(zh), _texts(en)
+    return [
+        *_leveled_art(tables["buildings"], "BuildingLevel", names, texts),
+        *_leveled_art(tables["traps"], "Level", names, texts),
+        *(
+            _art_item(
+                row, "obstacle", [ArtLevel(lvl=1, swf=row["SWF"], export=export)], names, texts
+            )
+            for row in _rows(tables["obstacles"])[1]
+            if row.get("Name") and row.get("SWF") and (export := row.get("ExportName", "").strip())
+        ),
+        *_ground_art(tables["village_backgrounds"], names, texts),
+    ]
+
+
+def _art_item(
+    row: Row, kind: ArtKind, levels: list[ArtLevel], names: dict[str, str], texts: dict[str, str]
+) -> ArtItem:
+    """An `ArtItem` named and numbered from the first row of its entity."""
+    return ArtItem(
+        world=_world(row),
+        kind=kind,
+        name=row["Name"],
+        en=texts.get(row.get("TID", "")),
+        zh=names.get(row.get("TID", "")),
+        data_id=_number(row.get("GlobalID", "")),
+        footprint=_footprint(row),
+        levels=levels,
+    )
+
+
+def _leveled_art(
+    text: str, level_column: str, names: dict[str, str], texts: dict[str, str]
+) -> Iterator[ArtItem]:
+    """The buildings, walls or traps of one table, each level's export and the file drawing it; `SWF` is written on an entity's first row and carries down."""
+    for group in _groups(_rows(text)[1]):
+        first = group[0]
+        building_class = first.get("BuildingClass", "")
+        if (
+            first.get("Disabled") == "TRUE"
+            or building_class.startswith(NPC_CLASS)
+            or first["Name"].startswith(UNUSED)
+        ):
+            continue
+        swf, levels = "", []
+        for index, row in enumerate(group, start=1):
+            swf = row.get("SWF") or swf
+            if swf and (export := row.get("ExportName", "").strip()):
+                levels.append(
+                    ArtLevel(
+                        lvl=_number(row.get(level_column, "")) or index,
+                        swf=swf,
+                        export=export,
+                        alt=row.get("AlternateExportName", "").strip() or None,
+                    )
+                )
+        kind: ArtKind = (
+            "trap"
+            if level_column == "Level"
+            else "wall"
+            if building_class == WALL_CLASS
+            else "building"
+        )
+        if levels:
+            yield _art_item(first, kind, levels, names, texts)
+
+
+def _ground_art(text: str, names: dict[str, str], texts: dict[str, str]) -> Iterator[ArtItem]:
+    """Each scenery's grounds: an item per export its layer columns name, and one for its base file with no export."""
+    for row in _rows(text)[1]:
+        world = GROUND_HOMES.get(row.get("HomeType", ""))
+        if not row.get("Name") or world is None:
+            continue
+        layers = [
+            ArtLevel(lvl=1, swf=row["SWF"], export=row[column].strip())
+            for column in GROUND_LAYERS
+            if row.get("SWF") and row.get(column, "").strip()
+        ]
+        if row.get("BaseSWF"):
+            layers.append(ArtLevel(lvl=1, swf=row["BaseSWF"], export=""))
+        for layer in layers:
+            yield ArtItem(
+                world=world,
+                kind="ground",
+                name=row["Name"],
+                en=texts.get(row.get("TID", "")),
+                zh=names.get(row.get("TID", "")),
+                levels=[layer],
+            )
 
 
 def build(version: str, zh: str, en: str, tables: dict[GameTable, str]) -> GameEntities:

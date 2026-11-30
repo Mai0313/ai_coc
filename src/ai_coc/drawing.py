@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from ai_coc.models import (
         CardRow,
+        ArtImage,
         BaseGrid,
         HeroKind,
         IconFile,
@@ -452,11 +453,38 @@ OVERVIEW_BACKGROUND: Colour = (24, 24, 24)
 OVERVIEW_TILE: Colour = (128, 128, 128)
 
 
+# The blocks of the sheet `dataset buildings` writes, in this order: each
+# village's buildings first, since they are what a detector learns, then what
+# is drawn as clutter and ground.
+ART_ORDER = tuple(
+    f"{world}/{kind}"
+    for world in ("day", "night")
+    for kind in ("building", "wall", "trap", "obstacle", "decoration", "ground")
+)
+
+
 def icon_overview(folder: Path, icons: list[IconFile]) -> Image.Image:
     """Every icon in `icons`, read from its file under `folder`, on one sheet."""
-    blocks: dict[str, list[IconFile]] = {key: [] for key in OVERVIEW_ORDER}
+    blocks: dict[str, list[str]] = {key: [] for key in OVERVIEW_ORDER}
     for icon in icons:
-        blocks.setdefault(f"{icon.world}/{icon.kind}", []).append(icon)
+        blocks.setdefault(f"{icon.world}/{icon.kind}", []).append(icon.file)
+    return _overview(folder, blocks)
+
+
+def art_overview(folder: Path, images: list[ArtImage]) -> Image.Image:
+    """One picture of each look in `images`, the first written of its class, on one sheet."""
+    blocks: dict[str, list[str]] = {key: [] for key in ART_ORDER}
+    seen: set[tuple[str, str]] = set()
+    for image in images:
+        block = f"{image.world}/{image.kind}"
+        if (block, image.class_id) not in seen:
+            seen.add((block, image.class_id))
+            blocks.setdefault(block, []).append(image.file)
+    return _overview(folder, blocks)
+
+
+def _overview(folder: Path, blocks: dict[str, list[str]]) -> Image.Image:
+    """The pictures under `folder` each block names, a header over a grid of plain cells per block that has any."""
     blocks = {key: found for key, found in blocks.items() if found}
     pitch = OVERVIEW_CELL + OVERVIEW_GAP
     width = 2 * OVERVIEW_MARGIN + OVERVIEW_PER_ROW * pitch - OVERVIEW_GAP
@@ -471,13 +499,13 @@ def icon_overview(folder: Path, icons: list[IconFile]) -> Image.Image:
     for (key, found), count in zip(blocks.items(), rows, strict=True):
         draw.text((OVERVIEW_MARGIN, top), f"{key} ({len(found)})", fill=WHITE, font=font)
         top += OVERVIEW_HEADER
-        for index, icon in enumerate(found):
+        for index, file in enumerate(found):
             x = OVERVIEW_MARGIN + index % OVERVIEW_PER_ROW * pitch
             y = top + index // OVERVIEW_PER_ROW * pitch
             draw.rectangle(
                 (x, y, x + OVERVIEW_CELL - 1, y + OVERVIEW_CELL - 1), fill=OVERVIEW_TILE
             )
-            with Image.open(folder / icon.file) as picture:
+            with Image.open(folder / file) as picture:
                 fitted = ImageOps.contain(picture.convert("RGBA"), (OVERVIEW_CELL, OVERVIEW_CELL))
             offset = ((OVERVIEW_CELL - fitted.width) // 2, (OVERVIEW_CELL - fitted.height) // 2)
             sheet.paste(fitted, (x + offset[0], y + offset[1]), fitted)
