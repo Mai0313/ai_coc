@@ -400,11 +400,13 @@ def draw_plan(
     draw = ImageDraw.Draw(over)
     if grid is not None:
         _grid_lines(draw, grid, alone=not steps)
+    # The band goes under the lattice: a fill on this layer replaces what is
+    # already on it rather than blending, so drawn last it would erase the
+    # tile lines where the troops go.
+    if isinstance(tiles, TileFlank):
+        draw.polygon(tiles.band(), fill=(*BAND_COLOUR, 60))
     if tiles is not None:
         _lattice_layer(draw, tiles if isinstance(tiles, Lattice) else tiles.lattice)
-    if isinstance(tiles, TileFlank):
-        band = tiles.band()
-        draw.polygon(band, fill=(*BAND_COLOUR, 60), outline=(*BAND_COLOUR, 255), width=2)
     small = _font(20)
     labels = _marks(draw, _only_in(against, steps), ghost=True)
     labels |= _marks(draw, steps, ghost=False)

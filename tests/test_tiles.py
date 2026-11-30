@@ -282,6 +282,15 @@ class TestPicture:
             drawn.getpixel((round(x), round(y))),
         )
         assert after[1] > before[1]
+        # The tile lines stay drawn over the band, where the troops' tiles are named.
+        x, y = tiles.at(0.5, 15)
+        line = max(
+            sum(drawn.getpixel((round(x) + dx, round(y) + dy)))
+            for dx in (-1, 0, 1)
+            for dy in (-1, 0, 1)
+        )
+        x, y = tiles.at(0.5, 15.5)
+        assert line > sum(drawn.getpixel((round(x), round(y)))) + 100
 
     def test_a_tile_plan_on_a_frame_with_no_lattice_says_the_flat_plan_is_drawn(
         self, tmp_path: Path
