@@ -271,11 +271,11 @@ NIGHT_LANES = 3
 # 5 tiles, and the 44x44 map spans about 1040x605 px here, so a tile is roughly
 # 24x12 and the footprint is a 240x120 ellipse rather than a circle: the board is
 # isometric, so vertical spacing is half the horizontal. Two overlapping rages
-# waste one, which is the pitch `plans/flat.json` lays its grid out at, and
+# waste one, which is the pitch `plans/dragon_balloon_top_left.json` lays its grid out at, and
 # naming it is what lets a planned point be measured against the same ellipse.
 RAGE_SPAN = (240, 120)
 # How many bottles a rage card is taken to hold when its own `xN` corner will
-# not read. It is what the flat plan's grid carries, so a card the artwork
+# not read. It is what dragon_balloon_top_left.json's grid carries, so a card the artwork
 # swallowed is asked for as many points as the fallback tactic can place.
 RAGE_BOTTLES = 8
 # How far past the edge of a footprint a crowded bottle gets pushed. Exactly to
@@ -1187,7 +1187,7 @@ def planned_drops(
     preset = deploy_candidates(plan)[0]
     lattice = read_tiles(frame, plan)
     if isinstance(lattice, str):
-        plan = plans.flat()
+        plan = plans.no_lattice()
     tiles = (
         troop_tiles(frame, lattice, plan)
         if isinstance(lattice, Lattice) and isinstance(plan, AttackPlan)
@@ -2272,8 +2272,8 @@ class AttackRunner(ScreenRunner):
         **A plan naming tiles is placed on this battle's own lattice**, read off
         the frame the camera stands on for the first drop, and its troops go on
         the straight line `troop_tiles` lays outside the red line, which nothing
-        bends. A frame that fits no lattice plays the flat plan instead, as a
-        round with no plan does, and one whose red line will not read on the
+        bends. A frame that fits no lattice plays `plans.no_lattice` instead,
+        written in screen points, and one whose red line will not read on the
         plan's stretch lays the troops along the plan's preset flank, bent as
         below; both say why in the log.
 
@@ -2300,8 +2300,8 @@ class AttackRunner(ScreenRunner):
         self._lattice = self._tiles = None
         fitted = read_tiles(battle, plan)
         if isinstance(fitted, str):
-            logger.info("Playing the flat plan instead")
-            played = self._played = plans.flat()
+            logger.info("Playing the screen-point plan instead")
+            played = self._played = plans.no_lattice()
             preset = deploy_candidates(played)[0]
         elif fitted is not None and isinstance(played, AttackPlan):
             self._lattice = fitted
@@ -2832,7 +2832,7 @@ class AttackRunner(ScreenRunner):
         battle = self._look("battle")
         # `_flank` bends the plan's own line onto the boundary the game draws,
         # or lays a tile plan's on the lattice, and hands back the plan to play
-        # along it: the flat one where the lattice would not fit.
+        # along it: `plans.no_lattice` where the lattice would not fit.
         anchors, plan = self._flank(battle, plan)
         # **Which one-off card holds the siege machine is the plan's own answer,
         # and it used to be arithmetic.** Nothing on the row separates a machine

@@ -1,9 +1,9 @@
 """Written-out attack plans, so a tactic can be read, edited and replayed as a file.
 
-`flat.json` is the one the loop falls back to with no AI and nothing passed in,
-and the home tactic farming plays on purpose. It runs against any village and
-gives a baseline to compare a real plan against. Its step order, spell timing,
-drop spots and rage spots are the user's own, so a change to it is asked for first.
+`flat` is the one the loop falls back to with no AI and nothing passed in. It
+runs against any village and gives a baseline to compare a real plan against.
+At home it is a name for `dragon_balloon_top_right.json` (the user, 2026-12-01),
+and every plan here is the user's own, so a change to one is asked for first.
 """
 
 from __future__ import annotations
@@ -19,11 +19,17 @@ from ai_coc.models import World, NightPlan, AttackPlan
 # bundle out as a directory tree, so a path relative to the module finds these
 # frozen or not, given the matching `--add-data`.
 PLAN_DIR = Path(__file__).parent
+# Names that stand for a plan written under another, one file rather than two copies.
+ALIASES = {"flat": "dragon_balloon_top_right"}
 # The plans here that `--plan` takes by name, each written for the home village
-# and some for the builder base too: `flat` is `flat.json` at home and
-# `night_flat.json` on the builder base, the per-army tile plans the home village's alone.
+# and some for the builder base too: `flat` is `dragon_balloon_top_right.json`
+# at home and `night_flat.json` on the builder base, the per-army plans
+# (`<army>_<side>.json`) the home village's alone.
 NAMES = tuple(
-    sorted(path.stem for path in PLAN_DIR.glob("*.json") if not path.stem.startswith("night_"))
+    sorted(
+        {path.stem for path in PLAN_DIR.glob("*.json") if not path.stem.startswith("night_")}
+        | set(ALIASES)
+    )
 )
 
 
@@ -59,7 +65,9 @@ def load_any(path: Path) -> AttackPlan | NightPlan:
 def named(name: str, world: World) -> AttackPlan | NightPlan:
     """A plan of `NAMES`, in that village's own file; the home village's where it is written for no other."""
     night = world == "night" and both(name)
-    return load_any(PLAN_DIR / (f"night_{name}.json" if night else f"{name}.json"))
+    return load_any(
+        PLAN_DIR / (f"night_{name}.json" if night else f"{ALIASES.get(name, name)}.json")
+    )
 
 
 def called(plan: str, world: World) -> AttackPlan | NightPlan:
@@ -69,7 +77,12 @@ def called(plan: str, world: World) -> AttackPlan | NightPlan:
 
 def flat() -> AttackPlan:
     """The default plan, used when nothing better was supplied."""
-    return load(PLAN_DIR / "flat.json")
+    return load(PLAN_DIR / f"{ALIASES['flat']}.json")
+
+
+def no_lattice() -> AttackPlan:
+    """What a battle plays when a plan names tiles and its lattice will not fit: written in screen points."""
+    return load(PLAN_DIR / "dragon_balloon_top_left.json")
 
 
 def load_night(path: Path) -> NightPlan:
@@ -83,6 +96,6 @@ def night_flat() -> NightPlan:
     Its whole tactic is the drop line, because that mode has nothing else to
     decide: no spells to place and no ability moment to pick, since the machine
     recharges instead of firing once. So this is a shorter document than
-    `flat.json` rather than a poorer one.
+    the home village's rather than a poorer one.
     """
     return load_night(PLAN_DIR / "night_flat.json")

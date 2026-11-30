@@ -7540,7 +7540,7 @@ def _tile_notes(tactic: PlannedTactic) -> list[str]:
     if tactic.lattice_gap is not None:
         return [
             f"計畫寫的是格子, 這張圖定不出格線 ({LATTICE_GAP_LINES[tactic.lattice_gap]}): "
-            "迴圈這時改打 flat, 圖上畫的就是 flat"
+            "迴圈這時改打照螢幕位置寫的 dragon_balloon_top_left (原本的 flat), 圖上畫的就是它"
         ]
     if tactic.lattice is None:
         return []

@@ -3864,7 +3864,7 @@ class PlanTests(unittest.TestCase):
 
     def test_the_flat_plan_loads_and_carries_a_full_tactic(self) -> None:
         """Every act the loop can play, in an order that reads as an attack."""
-        plan = plans.flat()
+        plan = plans.no_lattice()
         assert plan.deploy_start is not None
         assert plan.deploy_end is not None
         played = [step.act for step in plan.steps]
@@ -3887,7 +3887,7 @@ class PlanTests(unittest.TestCase):
 
     def test_the_flat_plan_packs_the_army_at_the_left_corner_end_of_its_flank(self) -> None:
         """The user's drawing: a shorter line by the corner, so the army walks in together."""
-        plan = plans.flat()
+        plan = plans.no_lattice()
         line = planned_line(plan)
         assert line is not None
         top, corner = DEPLOY_LINES["top_left"]
@@ -6519,7 +6519,7 @@ class AttackTests(unittest.TestCase):
 
     def test_the_flat_plans_grid_is_already_spaced(self) -> None:
         """The fallback tactic's bottles must not crowd each other, or it loses half its cargo."""
-        grid = [point.pixels() for step in plans.flat().acts("rage") for point in step.at]
+        grid = [point.pixels() for step in plans.no_lattice().acts("rage") for point in step.at]
         assert spaced(grid) == grid
         # The first cast is a row along the flank the army walks in from, and
         # the second opens with that same row moved one bottle further in, so

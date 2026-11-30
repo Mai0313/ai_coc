@@ -48,7 +48,7 @@ uv run --no-sync ai_coc attack --plan .runs/tuned.json
 **階梯是給「打得不夠好」用的**, 從便宜爬到貴, 每一層都比下一層便宜而且好回頭, 不要跳級. 迴圈做錯事 (讀錯, 點錯地方, 重試把技能燒掉) 是 bug, 量完直接修程式, 不用從設定檔爬起.
 
 1. **`data/config.json`**: 戰利品門檻, 倉庫上限, 模型. 它只決定打誰跟打到什麼時候, **沒有任何數字決定怎麼打**, 所以「打得不夠好」從第二層開始
-2. **戰術檔案**: `--plan` 餵一份 JSON 進去**完全不呼叫 AI**, 只打它所屬的村莊. 寫 JSON 比改程式碼快, 而且拿掉 AI 這個變因才能對照. 預設的 `flat.json` 跟 prompt 的戰術是使用者定的 (`.agents/skills/dev-rules/references/attack.md`), 拿來對照的改法另存一份
+2. **戰術檔案**: `--plan` 餵一份 JSON 進去**完全不呼叫 AI**, 只打它所屬的村莊. 寫 JSON 比改程式碼快, 而且拿掉 AI 這個變因才能對照. 預設的 `flat` (指 `dragon_balloon_top_right.json`) 跟 prompt 的戰術是使用者定的 (`.agents/skills/dev-rules/references/attack.md`), 拿來對照的改法另存一份
 3. **`src/ai_coc/prompts/attack_plan.md`**: AI 每次都畫爛線或漏欄位是 prompt 的事
 4. **`src/ai_coc/ui/attack.py` 頂端的常數**: 到這層才需要量測撐腰, 來歷寫在各常數旁邊. `TAP_GAP` 住在 `adapters/adb.py`
 5. **迴圈的邏輯**: 最後手段, 要跑測試, 要開 PR

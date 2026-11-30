@@ -60,6 +60,18 @@ def _lattice(png: bytes) -> Lattice:
     return found
 
 
+def _clock(plan: AttackPlan | object) -> list[tuple[str, int]]:
+    """Each step that is not a wait, at the second of the plan's own clock."""
+    assert isinstance(plan, AttackPlan)
+    clock, out = 0, []
+    for step in plan.steps:
+        if step.act == "wait":
+            clock += step.seconds
+        else:
+            out.append((step.act, clock))
+    return out
+
+
 def _troops(*at: tuple[float, float]) -> AttackStep:
     return AttackStep(
         act="troops", who="unknown", at=[TilePoint(i=i, j=j) for i, j in at], seconds=0
@@ -67,14 +79,17 @@ def _troops(*at: tuple[float, float]) -> AttackStep:
 
 
 class TestPlanFile:
-    def test_the_dragon_plan_names_side_b_from_j4_to_j20_on_flats_clock(self) -> None:
+    def test_the_dragon_plan_names_side_b_from_j4_to_j20_on_the_agreed_clock(self) -> None:
         assert isinstance(TOP_RIGHT, AttackPlan)
         assert TOP_RIGHT.tiled
         assert TOP_RIGHT.tile_span == TileSpan(side="B", start=4, end=20)
         # No screen line, so the loop's preset flank for the camera is the plan's side.
         assert (TOP_RIGHT.deploy_start, TOP_RIGHT.deploy_from) == (None, "top_right")
-        clock = [(step.act, step.who, step.seconds) for step in plans.flat().steps]
-        assert [(step.act, step.who, step.seconds) for step in TOP_RIGHT.steps] == clock
+        # The user, 2026-12-01: abilities and the first rage at 3 s, freeze at 11, rage at 12.
+        assert _clock(TOP_RIGHT) == [
+            ("hero", 0), ("ability", 0), ("troops", 0), ("hero", 0), ("siege", 0),
+            ("ability", 3), ("rage", 3), ("freeze", 11), ("rage", 12),
+        ]  # fmt: skip
 
     def test_the_valkyrie_plan_names_side_b_from_j10_to_j30_and_casts_haste(self) -> None:
         plan = plans.named("valkyrie_haste_top_right", "day")
@@ -82,10 +97,17 @@ class TestPlanFile:
         assert plan.tile_span == TileSpan(side="B", start=10, end=30)
         assert [len(step.at) for step in plan.acts("haste")] == [4, 4, 3]
         assert not plan.acts("rage")
+        # The siege goes with the second haste row (the user, 2026-12-01).
+        assert ("siege", 5) in _clock(plan)
+        assert [at for act, at in _clock(plan) if act == "haste"] == [0, 5, 10]
 
-    def test_flat_names_no_tile(self) -> None:
-        assert not plans.flat().tiled
-        assert plans.flat().tile_span is None
+    def test_flat_is_a_name_for_the_dragon_plan_and_the_screen_plan_names_no_tile(self) -> None:
+        """One file, not a second copy; a battle with no lattice needs a plan in screen points."""
+        assert "flat" in plans.NAMES
+        assert plans.flat() == TOP_RIGHT == plans.named("flat", "day")
+        assert plans.named("flat", "night") == plans.night_flat()
+        assert not plans.no_lattice().tiled
+        assert plans.no_lattice().tile_span is None
 
     @pytest.mark.parametrize(
         "at",
@@ -226,11 +248,11 @@ class TestFallbacks:
     def test_a_frame_with_no_lattice_plays_and_draws_the_flat_plan(self) -> None:
         assert not isinstance(read_lattice(NIGHT), Lattice)
         runner, (_, played) = self._flank(NIGHT)
-        assert played == plans.flat()
-        assert runner.played == plans.flat()
+        assert played == plans.no_lattice()
+        assert runner.played == plans.no_lattice()
         tactic = planned_drops(TOP_RIGHT, NIGHT)
         assert tactic.lattice_gap is not None
-        assert tactic.steps == planned_drops(plans.flat(), NIGHT).steps
+        assert tactic.steps == planned_drops(plans.no_lattice(), NIGHT).steps
 
     def test_a_stretch_whose_red_line_will_not_read_takes_the_plans_preset_flank(self) -> None:
         """Bent onto the red line as any preset is, while the spells still land by tile."""
@@ -299,7 +321,7 @@ class TestPicture:
             DrawOptions(png=FRAMES / "night_flat_reference.png", plan="dragon_balloon_top_right"),
             FrameLog(directory=tmp_path / "own" / "frames"),
         )
-        assert "改打 flat" in commands.draw_text(report)
+        assert "改打照螢幕位置寫的 dragon_balloon_top_left" in commands.draw_text(report)
 
 
 class TestHaste:

@@ -3382,7 +3382,7 @@ class RunPlumbingTests(unittest.TestCase):
 
     def test_a_handed_in_plan_names_its_own_village(self) -> None:
         """A written tactic is for one village, and the series plays that one."""
-        day = plans.PLAN_DIR / "flat.json"
+        day = plans.PLAN_DIR / "dragon_balloon_top_left.json"
         night = plans.PLAN_DIR / "night_flat.json"
         plan, world = commands._handed_plan(AttackOptions(plan=day))
         assert (isinstance(plan, AttackPlan), world) == (True, "day")
@@ -3392,7 +3392,9 @@ class RunPlumbingTests(unittest.TestCase):
 
     def test_a_misedited_plan_reports_only_its_own_villages_errors(self) -> None:
         """Listing the other plan's missing fields reads as if this one needed them too."""
-        broken = json.loads((plans.PLAN_DIR / "flat.json").read_text(encoding="utf-8"))
+        broken = json.loads(
+            (plans.PLAN_DIR / "dragon_balloon_top_left.json").read_text(encoding="utf-8")
+        )
         broken["steps"][0]["act"] = "troop"
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "broken.json"
