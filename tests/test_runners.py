@@ -1760,6 +1760,19 @@ class DeploymentTests(unittest.TestCase):
             runner._pour([100, 200], line, b"")
         assert [len(call.args[0]) for call in tapped.call_args_list] == [4, DROPS_PER_PASS]
 
+    def test_a_card_of_44_empties_in_one_pour_and_a_count_read_high_is_capped(self) -> None:
+        """The user's 44 valkyries went down in two batches at 24 a pass; a misread x12 has read 121."""
+        runner = self._runner()
+        line = deploy_line(LINE_POINTS)
+        with (
+            patch.object(attack, "card_count", side_effect=[44, 121]),
+            patch.object(runner, "_tap"),
+            patch.object(AdbController, "tap_many") as tapped,
+        ):
+            runner._pour([100, 200], line, b"")
+        assert [len(call.args[0]) for call in tapped.call_args_list] == [45, attack.CARD_TAPS]
+        assert 45 <= attack.CARD_TAPS < 121
+
     def test_troops_split_over_two_steps_pour_half_then_the_rest(self) -> None:
         """An even share first, rounded up; the last step empties with its one tap of slack.
 

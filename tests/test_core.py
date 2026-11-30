@@ -68,6 +68,7 @@ from ai_coc.prompts import PROMPTS, PROMPT_DIR
 from ai_coc.ui.clan import ClanRunner
 from ai_coc.ui.attack import (
     SPEED_UP,
+    CARD_TAPS,
     PLAYFIELD,
     RAGE_SPAN,
     CARD_ROW_Y,
@@ -4837,7 +4838,7 @@ class AttackTests(unittest.TestCase):
             runner._spread_troops(list(counts), DEPLOY_LINES["top_left"], 0)
         return sent
 
-    def test_a_card_that_reads_high_is_still_held_to_one_pass(self) -> None:
+    def test_a_card_that_reads_high_is_still_held_to_the_ceiling(self) -> None:
         """This reader fails high, and a committed fixture proves it.
 
         A four-pixel sliver of card art past the last digit matches a `1` inside
@@ -4848,8 +4849,8 @@ class AttackTests(unittest.TestCase):
         """
         assert card_count((FRAMES / "cards_dark_hero.png").read_bytes(), 171) == 121
         [burst] = self._burst({171: 121})
-        # One card-select tap, then no more drops than the pass would have sent.
-        assert len(burst) - 1 == DROPS_PER_PASS
+        # One card-select tap, then no more drops than a counted card may ask for.
+        assert len(burst) - 1 == CARD_TAPS
 
     def test_a_card_that_reads_gets_its_own_taps_and_one_spare(self) -> None:
         """And a corner the artwork swallowed still gets the whole pass."""

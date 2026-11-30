@@ -208,8 +208,7 @@ CART_LOOKS = 3
 #
 # **That trade is now only paid by a card whose corner will not read.** A
 # counted card says what it holds, so `_spread_troops` taps that many plus one,
-# and this figure is both what a card the artwork swallowed falls back to and
-# the ceiling on what a count is allowed to ask for. Measured on a row of x9,
+# and this figure is what a card the artwork swallowed falls back to. Measured on a row of x9,
 # x3 and x2, that is 34 taps rather than 75. Which corners read was measured
 # too: of those three, the two on blue plates came back 3 and 2, and the pale
 # one merged its `x` into the background — one 25 px span matching no
@@ -221,6 +220,13 @@ CART_LOOKS = 3
 # ground with nothing selected.
 CARD_ROW_Y = 800
 DROPS_PER_PASS = 24
+# The most taps a counted card is given in one go, its count plus one up to
+# this. It was `DROPS_PER_PASS`, which split the user's 44 valkyries into a
+# pour and a second pass after a frame read (2026-12-01, run valk-test1); he
+# wants a card emptied in one go, and 50 holds a card of 49. It is still a
+# ceiling because `card_count` fails high: the same x12 has read 121, and
+# capped here that is about 3 s of tapping rather than 7.6.
+CARD_TAPS = 50
 DEPLOY_PASSES = 6
 # How many points along the line each tap of a pass moves. Coprime with
 # LINE_POINTS, so a pass still visits every point exactly once and a full card
@@ -1792,7 +1798,7 @@ class AttackRunner(ScreenRunner):
         Asked once for the burst: it is one shell command, and nothing stops it
         once sent, so the rest of a burst the game left in the middle of still
         goes out onto whatever replaced it. A burst is one card's worth: a troop
-        card and up to `DROPS_PER_PASS` drops, about 1.5 s, or a spell card's
+        card and up to `CARD_TAPS` drops, about 3 s, or a spell card's
         bottles and one more, `SPELL_PLACE_GAP` apart.
         """
         self._in_front()
@@ -2369,7 +2375,7 @@ class AttackRunner(ScreenRunner):
             # came back with one 25 px span matching nothing — and that falls
             # back to the full pass, which is what the fixed count was for.
             #
-            # **The pass is still the ceiling, because this reader fails high.**
+            # **`CARD_TAPS` is still a ceiling, because this reader fails high.**
             # A four-pixel sliver of card art past the last digit matches a `1`
             # inside tolerance on some frames and not others: across three
             # committed fixtures the same x12 card reads 12, None and 121. Taken
@@ -2383,7 +2389,7 @@ class AttackRunner(ScreenRunner):
                 drops = drop_points(
                     line,
                     index * len(remaining) + card,
-                    min(count + 1, DROPS_PER_PASS) if count else DROPS_PER_PASS,
+                    min(count + 1, CARD_TAPS) if count else DROPS_PER_PASS,
                 )
                 self._taps([(x, CARD_ROW_Y), *drops])
             time.sleep(DROP_SETTLE)
@@ -3050,7 +3056,7 @@ class AttackRunner(ScreenRunner):
         """Pour every troop card along the line, one card at a time, reading nothing.
 
         How many taps a card takes is its own `xN` from the opening frame plus
-        one for slack, clamped to `DROPS_PER_PASS` — the same arithmetic the
+        one for slack, clamped to `CARD_TAPS` — the same arithmetic the
         checked version used, minus the capture between cards. A card the
         artwork swallowed falls back to the ceiling, which is what that constant
         has always been for.
@@ -3064,10 +3070,10 @@ class AttackRunner(ScreenRunner):
             count = card_count(frame, card)
             left = max((count or 0) - self._spent.get(card, 0), 0)
             if remaining > 1:
-                taps = min(-(-left // remaining), DROPS_PER_PASS)
+                taps = min(-(-left // remaining), CARD_TAPS)
                 self._spent[card] = self._spent.get(card, 0) + taps
             elif count:
-                taps = min(left + 1, DROPS_PER_PASS) if left else 0
+                taps = min(left + 1, CARD_TAPS) if left else 0
             else:
                 taps = DROPS_PER_PASS
             if not taps:
