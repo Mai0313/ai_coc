@@ -1,7 +1,7 @@
 ---
 name: dataset
 description: >-
-  Collect pictures for the user's Clash of Clans detector datasets with `ai_coc dataset`, nothing attacked: `dataset scout` searches home village opponent after opponent and keeps each drawn scout screen as a lossless PNG, for a building detector or, with an army the agent picks, as labelled real battle cards, paying a search fee in gold each time; `dataset icons` cuts every battle card's own picture out of the installed game's files, both villages (troops, spells, siege machines, heroes and their abilities, event troops), named from the game's tables, touching no screen and spending nothing. Covers when to run each, the gold floor, running beside other sessions' work, changing the army and putting it back, how runs end and what to report, and keeping the folders safe. Use it when the user asks for scout frames, card pictures, a reference set for unit recognition, a dataset batch or more training images, has said to collect them while the game is idle, or when the game updated or a unit's picture is missing.
+  Collect pictures for the user's Clash of Clans detector datasets with `ai_coc dataset`, nothing attacked: `dataset scout` searches home village opponent after opponent and keeps each drawn scout screen as a lossless PNG, for a building detector or, with an army the agent picks, as labelled real battle cards, paying a search fee in gold each time; `dataset icons` cuts every battle card's own picture out of the installed game's files, both villages (troops, spells, siege machines, heroes and their abilities, event troops), named from the game's tables, touching no screen and spending nothing; `dataset buildings` cuts every building as the village map draws it, both villages, each look of its levels with its turret directions and fills, plus walls, traps, obstacles, decorations and village grounds as clutter and backgrounds, touching no screen and spending nothing. Covers when to run each, the gold floor, running beside other sessions' work, changing the army and putting it back, how runs end and what to report, and keeping the folders safe. Use it when the user asks for scout frames, card pictures, a reference set for unit recognition, a dataset batch or more training images, has said to collect them while the game is idle, when he wants building pictures or backgrounds for synthetic training screens, or when the game updated or a unit's picture is missing.
 ---
 
 # Collecting the datasets
@@ -14,9 +14,9 @@ From the main checkout every command is `uv run --no-sync ai_coc …` (`AGENTS.m
 
 ## The folders are the user's dataset
 
-All training data lives in his `coc-vision` repository, which trains the models ai_coc only uses (his decision, 2026-11-30): scout frames go to `F:/Desktop/coc-vision/data/coc/scout/day` and card pictures to `F:/Desktop/coc-vision/data/coc/icons`, where `dataset icons` writes a folder per game version. Pass those as `--dir` unless he names another: both commands refuse to run without it, so nothing of the dataset lands in `~/.ai_coc`, and nothing culls the folders. A missing folder is created.
+All training data lives in his `coc-vision` repository, which trains the models ai_coc only uses (his decision, 2026-11-30): scout frames go to `F:/Desktop/coc-vision/data/coc/scout/day`, card pictures to `F:/Desktop/coc-vision/data/coc/icons` and building pictures to `F:/Desktop/coc-vision/data/coc/buildings`, where `dataset icons` and `dataset buildings` each write a folder per game version. Pass those as `--dir` unless he names another: every one of the commands refuses to run without it, so nothing of the dataset lands in `~/.ai_coc`, and nothing culls the folders. A missing folder is created.
 
-Never delete, move or thin out what is in them, and never commit any of it or copy it into `tests/frames/`: scout frames show player and clan names, and the card pictures are the game's own art. The repository is public.
+Never delete, move or thin out what is in them, and never commit any of it or copy it into `tests/frames/`: scout frames show player and clan names, and the card and building pictures are the game's own art. The repository is public.
 
 ## Scout frames (`dataset scout`)
 
@@ -109,3 +109,30 @@ The answer prints how many pictures went into each village and folder and where,
 | `unwritable`   | the folder refused the files; the version's old folder is untouched                                      | report the folder                                                                                 |
 
 A crash naming an SC file or a texture format means the game changed its sprite format, which is `game-update`'s too.
+
+## Building pictures (`dataset buildings`)
+
+Every building, wall and trap row in the game's tables names, level by level, the export its map sprite is drawn from in `sc/buildings.sc` or `sc/buildings2.sc`; obstacles and the free sceneries' grounds are named the same way, and the decorations are whatever else `sc/decos.sc` and `sc/decos2.sc` hold. `dataset buildings` reads those files and their textures off the asset pack, as `dataset icons` does, and draws each at the game's own scale on a transparent background, the gear-up lever and the outlines a player sees while moving a building left off. It touches no screen and takes no claim, so it runs beside a loop without borrowing it, from either village and while the game is closed, as long as the emulator is up. It takes two to three minutes and writes about 5,000 pictures (180 MB) for 19.32.4.
+
+### When
+
+After a game update (the installed version has no folder under `--dir` yet), or when the user wants building pictures or backgrounds for the detector's synthetic screens. A run on a version already done replaces that version's folder whole.
+
+### Running it
+
+```
+ai_coc dataset buildings --dir F:/Desktop/coc-vision/data/coc/buildings --agent <name> --session <id> --mission "<what for>"
+```
+
+It writes `<dir>/<game version>/{day,night}/{building,wall,trap,obstacle,decoration,ground}/<name>/<class>__<variant>.png`. A class is one look: the levels that draw alike in both modes share one, named with the levels it covers (`Cannon_7-8`), never across a level that drew nothing, and the builder base's own rows get their own night classes even where they reuse home village art. A building's variants are the 16 turret directions where it has a turret (`turret00` to `turret15`), `empty`, `half` and `full` where it has a resource fill, `base` otherwise, and the same again prefixed `alt_` for the alternate mode; a wall's are its pieces (`post`, `link1`, `link2`, `link3`, `corner*`). `manifest.json` lists each picture's village, kind, internal, English and Chinese names, data id, class, level range, variant, footprint in tiles, anchor (the pixel of the footprint's back corner, which is the export's origin) and export, with the game version and `tile_units`, the file units one tile spans across; `overview.png` shows the first picture of every class, a block per village and kind. Only `building` is meant as a detector's classes; the other kinds are clutter and backgrounds.
+
+### How it ends and what to report
+
+The answer prints how many classes and pictures went into each village and kind and where, the overview's path, the exports the tables name that drew nothing and the sprite files that would not read, then why it stopped; `result.json` holds the same as fields. Report it in the user's language with the folder, the class count per village, and send him the overview. A scenery whose file is a download the pack does not hold is left out without a word, since the pack holds only the free sceneries.
+
+| `outcome`      | What it means                                                                                          | What next                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `collected`    | the version's folder was written                                                                       | report; exports listed as not drawn mean the game moved them, which `game-update` looks into |
+| `stale_tables` | the installed version's tables could not be read, so nothing could be named                            | `ai_coc gamedata --refresh`; if that fails too, the tables reader needs `game-update`        |
+| `no_art`       | the asset pack holds none of the sprite files the tables name with all their textures, or nothing drew | the game moved its sprites: `game-update`                                                    |
+| `unwritable`   | the folder refused the files; the version's old folder is untouched                                    | report the folder                                                                            |

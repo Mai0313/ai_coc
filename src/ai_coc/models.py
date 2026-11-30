@@ -3170,21 +3170,43 @@ class ScBitmap(BaseModel):
 
 
 class ScClip(BaseModel):
-    """A movie clip: its children's ids, how many elements each frame places, where its first frame's elements start, and its matrix bank."""
+    """A movie clip: its children's ids, names and blend modes, how many elements each frame places, where its first frame's elements start, and its matrix bank."""
 
     children: list[int]
+    names: list[str | None] = Field(default_factory=list)
+    blends: list[int] = Field(default_factory=list)
     frames: list[int]
     elements: int
     bank: int
+
+
+class ScTexture(BaseModel):
+    """Where one of an SC file's textures comes from: a `.sctx` file beside it, by name, or the `.sctx` bytes the file carries itself."""
+
+    file: str | None = None
+    data: bytes | None = Field(default=None, repr=False)
+
+
+class ScView(BaseModel):
+    """How to draw an export: the frame each named child clip plays (any other plays its first) and the named children left out.
+
+    Drawn with one, every child clip is drawn, however long, with its colour
+    transform and blend mode; without one a child clip of
+    `parsers.sc.RUNTIME_FRAMES` frames or more is left out and neither is
+    drawn, as the card icons were checked.
+    """
+
+    frames: dict[str, int] = Field(default_factory=dict)
+    hidden: tuple[str, ...] = ()
 
 
 class ScMovie(BaseModel):
     """What `parsers/sc.py` reads out of an SC version 6 file to draw its exports.
 
     `points` (x, y as floats, u, v as 16-bit fractions of the texture),
-    `elements` (child, matrix, colour as 16-bit indices) and each bank of
-    `matrices` (six floats each) stay the file's own packed bytes, read where
-    they are drawn.
+    `elements` (child, matrix, colour as 16-bit indices), each bank of
+    `matrices` (six floats each) and of `colours` (seven bytes each) stay the
+    file's own packed bytes, read where they are drawn.
     """
 
     exports: dict[str, int]
@@ -3193,7 +3215,9 @@ class ScMovie(BaseModel):
     points: bytes = Field(repr=False)
     elements: bytes = Field(repr=False)
     matrices: list[bytes] = Field(repr=False)
+    colours: list[bytes] = Field(default_factory=list, repr=False)
     textures: int
+    sources: list[ScTexture] = Field(default_factory=list)
 
 
 # The folders `ai_coc dataset icons` sorts a village's battle cards into.
@@ -3253,6 +3277,96 @@ class IconsReport(BaseModel):
     game_version: str | None = None
     folder: Path | None = None
     counts: dict[str, int] = Field(default_factory=dict)
+    missing: list[str] = Field(default_factory=list)
+
+
+# What a picture of `ai_coc dataset buildings` shows. Only `building` is meant
+# as a detector's class; the others are drawn as clutter and backgrounds.
+ArtKind = Literal["building", "wall", "trap", "obstacle", "decoration", "ground"]
+# The tables `dataset buildings` names its pictures from.
+ArtTable = Literal["buildings", "traps", "obstacles", "village_backgrounds"]
+# The look a picture shows of its class: `base` is every named layer on its first
+# frame; `turretNN` one of the turret's 16 directions, `empty` / `half` / `full`
+# the resource layer's fill, each prefixed `alt_` in the alternate mode; a
+# wall's `post`, `link1`, `link2`, `link3` and `corner*` pieces.
+ArtVariant = str
+
+
+class ArtLevel(BaseModel):
+    """One level of a thing `dataset buildings` draws: the file and export drawing it, and the alternate mode's export where it has one."""
+
+    lvl: int
+    swf: str
+    export: str
+    alt: str | None = None
+
+
+class ArtItem(BaseModel):
+    """A building, wall, trap, obstacle, decoration or ground the game's files draw, with its names, data id, footprint in tiles and every level."""
+
+    world: World
+    kind: ArtKind
+    name: str
+    en: str | None = None
+    zh: str | None = None
+    data_id: int | None = None
+    footprint: tuple[int, int] | None = None
+    levels: list[ArtLevel]
+
+
+class ArtImage(BaseModel):
+    """One picture `dataset buildings` wrote, by its path under the version's folder.
+
+    `class_id` names the look it shows, one per run of levels that draw the
+    same (`levels`, first and last); `anchor` is the pixel of the export's
+    origin, which for a building, wall, trap, obstacle and decoration is its
+    footprint's back (top) corner.
+    """
+
+    file: str
+    world: World
+    kind: ArtKind
+    name: str
+    en: str | None
+    zh: str | None
+    data_id: int | None
+    class_id: str
+    levels: tuple[int, int]
+    variant: ArtVariant
+    footprint: tuple[int, int] | None
+    anchor: tuple[int, int]
+    export: str
+
+
+class ArtManifest(BaseModel):
+    """`manifest.json` in a version's folder of `dataset buildings`: every picture, the game version and how many file units one tile spans across."""
+
+    game_version: str
+    tile_units: int
+    images: list[ArtImage]
+
+
+class BuildingsOptions(BaseModel):
+    """What `ai_coc dataset buildings` was asked: where to keep the version's folder."""
+
+    folder: Path
+
+
+# `collected` wrote the version's folder; `stale_tables` found no tables of the
+# installed version to name the pictures from; `no_art` found none of the
+# sprite files the tables name, or drew nothing from them; `unwritable` could
+# not write the folder.
+BuildingsOutcome = Literal["collected", "stale_tables", "no_art", "unwritable"]
+
+
+class BuildingsReport(BaseModel):
+    """What a `dataset buildings` run wrote: the version's folder, how many looks and pictures of each village and kind, and the exports nothing drew."""
+
+    outcome: BuildingsOutcome
+    game_version: str | None = None
+    folder: Path | None = None
+    classes: dict[str, int] = Field(default_factory=dict)
+    images: dict[str, int] = Field(default_factory=dict)
     missing: list[str] = Field(default_factory=list)
 
 

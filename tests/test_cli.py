@@ -57,6 +57,7 @@ MINIMAL: dict[str, list[str]] = {
     "attack": [],
     "dataset-scout": ["--dir", "scout"],
     "dataset-icons": ["--dir", "icons"],
+    "dataset-buildings": ["--dir", "buildings"],
     "stop": [],
     "giveback": [],
     "hold": [],
@@ -117,8 +118,8 @@ class ParserTests(unittest.TestCase):
         with patch("sys.stderr", new_callable=io.StringIO), pytest.raises(SystemExit):
             _parser().parse_args(["scout"])
 
-    def test_both_dataset_sub_commands_need_a_folder(self) -> None:
-        for name in ("dataset-scout", "dataset-icons"):
+    def test_every_dataset_sub_command_needs_a_folder(self) -> None:
+        for name in ("dataset-scout", "dataset-icons", "dataset-buildings"):
             with patch("sys.stderr", new_callable=io.StringIO) as err, pytest.raises(SystemExit):
                 _args(name)
             assert "--dir" in err.getvalue(), name

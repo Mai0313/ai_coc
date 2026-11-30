@@ -15,7 +15,7 @@ user-invocable: false
 
 `attack`, `collect`, `donate`, `confirm` 全都在驅動同一個模擬器的同一個 display. 兩個一起跑, 一邊點開選單, 另一邊截到那張圖判讀成完全不同的東西, 而且沒有任何機制會發現. 開下一個之前先確定上一個真的結束了.
 
-**`state.json` 是一把鎖.** 除了 `read`、`stop`、`giveback`、`watch`、`note`、`growth`、`turnaround`、`search`、`farmed`、`tended`、`listprice`、`wait`、`gamedata`、`dataset icons`、`decision`、`draw`、`capture`、`detect`、`export --last`、`status --last` 跟不帶 `--day`、`--night` 的 `world` (程式那邊是 `cli.py` 的 `WITHOUT_CLAIM` 跟 `_claim_for`), 每個 `ai_coc` 指令開跑時先看有沒有別的 session 保留著模擬器 (`hold`, 見「借, 用完還」): 有, 就不開跑, 回 `held`, 誰都不請. 沒有, 再看有沒有別的活著的程序佔著: 有, 就照 `ai_coc stop` 的流程請它收工, 記下是你叫停的, 等它打完手上那一場退出才開始; 它是帶 `--yield` 開的 (打資源的迴圈都是) 就是借走, 用完要 `giveback`. 帶 `--yield` 的指令反過來, 誰都不請, 排隊等. 所以**迴圈在跑的時候下 `stock`、`status` 這種要操作畫面的指令, 就是把那輪借走**, 不是你要的就不要下. 只想看畫面, 用 `capture` 或 `repair-emulator` 的 `look.py` (`uv run --no-sync python .agents/skills/repair-emulator/scripts/look.py <資料夾>`): 都只截圖, 不佔鎖也不開任何東西, 代價是跟迴圈多搶一條 ADB.
+**`state.json` 是一把鎖.** 除了 `read`、`stop`、`giveback`、`watch`、`note`、`growth`、`turnaround`、`search`、`farmed`、`tended`、`listprice`、`wait`、`gamedata`、`dataset icons`、`dataset buildings`、`decision`、`draw`、`capture`、`detect`、`export --last`、`status --last` 跟不帶 `--day`、`--night` 的 `world` (程式那邊是 `cli.py` 的 `WITHOUT_CLAIM` 跟 `_claim_for`), 每個 `ai_coc` 指令開跑時先看有沒有別的 session 保留著模擬器 (`hold`, 見「借, 用完還」): 有, 就不開跑, 回 `held`, 誰都不請. 沒有, 再看有沒有別的活著的程序佔著: 有, 就照 `ai_coc stop` 的流程請它收工, 記下是你叫停的, 等它打完手上那一場退出才開始; 它是帶 `--yield` 開的 (打資源的迴圈都是) 就是借走, 用完要 `giveback`. 帶 `--yield` 的指令反過來, 誰都不請, 排隊等. 所以**迴圈在跑的時候下 `stock`、`status` 這種要操作畫面的指令, 就是把那輪借走**, 不是你要的就不要下. 只想看畫面, 用 `capture` 或 `repair-emulator` 的 `look.py` (`uv run --no-sync python .agents/skills/repair-emulator/scripts/look.py <資料夾>`): 都只截圖, 不佔鎖也不開任何東西, 代價是跟迴圈多搶一條 ADB.
 
 **而「上一個」不一定是你開的**, 使用者可能同時開著另一個 session. 所以**開第一個會碰模擬器的指令之前, 先讀 `~/.ai_coc/state.json`**:
 
@@ -30,7 +30,7 @@ user-invocable: false
 
 一輪進攻四到五分鐘起跳, `--repeat 0` 打到倉庫滿可能是好幾個小時. **主 session 的角色是監督, 不是執行**: 迴圈在背景跑, 你在前景讀 log、改東西、回答使用者, 他隨時插得了話. 打資源的迴圈交給一個 farm subagent 跑, 它照 `.agents/skills/takeover/references/runner.md` 在前景分段阻塞; 主 session 自己送背景的, 是 `watch-and-fix` 親自盯的迴圈跟其他會跑很久的指令.
 
-**會跑很久的都用背景送出去, 這裡是唯一一份清單**: `attack`; `dataset scout`; `donate --repeat 0`. `watch` 睡到它算出的醒來時間才結束, 一定背景跑. 幾秒就回來的前景跑: `world`, `read`, `detect`, `collect`, `capture`, `view`, `tap`, `swipe`, `confirm`; `wait --for N` 最多 N 秒, 也前景跑; `dataset icons` 從素材包讀檔切圖約兩分鐘, 不佔鎖, 前景跑 (timeout 要放得下); `world --day` / `--night` 真的坐船約一分鐘 (船不理標記時先拉近一格再點, 還是不理才自己重開遊戲再坐一次, 約兩分鐘; 開跑時停在斷線的對話框, 它先登入回來再坐船; 村莊出不來最久八分鐘, 那次呼叫的 timeout 要放得下), `status` 要走設定頁拿村莊匯出, 也約一分鐘, 都前景跑; 被借走之後開回去的那一次例外, 它可能要排隊很久. 迴圈在跑的時候, 其中會 claim 的要先等它打完那一場 (見「借, 用完還」).
+**會跑很久的都用背景送出去, 這裡是唯一一份清單**: `attack`; `dataset scout`; `donate --repeat 0`. `watch` 睡到它算出的醒來時間才結束, 一定背景跑. 幾秒就回來的前景跑: `world`, `read`, `detect`, `collect`, `capture`, `view`, `tap`, `swipe`, `confirm`; `wait --for N` 最多 N 秒, 也前景跑; `dataset icons` 從素材包讀檔切圖約兩分鐘, `dataset buildings` 約兩到三分鐘, 都不佔鎖, 前景跑 (timeout 要放得下); `world --day` / `--night` 真的坐船約一分鐘 (船不理標記時先拉近一格再點, 還是不理才自己重開遊戲再坐一次, 約兩分鐘; 開跑時停在斷線的對話框, 它先登入回來再坐船; 村莊出不來最久八分鐘, 那次呼叫的 timeout 要放得下), `status` 要走設定頁拿村莊匯出, 也約一分鐘, 都前景跑; 被借走之後開回去的那一次例外, 它可能要排隊很久. 迴圈在跑的時候, 其中會 claim 的要先等它打完那一場 (見「借, 用完還」).
 
 **送到背景只能用 runtime 自己管的背景執行** (跑完會通知你的那一種): 它是唯一跑完會把你叫醒的開法, harness 送進對話的那個通知就是接下一步的時刻. `Start-Process`, `nohup … &`, PowerShell 的 job, 任何 shell 層的 detach 都不行: 程序照跑, 但結束時沒有東西叫醒你, 輸出跟 exit code 也回不來 (量過: 夜世界打到 `stock_full` 自己收工之後, session 就停在原地).
 

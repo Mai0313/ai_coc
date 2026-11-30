@@ -18,8 +18,9 @@ from ai_coc.parsers.gamedata import TABLES, READING, UPGRADE_DATA, GameDataError
 
 if TYPE_CHECKING:
     from pathlib import Path
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
+    from ai_coc.models import ArtTable
     from ai_coc.adapters.adb import AdbController
 
 logger = logging.getLogger(__name__)
@@ -65,6 +66,14 @@ def _member(adb: AdbController, apk: str, member: str) -> bytes:
     if not blob:
         raise GameDataError(f"{ASSET_PACK} 裡沒有 {member}")
     return decode(blob)
+
+
+def pack_tables(adb: AdbController, tables: Iterable[ArtTable]) -> dict[ArtTable, str]:
+    """Logic tables `game_data` does not keep, read off the asset pack as text, by table name."""
+    apk = _asset_pack(adb)
+    return {
+        table: _member(adb, apk, f"assets/logic/{table}.csv").decode("utf-8") for table in tables
+    }
 
 
 def attachments(adb: AdbController, wanted: Callable[[str], bool]) -> dict[str, bytes]:
