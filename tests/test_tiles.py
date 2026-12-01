@@ -119,7 +119,8 @@ class TestPlanFile:
         assert not plan.acts("rage")
         # The siege goes with the second haste row (the user, 2026-12-01).
         assert ("siege", 5) in _clock(plan)
-        assert [at for act, at in _clock(plan) if act == "haste"] == [0, 5, 10]
+        # The third row follows the second by 3 s (the user, 2026-12-01: a little sooner than 5).
+        assert [at for act, at in _clock(plan) if act == "haste"] == [0, 5, 8]
 
     def test_a_shipped_name_is_a_file_and_the_screen_plan_names_no_tile(self) -> None:
         """No name stands for another file; a battle with no lattice needs a plan in screen points."""
