@@ -227,8 +227,9 @@ class TestPlannedDrops:
 
     def test_every_step_of_a_tile_plan_is_what_the_runner_taps(self) -> None:
         """The top-right plan: its line laid by tile and its spells off the frame's own lattice, in both."""
-        plan = plans.resolve("dragon_balloon_top_right")
-        assert isinstance(plan, AttackPlan)
+        plan = AttackPlan.model_validate_json(
+            (plans.PLAN_DIR / "dragon_balloon_top_right.json").read_text("utf-8")
+        )
         assert planned_drops(plan, DAY, DAY_CAMERA).tiles is not None
         assert len(self._played_as_drawn(plan)) == 9
 

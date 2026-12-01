@@ -14,7 +14,7 @@ from pathlib import Path
 
 from pydantic import Tag, TypeAdapter, Discriminator
 
-from ai_coc.models import World, NightPlan, AttackPlan
+from ai_coc.models import World, NightPlan, TilePoint, AttackPlan, ScreenPoint
 from ai_coc.constants import AI_PLAN, DEFAULT_DAY_PLAN, DEFAULT_NIGHT_PLAN
 
 # Beside this module for the same reason as the prompts: PyInstaller lays the
@@ -46,13 +46,69 @@ _EITHER: TypeAdapter[AttackPlan | NightPlan] = TypeAdapter(
 )
 
 
+# The tile lattice of the median battle opening, before the attack loop drags
+# the camera, so tiles turn into screen points the loop carries by its drag like
+# any other: the median of 18 home openings of 2026-11-30 and 12-01, each with
+# the drag its run logged taken off (`opening.png` is kept after the drag).
+# Single battles stood up to 1.7 tiles off it (period 19.02 to 20.82, u0 281 to
+# 360, v0 455 to 574), which the red-line fit absorbs for the troops and the
+# spells take as it comes; Wei chose that over fitting each battle's lattice,
+# which failed on 4 of 33 battles (2026-12-01).
+REFERENCE_PERIOD = 20.15
+REFERENCE_U0 = 336.42
+REFERENCE_V0 = 529.54
+# A troop line named on the map's edge goes one line in, outside the red line
+# that sits on line 48 (or 2) on most villages; the loop's red-line fit then
+# moves it onto the village's own.
+TROOP_INSET = 1.0
+
+
+def _screen(point: TilePoint) -> ScreenPoint:
+    u = REFERENCE_U0 - point.i * REFERENCE_PERIOD
+    v = REFERENCE_V0 + point.j * REFERENCE_PERIOD
+    return ScreenPoint(x_pct=round((v - u) / 1.5 / 16, 2), y_pct=round((u + v) / 2 / 9, 2))
+
+
+def _inward(point: TilePoint) -> TilePoint:
+    i, j = point.i, point.j
+    for side in point.sides():
+        i, j = {
+            "A": (i, j + TROOP_INSET),
+            "B": (i - TROOP_INSET, j),
+            "C": (i + TROOP_INSET, j),
+            "D": (i, j - TROOP_INSET),
+        }[side]
+    return TilePoint(i=i, j=j)
+
+
+def on_screen(plan: AttackPlan) -> AttackPlan:
+    """A plan written in tiles as the screen points every battle plays; a screen-point plan as it is."""
+    if not plan.tiled:
+        return plan
+    steps = [
+        step.model_copy(
+            update={
+                "at": [
+                    _screen(_inward(p) if step.act == "troops" else p)
+                    if isinstance(p, TilePoint)
+                    else p
+                    for p in step.at
+                ]
+            }
+        )
+        for step in plan.steps
+    ]
+    return plan.model_copy(update={"steps": steps})
+
+
 def load(path: Path) -> AttackPlan:
-    return AttackPlan.model_validate_json(path.read_text(encoding="utf-8"))
+    return on_screen(AttackPlan.model_validate_json(path.read_text(encoding="utf-8")))
 
 
 def load_any(path: Path) -> AttackPlan | NightPlan:
-    """A written plan for whichever village it was written for."""
-    return _EITHER.validate_json(path.read_text(encoding="utf-8"))
+    """A written plan for whichever village it was written for, a home plan in screen points."""
+    plan = _EITHER.validate_json(path.read_text(encoding="utf-8"))
+    return on_screen(plan) if isinstance(plan, AttackPlan) else plan
 
 
 def resolve(value: str) -> AttackPlan | NightPlan:

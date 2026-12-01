@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import io
 import json
 from pathlib import Path
 from unittest.mock import patch
 
-from PIL import Image
 import pytest
 from pydantic import ValidationError
 
@@ -43,7 +41,6 @@ from ai_coc.ui.attack import (
     clear_of_controls,
 )
 from ai_coc.adapters.adb import AdbController
-from ai_coc.parsers.frame import open_frame
 from ai_coc.parsers.lattice import read_lattice, outermost_red
 
 FRAMES = Path(__file__).parent / "frames"
@@ -52,7 +49,14 @@ RED = (FRAMES / "battle_red_scenery.png").read_bytes()
 DAY = (FRAMES / "battle_flat_reference.png").read_bytes()
 NIGHT = (FRAMES / "night_flat_reference.png").read_bytes()
 DAY_CAMERA = (0, 102)
-TOP_RIGHT = plans.resolve("dragon_balloon_top_right")
+
+
+def _written(name: str) -> AttackPlan:
+    """A shipped plan as its file names it, tiles and all, before `plans.on_screen`."""
+    return AttackPlan.model_validate_json((plans.PLAN_DIR / f"{name}.json").read_text("utf-8"))
+
+
+TOP_RIGHT = _written("dragon_balloon_top_right")
 
 
 def _lattice(png: bytes) -> Lattice:
@@ -92,15 +96,31 @@ class TestPlanFile:
             ("ability", 3), ("rage", 3), ("freeze", 11), ("rage", 12),
         ]  # fmt: skip
 
-    def test_the_valkyrie_plan_names_side_b_from_j10_to_j30_and_casts_haste(self) -> None:
+    def test_a_plan_read_in_tiles_plays_in_screen_points_at_the_reference_camera(self) -> None:
+        """No battle fits a lattice any more; tiles turn into screen points as the plan is read (the user, 2026-12-01)."""
         plan = plans.resolve("valkyrie_haste_top_right")
+        assert isinstance(plan, AttackPlan)
+        assert not plan.tiled
+        written = _written("valkyrie_haste_top_right")
+        assert len(plan.steps) == len(written.steps)
+        # The troop line goes one tile in from the edge it names, B (50, 10) to (50, 30).
+        line = plan.acts("troops")[0].at
+        assert [p.pixels() for p in line if isinstance(p, ScreenPoint)] == [(921, 40), (1190, 242)]
+        # The siege's top corner is above the screen until the loop drags the camera down.
+        siege = plan.acts("siege")[0].at[0]
+        assert isinstance(siege, ScreenPoint)
+        assert siege.y_pct < 0
+
+    def test_the_valkyrie_plan_names_side_b_from_j10_to_j30_and_casts_haste(self) -> None:
+        plan = _written("valkyrie_haste_top_right")
         assert isinstance(plan, AttackPlan)
         assert plan.tile_span == TileSpan(side="B", start=10, end=30)
         assert [len(step.at) for step in plan.acts("haste")] == [4, 4, 3]
         assert not plan.acts("rage")
         # The siege goes with the second haste row (the user, 2026-12-01).
         assert ("siege", 5) in _clock(plan)
-        assert [at for act, at in _clock(plan) if act == "haste"] == [0, 5, 10]
+        # The third row follows the second by 3 s (the user, 2026-12-01: a little sooner than 5).
+        assert [at for act, at in _clock(plan) if act == "haste"] == [0, 5, 8]
 
     def test_a_shipped_name_is_a_file_and_the_screen_plan_names_no_tile(self) -> None:
         """No name stands for another file; a battle with no lattice needs a plan in screen points."""
@@ -150,7 +170,7 @@ class TestPlanFile:
         chosen = commands._chosen_plans(
             AttackOptions(plan="dragon_balloon_top_right"), AppConfig()
         )
-        assert (chosen.plan, chosen.world) == (TOP_RIGHT, "day")
+        assert (chosen.plan, chosen.world) == (plans.on_screen(TOP_RIGHT), "day")
 
     def test_a_name_is_read_with_or_without_json_and_a_path_when_no_name_fits(
         self, tmp_path: Path
@@ -158,7 +178,7 @@ class TestPlanFile:
         assert plans.resolve("night_flat") == plans.resolve("night_flat.json")
         written = tmp_path / "mine.json"
         written.write_text(TOP_RIGHT.model_dump_json(), encoding="utf-8")
-        assert plans.resolve(str(written)) == TOP_RIGHT
+        assert plans.resolve(str(written)) == plans.on_screen(TOP_RIGHT)
         with pytest.raises(FileNotFoundError, match="night_flat"):
             plans.resolve("nothing_here")
         assert plans.is_ai("ai")
@@ -296,44 +316,18 @@ class TestFallbacks:
 
 
 class TestPicture:
-    def test_a_tile_plan_is_drawn_on_its_lattice_with_the_band(self, tmp_path: Path) -> None:
+    def test_a_tile_plan_is_drawn_as_the_screen_points_a_battle_plays(
+        self, tmp_path: Path
+    ) -> None:
+        """What `draw` shows is what runs: the plan's screen points, not a fit of this frame's lattice."""
         report = commands.draw(
             DrawOptions(png=FRAMES / "battle_red_scenery.png", plan="dragon_balloon_top_right"),
             FrameLog(directory=tmp_path / "own" / "frames"),
         )
-        assert report.grid is None
         assert report.tactic is not None
-        tiles = report.tactic.tiles
-        assert tiles is not None
-        text = commands.draw_text(report)
-        assert "B 右上邊 j4 到 j20" in text
-        assert "這張圖讀不到紅線" not in text
-        assert report.image is not None
-        drawn = Image.open(io.BytesIO(report.image.read_bytes())).convert("RGB")
-        x, y = tiles.at(0.4, 15)
-        before, after = (
-            open_frame(RED).getpixel((round(x), round(y))),
-            drawn.getpixel((round(x), round(y))),
-        )
-        assert after[1] > before[1]
-        # The tile lines stay drawn over the band, where the troops' tiles are named.
-        x, y = tiles.at(0.5, 15)
-        line = max(
-            sum(drawn.getpixel((round(x) + dx, round(y) + dy)))
-            for dx in (-1, 0, 1)
-            for dy in (-1, 0, 1)
-        )
-        x, y = tiles.at(0.5, 15.5)
-        assert line > sum(drawn.getpixel((round(x), round(y)))) + 100
-
-    def test_a_tile_plan_on_a_frame_with_no_lattice_says_the_flat_plan_is_drawn(
-        self, tmp_path: Path
-    ) -> None:
-        report = commands.draw(
-            DrawOptions(png=FRAMES / "night_flat_reference.png", plan="dragon_balloon_top_right"),
-            FrameLog(directory=tmp_path / "own" / "frames"),
-        )
-        assert "改打照螢幕位置寫的 day_flat" in commands.draw_text(report)
+        assert report.tactic.tiles is None
+        assert report.tactic.lattice is None
+        assert "day_flat" not in commands.draw_text(report)
 
 
 class TestHaste:
