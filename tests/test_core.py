@@ -3966,14 +3966,8 @@ class ConfigTests(unittest.TestCase):
             path.write_text(json.dumps({"adb_serial": "127.0.0.1:5555"}), encoding="utf-8")
             config = ConfigStore(path=path).load()
             written = json.loads(path.read_text(encoding="utf-8"))
-        assert (config.plans.day, config.plans.night) == (
-            "dragon_balloon_top_right.json",
-            "night_flat.json",
-        )
-        assert written["plans"] == {
-            "day": "dragon_balloon_top_right.json",
-            "night": "night_flat.json",
-        }
+        assert (config.plans.day, config.plans.night) == ("day_flat.json", "night_flat.json")
+        assert written["plans"] == {"day": "day_flat.json", "night": "night_flat.json"}
 
     def test_settings_survive_being_written_out_and_read_back(self) -> None:
         with tempfile.TemporaryDirectory() as td:

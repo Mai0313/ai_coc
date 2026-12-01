@@ -70,7 +70,7 @@ def resolve(value: str) -> AttackPlan | NightPlan:
 
 
 def default_day() -> AttackPlan:
-    """The home village's plan where nothing is configured, and where Gemini cannot answer."""
+    """The home village's plan where nothing is configured, and where Gemini cannot answer: the generic plan in screen points."""
     return load(PLAN_DIR / DEFAULT_DAY_PLAN)
 
 
@@ -92,7 +92,7 @@ def default(world: World) -> AttackPlan | NightPlan:
 
 def no_lattice() -> AttackPlan:
     """What a battle plays when a plan names tiles and its lattice will not fit: written in screen points."""
-    return load(PLAN_DIR / "dragon_balloon_top_left.json")
+    return load(PLAN_DIR / "day_flat.json")
 
 
 def load_night(path: Path) -> NightPlan:

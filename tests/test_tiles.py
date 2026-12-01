@@ -105,9 +105,10 @@ class TestPlanFile:
     def test_a_shipped_name_is_a_file_and_the_screen_plan_names_no_tile(self) -> None:
         """No name stands for another file; a battle with no lattice needs a plan in screen points."""
         assert "flat" not in plans.NAMES
-        assert {"dragon_balloon_top_right", "night_flat"} <= set(plans.NAMES)
-        assert plans.default_day() == TOP_RIGHT == plans.resolve("dragon_balloon_top_right.json")
+        assert {"day_flat", "dragon_balloon_top_right", "night_flat"} <= set(plans.NAMES)
+        assert plans.default_day() == plans.no_lattice() == plans.resolve("day_flat.json")
         assert plans.default_night() == plans.resolve("night_flat")
+        assert plans.default_day() != TOP_RIGHT
         assert not plans.no_lattice().tiled
         assert plans.no_lattice().tile_span is None
 
@@ -332,7 +333,7 @@ class TestPicture:
             DrawOptions(png=FRAMES / "night_flat_reference.png", plan="dragon_balloon_top_right"),
             FrameLog(directory=tmp_path / "own" / "frames"),
         )
-        assert "改打照螢幕位置寫的 dragon_balloon_top_left" in commands.draw_text(report)
+        assert "改打照螢幕位置寫的 day_flat" in commands.draw_text(report)
 
 
 class TestHaste:

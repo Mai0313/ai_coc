@@ -52,7 +52,7 @@ NIGHT = (FRAMES / "night_flat_reference.png").read_bytes()
 # battle's own log (2026-11-21 00:28): `now (0, 102) off where the battle opened`.
 DAY_CAMERA = (0, 102)
 # The plan in screen points these pictures were measured with: `flat` names a tile plan now.
-SCREEN = "dragon_balloon_top_left"
+SCREEN = "day_flat"
 
 
 def _near(point: tuple[int, int], line: list[tuple[int, int]]) -> float:

@@ -271,11 +271,11 @@ NIGHT_LANES = 3
 # 5 tiles, and the 44x44 map spans about 1040x605 px here, so a tile is roughly
 # 24x12 and the footprint is a 240x120 ellipse rather than a circle: the board is
 # isometric, so vertical spacing is half the horizontal. Two overlapping rages
-# waste one, which is the pitch `plans/dragon_balloon_top_left.json` lays its grid out at, and
+# waste one, which is the pitch `plans/day_flat.json` lays its grid out at, and
 # naming it is what lets a planned point be measured against the same ellipse.
 RAGE_SPAN = (240, 120)
 # How many bottles a rage card is taken to hold when its own `xN` corner will
-# not read. It is what dragon_balloon_top_left.json's grid carries, so a card the artwork
+# not read. It is what day_flat.json's grid carries, so a card the artwork
 # swallowed is asked for as many points as the fallback tactic can place.
 RAGE_BOTTLES = 8
 # How far past the edge of a footprint a crowded bottle gets pushed. Exactly to

@@ -200,7 +200,7 @@ The first line of every run says which directory it is, and the name is `<when>-
   },
   "stop_at": 90,
   "plans": {
-    "day": "dragon_balloon_top_right.json",
+    "day": "day_flat.json",
     "night": "night_flat.json"
   },
   "adb_serial": "127.0.0.1:16384",
@@ -219,7 +219,7 @@ That is the whole file. **A run that finds no file creates one only to write dow
 
 - **thresholds**: who is worth attacking. Set them too high and a run skips dozens of opponents without ever starting a battle. A storage already past `stop_at` stops counting, since the run already treats it as full
 - **stop_at**: how full every storage has to be before a run stands down, as a percentage. **One number for both villages**, because the loop reads each storage's real ceiling off the game — tap a storage bar and it writes 最大儲存量 on the spot. Every storage has to reach it, not just one of them: a battle brings home three, so one at the ceiling is no reason to stop earning the other two. On the builder base the elixir cart counts as one more: past a full elixir storage it keeps banking each battle's defence reward, so a run there stands down only once the cart has reached the same share of the ceiling written on it. `0` never stands a run down, and a storage whose ceiling would not read is left out of the count. `--stop-at` overrides it for one run, `0` included, which is what a test battle against a village that farming has just filled needs
-- **plans**: the plan each village attacks with, `day` for the home village and `night` for the builder base. A value is the name of a plan file in `src/ai_coc/plans/` (`dragon_balloon_top_right.json`, with or without `.json`), else the path of a plan JSON of your own, or `ai` to ask Gemini each battle. Switching plans is editing this value: `--plan` overrides it for one run, and a plan written for the other village is an error. A village set to `ai` plays the shipped default where Gemini cannot answer
+- **plans**: the plan each village attacks with, `day` for the home village and `night` for the builder base. A value is the name of a plan file in `src/ai_coc/plans/` (`dragon_balloon_top_right.json`, with or without `.json`), else the path of a plan JSON of your own, or `ai` to ask Gemini each battle. Switching plans is editing this value: `--plan` overrides it for one run, and a plan written for the other village is an error. A file without this section plays `day_flat.json` at home and `night_flat.json` on the builder base, and a village set to `ai` plays that file where Gemini cannot answer
 - **adb_serial**: which emulator instance to drive, by the serial `adb devices` shows (`127.0.0.1:16384`, `127.0.0.1:5555`, or `emulator-5554`, which is the same LDPlayer instance as `127.0.0.1:5555`). Left empty, the first run takes the instance with the game running, MuMu's where both have it, and writes its serial here. A serial no installed emulator answers to is an error rather than a guess
 - **gemini**: which model answers each kind of call. `main` is asked once per run against a whole screenshot — the attack plan on either village — so nothing there is racing anything and the better model is simply the right one. `base_url` empty means Google's own endpoint. Each model carries its own `api_key`, so one pointed at a proxy can hold that proxy's key. It is kept in plain text, and while it is empty a `GEMINI_API_KEY` from the environment or a `.env` stands in
 
