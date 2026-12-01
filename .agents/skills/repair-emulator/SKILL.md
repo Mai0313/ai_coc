@@ -36,6 +36,7 @@ description: >-
 ## 動手之前
 
 - **你是 subagent 就不要修.** 這份 skill 要跟使用者講話、請他改設定, subagent 做不到. 停手, 把 `state.json`、`list2` 那一行跟截圖交回給主 session, 由它照這份處理. 交回的話用繁體中文寫, 標點用半形, 路徑跟指令照原樣: 英文的回報會讓主 session 回使用者的話也跟著變成英文
+- **你的 shell 看不到雷電的視窗, 就一樣都不修, 停手請使用者來幫忙** (使用者 2026-12-01 定的). 有些環境把指令跑在另一個 Windows 桌面上, 從那裡 `ldconsole list2` 跟 `isrunning` 永遠說雷電關著, 每個 `ai_coc` 指令的 log 都印 `LDPlayer lists instance 0 as down, but its ADB answers`. 這是正常的, 遊戲走 ADB 照樣打得下去, 不用處理; 只是在那裡雷電開了沒、關掉了沒都讀不準, 所以重開、`ldconsole quit` / `launch`、`ai_coc launch --restart emulator` 都不做. 認法: `dnplayer.exe` 在, 你讀到的 `(Get-Process dnplayer).MainWindowHandle` 卻是 0
 - 照 `AGENTS.md` 的 Look before driving 讀 `~/.ai_coc/state.json`. farm subagent 還在跑就照 `share-emulator` 的「借, 用完還」先把模擬器拿回來, 模擬器只有一台; 它的迴圈多半已經跟著模擬器掛掉了, 那就等它的回報
 - **「乾淨的重開」不用先問, 你自己判斷, 做完跟他講** (使用者 2026-11-06: 「下次這種重開不用問我 你就自己判斷就好」). **強制結束程序 (`Stop-Process`、工作管理員) 之前照樣先問, 他說好才做**: 那天兩次強制結束有一次把設定洗掉了 (第 3 種). `ai_coc launch --restart emulator` 不算乾淨的重開, 照樣先問: 它不等 `dnplayer.exe` 跟 `Ld9BoxHeadless.exe` 收掉就開 (`adapters/ldplayer.py` 的 `restart_instance`), 碰上第 2 種會開在舊的程序上面 (雷電上就是 `quit` 再 `launch`, 見 `adapters/ldplayer.py` 的 `restart_instance`). 不帶 `--restart` 的 `ai_coc launch` 跑之前講一聲就好: 遊戲開不起來的時候 `ensure_coc` 會自己重開一次實例
 - 使用者可能正在模擬器或手機上玩 (`AGENTS.md` 的 Driving the game), 有疑慮就問
@@ -139,6 +140,7 @@ description: >-
 - 第 2 種而 `look.py` 截不到圖的時候
 - 一次乾淨的重開之後還是站不上村莊, 或者 `quit` 了一分鐘程序還在
 - 看不到的東西: 模擬器視窗上的對話框, 截桌面沒被授權
+- 你的 shell 看不到雷電的視窗 (「動手之前」), 模擬器又真的要修
 - 指令回 `outcome` 是 `session_taken` (exit code 1, log 有 `Another device has logged in to this account`): 不是模擬器壞了, 他多半正在手機上玩. 重跑會把登入搶回來, 把他踢掉 (`AGENTS.md` 的 Driving the game), 告訴他, 他說可以才跑
 
 請人的時候講清楚四件事: 看到什麼 (附圖), 試過什麼, 要他改哪裡、改成什麼, 他改完你怎麼確認. 他說改好了, 照下一節驗.
