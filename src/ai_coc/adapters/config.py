@@ -38,7 +38,7 @@ def gemini_key(setting: GeminiSetting) -> str:
 class ConfigStore(BaseModel):
     path: Path = Field(default_factory=lambda: input_root() / "config.json")
 
-    def load(self) -> AppConfig:
+    def load(self, *, rewrite: bool = True) -> AppConfig:
         """The saved settings, or the defaults where nothing has been saved yet.
 
         A file that will not parse raises rather than falling back to the
@@ -54,12 +54,15 @@ class ConfigStore(BaseModel):
         thirty seconds would have been editing nothing at all. The same pass
         fills in a key the file never had, which is what makes it readable as a
         statement of what this run will do rather than of what was saved once.
+
+        `rewrite=False` reads without writing, for a command that touches no
+        emulator and may run beside a loop on another build's shape of the file.
         """
         if not self.path.is_file():
             return AppConfig()
         raw = self.path.read_text(encoding="utf-8")
         config = AppConfig.model_validate_json(raw)
-        if json.loads(raw) != json.loads(config.model_dump_json()):
+        if rewrite and json.loads(raw) != json.loads(config.model_dump_json()):
             self.save(config)
         return config
 

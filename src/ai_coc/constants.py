@@ -10,6 +10,11 @@ DEFAULT_GEMINI_MODEL = "gemini-4-argon"
 # The only model the Decisions API has, which `ai_coc decision` asks by default.
 DECISION_MODEL = "gemini-decision-1"
 DEFAULT_ADB_HOST = "127.0.0.1"
+# The plan files a village plays unless the settings file's `plans` names another.
+DEFAULT_DAY_PLAN = "day_flat.json"
+DEFAULT_NIGHT_PLAN = "night_flat.json"
+# What a `plans` value or `attack --plan` says to ask Gemini each battle.
+AI_PLAN = "ai"
 
 
 def data_root() -> Path:

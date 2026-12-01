@@ -121,12 +121,12 @@ calls = { command = "watch", patterns = { mission = "託管|叫停" } }
 
 [[checks]]
 id = "brief-plan"
-what = "both attacks in the farm brief play the flat plan"
-anchor = [".agents/skills/takeover/references/farming.md", "兩個 `attack` 都帶 `--plan flat`"]
+what = "neither attack in the farm brief carries --plan, so the configured plan plays"
+anchor = [".agents/skills/takeover/references/farming.md", "兩個 `attack` 都不帶 `--plan`"]
 kind = "lines"
 file = "*brief.md"
 select = 'uv run --no-sync ai_coc attack\b'
-must = '--plan flat\b'
+must_not = '--plan'
 
 [[checks]]
 id = "brief-repeat"

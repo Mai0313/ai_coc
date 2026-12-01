@@ -31,6 +31,8 @@ from .constants import (
     LOG_DIR,
     DECISION_MODEL,
     DEFAULT_ADB_HOST,
+    DEFAULT_DAY_PLAN,
+    DEFAULT_NIGHT_PLAN,
     DEFAULT_GEMINI_MODEL,
     FRAME_RETENTION_DAYS,
 )
@@ -989,6 +991,18 @@ class GeminiSettings(BaseModel):
     decision: DecisionSetting = DecisionSetting()
 
 
+class PlanSettings(BaseModel):
+    """Which plan each village attacks with unless `attack --plan` says otherwise.
+
+    A value is the name of a plan file shipped in `plans/` (with or without
+    `.json`), else the path of a plan JSON, or `ai` to ask Gemini each battle.
+    The defaults are the plans to farm with.
+    """
+
+    day: str = DEFAULT_DAY_PLAN
+    night: str = DEFAULT_NIGHT_PLAN
+
+
 class AppConfig(BaseModel):
     """Everything a run reads from the settings file."""
 
@@ -1032,6 +1046,8 @@ class AppConfig(BaseModel):
     # More usefully, a tier *is* a `GeminiSetting`, so building a client stopped
     # being four lines of copying one field name onto another.
     gemini: GeminiSettings = GeminiSettings()
+    # The tactic each village plays, and the only place a default plan lives.
+    plans: PlanSettings = PlanSettings()
 
 
 class AttackPlan(BaseModel):
@@ -1050,7 +1066,7 @@ class AttackPlan(BaseModel):
     # leaves those out — three runs running once came back with a drop line's
     # start and no end, so the call was paid for and its most important output
     # thrown away every time. A reply that omits this now fails validation,
-    # which `_plan` answers by falling back to the flat plan rather than by
+    # which `_plan` answers by falling back to the village's configured plan rather than by
     # pretending it had one.
     steps: list[AttackStep]
     reason: str = ""
@@ -1228,8 +1244,8 @@ class PlannedTactic(BaseModel):
     drag: int | None
     steps: list[PlannedDrop]
     # For a plan naming tiles: the lattice they were placed on, or why the
-    # frame gave none, in which case the steps are the flat plan's, as the loop
-    # plays it then.
+    # frame gave none, in which case the steps are `plans.no_lattice`'s, as the
+    # loop plays it then.
     lattice: Lattice | None = None
     lattice_gap: LatticeGap | None = None
     # The troop line laid by tile, None where the plan names none or the red
@@ -1382,12 +1398,11 @@ class AttackOptions(BaseModel):
     whatever plan is handed in.
     """
 
-    # A written plan for either village, played instead of asking the AI. It
-    # names its own village, and a game on the other one ends the series.
-    plan: Path | None = None
-    # A plan shipped with the code, by name (`plans.NAMES`), loaded for the
-    # village the series turns out to play.
-    plan_name: str | None = None
+    # What `--plan` said, played instead of the settings file's plan: a plan
+    # file (a shipped name or a path), which names its own village, so a game on
+    # the other one ends the series, or `ai` to ask Gemini each battle. None
+    # plays the settings file's `plans` for the village the game is on.
+    plan: str | None = None
     plan_out: Path | None = None
     minimums: LootOverrides = LootOverrides()
     # 0 keeps going until it is interrupted, which is what watching the loop play
@@ -3053,6 +3068,29 @@ RestartScope = Literal["none", "game", "emulator"]
 # says `night` (`on_night`, `not_night`).
 World = Literal["day", "night"]
 
+
+class PlanChoice(BaseModel):
+    """What an attack series plays, settled before the game is touched.
+
+    `plan` is the one plan the series is handed, with the village it names
+    (`world`) where `--plan` gave a file or the series counts stars. Otherwise
+    the village the game is on picks from `settled`, where None asks Gemini each
+    battle. `fallbacks` is what a village plays where Gemini is not asked,
+    cannot be reached or fails: its configured plan, or the shipped default of a
+    village configured for `ai`.
+    """
+
+    plan: AttackPlan | NightPlan | None = None
+    world: World | None = None
+    settled: dict[World, AttackPlan | NightPlan | None] = Field(default_factory=dict)
+    fallbacks: dict[World, AttackPlan | NightPlan] = Field(default_factory=dict)
+
+    @property
+    def asks(self) -> bool:
+        """Whether any battle of the series may ask Gemini for its plan."""
+        return self.plan is None and None in self.settled.values()
+
+
 # `too_few` is fewer than two saved exports inside the dates asked for.
 GrowthOutcome = Literal["compared", "too_few"]
 
@@ -4106,8 +4144,9 @@ class DrawOptions(BaseModel):
     # How far the battle camera had been dragged when `png` was taken; a run's
     # own log says so for the frame it kept.
     camera: tuple[int, int] = (0, 0)
-    # A plan by name (`plans.NAMES`), read for `world`, or by path.
-    plan: str = "flat"
+    # A plan by name (`plans.NAMES`) or by path; None is the settings file's
+    # plan for `world`.
+    plan: str | None = None
     world: World = "day"
     # A second plan whose own marks are drawn in white dashes, to hold `plan` against.
     against: str | None = None

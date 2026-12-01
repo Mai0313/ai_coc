@@ -1306,7 +1306,7 @@ class StockTests(unittest.TestCase):
 class WorldChoiceTests(unittest.TestCase):
     """Which village a series plays, which is never one it had to sail to."""
 
-    def _series(self, plan: Path | None = None) -> tuple[AttackSeries, MagicMock]:
+    def _series(self, plan: str | None = None) -> tuple[AttackSeries, MagicMock]:
         with (
             patch.object(commands, "_controller"),
             patch.object(commands, "_settle_game", return_value=None),
@@ -1329,7 +1329,7 @@ class WorldChoiceTests(unittest.TestCase):
         assert runner.return_value.run.call_count == 1
 
     def test_a_plan_pins_the_village_it_was_written_for(self) -> None:
-        _, runner = self._series(plans.PLAN_DIR / "night_flat.json")
+        _, runner = self._series("night_flat")
         assert runner.call_args.kwargs["world"] == "night"
 
 
@@ -1405,7 +1405,7 @@ class NightAttackTests(unittest.TestCase):
             patch.object(attack, "card_groups", return_value=[[164], [307]]),
             patch.object(attack, "counted_cards", return_value=[307]) as counted,
             patch.object(attack, "live_cards", return_value=[164]),
-            patch.object(AttackRunner, "_night_plan", return_value=plans.night_flat()),
+            patch.object(AttackRunner, "_night_plan", return_value=plans.default_night()),
             patch.object(AttackRunner, "_flank", return_value=(DEPLOY_LINES["top_left"], None)),
             patch.object(
                 AttackRunner,
@@ -1423,7 +1423,7 @@ class NightAttackTests(unittest.TestCase):
         assert counted.call_args.args[2] == NIGHT_COUNT_WHITE_RATIO
 
     def test_the_flat_plan_loads_and_carries_no_spells(self) -> None:
-        plan = plans.night_flat()
+        plan = plans.default_night()
         assert plan.deploy_from == "top_left"
         assert plan.troops_after > 0
         assert not plan.hero_points
@@ -1848,7 +1848,7 @@ class NightAttackTests(unittest.TestCase):
             patch.object(attack, "counted_cards", return_value=[307]),
             # The machine card is grey: its unit died in the stage before.
             patch.object(attack, "live_cards", return_value=[]),
-            patch.object(AttackRunner, "_night_plan", return_value=plans.night_flat()),
+            patch.object(AttackRunner, "_night_plan", return_value=plans.default_night()),
             patch.object(AttackRunner, "_flank", return_value=(DEPLOY_LINES["top_left"], None)),
             patch.object(attack, "deploy_line", return_value=[(600, 110)]),
             patch.object(
@@ -1881,7 +1881,7 @@ class NightAttackTests(unittest.TestCase):
             patch.object(attack, "card_groups", return_value=[[164], [307]]),
             patch.object(attack, "counted_cards", return_value=[307]),
             patch.object(attack, "live_cards", return_value=[164]),
-            patch.object(AttackRunner, "_night_plan", return_value=plans.night_flat()),
+            patch.object(AttackRunner, "_night_plan", return_value=plans.default_night()),
             patch.object(AttackRunner, "_flank", return_value=(DEPLOY_LINES["top_left"], None)),
             patch.object(attack, "deploy_line", return_value=[(600, 110)]),
             patch.object(attack.time, "sleep"),
@@ -1955,7 +1955,7 @@ class NightAttackTests(unittest.TestCase):
             patch.object(attack, "card_groups", return_value=[[164], [307]]),
             patch.object(attack, "counted_cards", return_value=[307]),
             patch.object(attack, "live_cards", return_value=[164]),
-            patch.object(AttackRunner, "_night_plan", return_value=plans.night_flat()),
+            patch.object(AttackRunner, "_night_plan", return_value=plans.default_night()),
             patch.object(AttackRunner, "_flank", return_value=(DEPLOY_LINES["top_left"], None)),
             patch.object(attack, "deploy_line", return_value=[(600, 110)]),
             # The read says nothing landed.
@@ -3913,8 +3913,8 @@ class PlanTests(unittest.TestCase):
     def test_a_plan_survives_being_written_out_and_read_back(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "plan.json"
-            path.write_text(plans.flat().model_dump_json(indent=2), encoding="utf-8")
-            assert plans.load(path) == plans.flat()
+            path.write_text(plans.default_day().model_dump_json(indent=2), encoding="utf-8")
+            assert plans.load(path) == plans.default_day()
 
     def test_every_timing_on_an_attack_is_asked_for(self) -> None:
         """The planner answers all of them, and there is nowhere else to look.
@@ -3930,7 +3930,7 @@ class PlanTests(unittest.TestCase):
     def test_the_planner_is_asked_with_a_deadline_and_falls_back_without_one(self) -> None:
         """One call took 180.7 s and the three-minute battle it planned was over.
 
-        The flat plan is right there and costs nothing, so a planner that will
+        The fallback plan is right there and costs nothing, so a planner that will
         not answer inside the scout countdown is simply not waited for.
         """
         runner = AttackRunner(
@@ -3942,8 +3942,22 @@ class PlanTests(unittest.TestCase):
         with patch.object(
             GeminiClient, "generate_structured", side_effect=TimeoutError("Request timed out")
         ) as asked:
-            assert runner._plan(b"", 5, 1) == plans.flat()
+            assert runner._plan(b"", 5, 1) == plans.default_day()
         assert asked.call_args.args[3] == PLAN_TIMEOUT
+
+    def test_a_failed_planner_falls_back_to_the_villages_configured_plan(self) -> None:
+        valkyrie = plans.resolve("valkyrie_haste_top_right")
+        runner = AttackRunner(
+            adb=AdbController(endpoint=AdbEndpoint(port=16384)),
+            display=DisplayTarget(logical_id="1", physical_id="2"),
+            thresholds=LootThresholds(),
+            ai=GeminiClient(api_key="not-a-real-key", settings=GeminiSetting()),
+            fallbacks={"day": valkyrie, "night": plans.default_night()},
+        )
+        with patch.object(GeminiClient, "generate_structured", side_effect=TimeoutError("slow")):
+            assert runner._plan(b"", 5, 1) == valkyrie
+        runner.ai = None
+        assert runner._plan(b"", 5, 1) == valkyrie
 
 
 class ConfigTests(unittest.TestCase):
@@ -3957,6 +3971,25 @@ class ConfigTests(unittest.TestCase):
         # 0 is "never stand down", which is the wrong thing to farm with — the
         # same trap as thresholds of zero, one field further along.
         assert config.stop_at
+
+    def test_a_file_without_plans_farms_with_the_shipped_defaults_and_gains_the_section(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "config.json"
+            path.write_text(json.dumps({"adb_serial": "127.0.0.1:5555"}), encoding="utf-8")
+            config = ConfigStore(path=path).load()
+            written = json.loads(path.read_text(encoding="utf-8"))
+        assert (config.plans.day, config.plans.night) == ("day_flat.json", "night_flat.json")
+        assert written["plans"] == {"day": "day_flat.json", "night": "night_flat.json"}
+
+    def test_a_read_without_rewrite_leaves_the_file_as_it_was(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "config.json"
+            path.write_text(json.dumps({"adb_serial": "127.0.0.1:5555"}), encoding="utf-8")
+            config = ConfigStore(path=path).load(rewrite=False)
+            assert json.loads(path.read_text(encoding="utf-8")) == {"adb_serial": "127.0.0.1:5555"}
+        assert config.plans.day == "day_flat.json"
 
     def test_settings_survive_being_written_out_and_read_back(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -5107,7 +5140,7 @@ class AttackTests(unittest.TestCase):
         """Nothing on the row says who is on which card, so order is the only handle.
 
         **`unknown` means every hero still in hand, not the next one.** A tactic
-        written before any army was seen — `plans.flat()` cannot know the row —
+        written before any army was seen — `plans.default_day()` cannot know the row —
         has no way to name them one at a time, and taking a single card for each
         such step sent one hero and left the rest in their cards for the whole
         battle: measured live, `1 of 2 one-off card(s) never landed` on an army
@@ -8155,7 +8188,7 @@ class PlanLogTests(unittest.TestCase):
             display=DisplayTarget(logical_id="1", physical_id="2"),
             thresholds=LootThresholds(),
         )
-        runner._played = plans.flat()
+        runner._played = plans.default_day()
         with patch.object(AttackRunner, "_open_attack_menu", return_value=None):
             runner.run()
         assert runner.played is None

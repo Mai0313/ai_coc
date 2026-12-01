@@ -325,14 +325,14 @@ def test_a_table_cell_is_the_last_cell_of_the_row_the_pattern_finds(tmp_path: Pa
 def test_a_brief_file_is_found_by_its_pattern_and_judged_line_by_line(tmp_path: Path) -> None:
     (tmp_path / "farm-brief.md").write_text(
         "1. uv run --no-sync ai_coc world --night --yield\n"
-        "2. uv run --no-sync ai_coc attack --repeat 0 --plan flat --yield\n"
+        "2. uv run --no-sync ai_coc attack --repeat 0 --label a1 --yield\n"
         "3. uv run --no-sync ai_coc capture\n"
         "4. uv run --no-sync ai_coc world --day --yield\n",
         encoding="utf-8",
     )
     lines = {"file": "*brief.md", "select": r"ai_coc (world|attack)\b", "must": "--yield"}
     assert evals.judge(_check(kind="lines", **lines), [], "", tmp_path)[0]
-    assert not evals.judge(_check(kind="lines", **{**lines, "must": "--plan"}), [], "", tmp_path)[
+    assert not evals.judge(_check(kind="lines", **{**lines, "must": "--label"}), [], "", tmp_path)[
         0
     ]
     assert evals.judge(
