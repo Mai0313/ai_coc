@@ -14,7 +14,7 @@ From the main checkout every command is `uv run --no-sync ai_coc …` (`AGENTS.m
 
 ## The folders are the user's dataset
 
-All training data lives in his `coc-vision` repository, which trains the models ai_coc only uses (his decision, 2026-11-30): scout frames go to `F:/Desktop/coc-vision/data/coc/screens/scout/day`, card pictures to `F:/Desktop/coc-vision/data/coc/art/icons` and building pictures to `F:/Desktop/coc-vision/data/coc/art/buildings`, where `dataset icons` and `dataset buildings` each write a folder per game version. Pass those as `--dir` unless he names another: every one of the commands refuses to run without it, so nothing of the dataset lands in `~/.ai_coc`, and nothing culls the folders. A missing folder is created.
+All training data lives in his `coc-vision` repository, which trains the models ai_coc only uses (his decision, 2026-11-30): each scout batch goes to a new folder of its own under `F:/Desktop/coc-vision/data/coc/raw/screens/`, named `<YYYYMMDD>_scout_<content>` (`20261201_scout_armies`), card pictures to `F:/Desktop/coc-vision/data/coc/raw/art/icons` and building pictures to `F:/Desktop/coc-vision/data/coc/raw/art/buildings`, where `dataset icons` and `dataset buildings` each write a folder per game version. coc-vision's README (Data Format) says what every folder under `data/coc/` holds; its dataset lists name frames by path, which is one more reason a frame stays where it landed. Pass those as `--dir` unless he names another: every one of the commands refuses to run without it, so nothing of the dataset lands in `~/.ai_coc`, and nothing culls the folders. A missing folder is created.
 
 Never delete, move or thin out what is in them, and never commit any of it or copy it into `tests/frames/`: scout frames show player and clan names, and the card and building pictures are the game's own art. The repository is public.
 
@@ -36,7 +36,7 @@ Run a batch when the user asks for one, with the count he gives, or when he has 
 ### Running it
 
 ```
-ai_coc dataset scout --dir F:/Desktop/coc-vision/data/coc/screens/scout/day --count 200 --keep-gold <gold to leave> --yield --agent <name> --session <id> --mission "<what for>"
+ai_coc dataset scout --dir F:/Desktop/coc-vision/data/coc/raw/screens/<YYYYMMDD>_scout_<content> --count 200 --keep-gold <gold to leave> --yield --agent <name> --session <id> --mission "<what for>"
 ```
 
 Send it to the background the way `share-emulator`'s 背景跑 says and wait on it with `ai_coc wait <run directory or --label> --for <seconds>`: the first frame comes after the search (17 s in the run measured on 2026-11-29) and each after it 2 to 5 s later, so a batch of 200 takes a quarter of an hour or more, and slower is normal.
@@ -62,24 +62,24 @@ Each frame is named for its run's directory and its number in the run (`2026-11-
 
 ## Real battle cards with known labels (changing the army)
 
-The scout screen draws the army's own card row along its bottom, so scouting with an army the agent chose gives real card-row pictures of units the user does not normally bring, each card labelled for free by that choice. Every search of one army shows the same row, so one `dataset scout --count 3` per army is enough, about 5,000 gold per army. Each frame has to stay traceable to the army it shows: a `--label` per army puts the army's name into every frame's file name, and the report lists which units each label held. Cutting and labelling the cards is the `coc-vision` repository's job, not ai_coc's; the frames of 2026-11-30 are under `F:/Desktop/coc-vision/data/coc/exams/battle_cards/frames`.
+The scout screen draws the army's own card row along its bottom, so scouting with an army the agent chose gives real card-row pictures of units the user does not normally bring, each card labelled for free by that choice. Every search of one army shows the same row, so one `dataset scout --count 3` per army is enough, about 5,000 gold per army. Each frame has to stay traceable to the army it shows: a `--label` per army puts the army's name into every frame's file name, and the report lists which units each label held, with counts, which also go into an `armies.json` beside the frames (as in `raw/screens/20261201_scout_armies/`). Cutting and labelling the cards is the `coc-vision` repository's job, not ai_coc's; the frames of 2026-11-30 are its battle card exam, under `F:/Desktop/coc-vision/data/coc/eval/battle_cards/frames`, and those of 2026-12-01 are training data under `raw/screens/20261201_scout_armies/`.
 
 **The army is put back exactly afterwards**, because the farming loop plays whatever army is set: picture 我的軍隊 before changing anything, note every troop, spell and siege machine with its count, and check the restored window against that picture. Heroes and their equipment are left alone.
 
 What the army window does (measured 2026-11-30):
 
 - 戰鬥 (105, 830), then 尋找對戰目標 (245, 665), opens 我的軍隊 without searching. Tapping its troop box (about (1000, 300)), spell box (about (1100, 530)) or siege machine box (about (1480, 520)) opens that kind's list along the bottom of the screen.
-- A card in the list adds one unit; the red minus on the first card in the box above removes one: in the troop box at about (796, 263), and with the spell or siege list open the window shifts up, putting the minus at about (796, 335) for spells and (1369, 335) for siege machines. A tap above a list closes it, and a list scrolls sideways by a swipe along its bottom edge (y about 862). The window's red X at (1545, 80) closes it once no list is open. None of this costs anything, and a change takes effect at once.
+- A card in the list adds one unit; the red minus on the first card in the box above removes one: in the troop box at about (796, 263), and with the spell or siege list open the window shifts up, putting the minus at about (796, 335) for spells and (1369, 335) for siege machines. A tap above a list closes it, a tap on another box while a list is open only closes the list too, and a list scrolls sideways by a swipe along its bottom edge (y about 862). A box's trash can asks 移除部隊？ with a green 確定 that `tap` refuses, so units come out one minus at a time. The window's red X at (1545, 80) closes it once no list is open. A change takes effect at once and editing costs nothing, but the first search after it charges the new army's training elixir and dark elixir (measured 2026-12-01); a `dataset scout --keep-gold` run then ended `gold_unread` after one frame once, since the storages moved under it, and running it again went through.
 - A card's (i) opens that unit's info window, which also holds an upgrade button; its X is at (1413, 68).
 
 What the frames show:
 
-- The scout screen's row reads troops, then the siege machine, then heroes, then spells, about 121 px apart.
-- With several siege machines in the army the row shows only the first one's picture, so bring one per army.
+- The scout screen's row reads troops, then the siege machine, then heroes, then spells, about 121 px apart, and holds 12 cards on screen.
+- With several siege machines in the army the row shows only the first one's picture, and the siege card shows no count, so bring one per army.
 - A boosted super troop's card (red, with a gold frame) is drawn but not found by ai_coc's card row reader (`card_groups`): the Rocket Balloon at x about 1405 on `2026-11-30-011943-dataset-scout-army3-0001.png`.
 - A hero being upgraded cannot be brought.
 
-Six armies of up to 12 units covered every home village troop (43), all 18 spells, 5 of the 9 siege machines, 4 heroes and 1 super troop on 2026-11-30; the siege machines, one per army, are what takes the most armies.
+Six armies of up to 12 units covered every home village troop (43), all 18 spells, 5 of the 9 siege machines, 4 heroes and 1 super troop on 2026-11-30; the siege machines, one per army, are what takes the most armies. On 2026-12-01 nine armies of five troops, one siege machine and two spells beside the four heroes covered all 43 troops, all 18 spells and all 9 siege machines.
 
 ## Card pictures (`dataset icons`)
 
@@ -92,7 +92,7 @@ After a game update (the installed version has no folder under `--dir` yet), whe
 ### Running it
 
 ```
-ai_coc dataset icons --dir F:/Desktop/coc-vision/data/coc/art/icons --agent <name> --session <id> --mission "<what for>"
+ai_coc dataset icons --dir F:/Desktop/coc-vision/data/coc/raw/art/icons --agent <name> --session <id> --mission "<what for>"
 ```
 
 It writes `<dir>/<game version>/day/{troops,super_troops,spells,siege_machines,heroes,event}/` and `night/{troops,heroes}/`, one PNG per card named for its English name (`Barbarian.png`, `Barbarian_King_ability.png` beside its hero), and `manifest.json` listing each file's village, folder, internal, English and Chinese names, data id and the export that drew it, and `overview.png`, every picture of the run on one sheet, a block per village and folder. Squads are in `troops`, as the everyday troops they are; `event` holds the troops and spells the game fields only during an event. Pets and guardians have no battle card and are left out.
@@ -121,7 +121,7 @@ After a game update (the installed version has no folder under `--dir` yet), or 
 ### Running it
 
 ```
-ai_coc dataset buildings --dir F:/Desktop/coc-vision/data/coc/art/buildings --agent <name> --session <id> --mission "<what for>"
+ai_coc dataset buildings --dir F:/Desktop/coc-vision/data/coc/raw/art/buildings --agent <name> --session <id> --mission "<what for>"
 ```
 
 It writes `<dir>/<game version>/{day,night}/{building,wall,trap,obstacle,decoration,ground}/<name>/<class>__<variant>.png`. A class is one look: the levels that draw alike in both modes share one, named with the levels it covers (`Cannon_7-8`), never across a level that drew nothing, and the builder base's own rows get their own night classes even where they reuse home village art. A building's variants are the 16 turret directions where it has a turret (`turret00` to `turret15`), `empty`, `half` and `full` where it has a resource fill, `base` otherwise, and the same again prefixed for each other look the level has: `alt_` for the alternate mode, a Spell Tower's spell (`rage_`, `poison_`, `invisibility_`), a Revenge Tower's tier (`tier1_`, the dormant tower a scout screen shows, to `tier4_`), and each level of every crafted defence on the Crafting Station (`hook_tower_1_` and so on); a Builder's Hut also has `builder_out`, the hut without its turret that real villages show. A wall's are its pieces (`post`, `link1`, `link2`, `link3`, `corner*`). The class names and level ranges stay as the bare exports group them, whatever is drawn on or beside them, since the detector's exam labels name them. `manifest.json` lists each picture's village, kind, internal, English and Chinese names, data id, class, level range, variant, footprint in tiles, anchor (the pixel of the footprint's back corner, which is the export's origin) and export, with the game version and `tile_units`, the file units one tile spans across; `overview.png` shows the first picture of every class, a block per village and kind. Only `building` is meant as a detector's classes; the other kinds are clutter and backgrounds.
