@@ -3930,7 +3930,7 @@ class PlanTests(unittest.TestCase):
     def test_the_planner_is_asked_with_a_deadline_and_falls_back_without_one(self) -> None:
         """One call took 180.7 s and the three-minute battle it planned was over.
 
-        The flat plan is right there and costs nothing, so a planner that will
+        The fallback plan is right there and costs nothing, so a planner that will
         not answer inside the scout countdown is simply not waited for.
         """
         runner = AttackRunner(
@@ -3944,6 +3944,20 @@ class PlanTests(unittest.TestCase):
         ) as asked:
             assert runner._plan(b"", 5, 1) == plans.default_day()
         assert asked.call_args.args[3] == PLAN_TIMEOUT
+
+    def test_a_failed_planner_falls_back_to_the_villages_configured_plan(self) -> None:
+        valkyrie = plans.resolve("valkyrie_haste_top_right")
+        runner = AttackRunner(
+            adb=AdbController(endpoint=AdbEndpoint(port=16384)),
+            display=DisplayTarget(logical_id="1", physical_id="2"),
+            thresholds=LootThresholds(),
+            ai=GeminiClient(api_key="not-a-real-key", settings=GeminiSetting()),
+            fallbacks={"day": valkyrie, "night": plans.default_night()},
+        )
+        with patch.object(GeminiClient, "generate_structured", side_effect=TimeoutError("slow")):
+            assert runner._plan(b"", 5, 1) == valkyrie
+        runner.ai = None
+        assert runner._plan(b"", 5, 1) == valkyrie
 
 
 class ConfigTests(unittest.TestCase):
@@ -3968,6 +3982,14 @@ class ConfigTests(unittest.TestCase):
             written = json.loads(path.read_text(encoding="utf-8"))
         assert (config.plans.day, config.plans.night) == ("day_flat.json", "night_flat.json")
         assert written["plans"] == {"day": "day_flat.json", "night": "night_flat.json"}
+
+    def test_a_read_without_rewrite_leaves_the_file_as_it_was(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "config.json"
+            path.write_text(json.dumps({"adb_serial": "127.0.0.1:5555"}), encoding="utf-8")
+            config = ConfigStore(path=path).load(rewrite=False)
+            assert json.loads(path.read_text(encoding="utf-8")) == {"adb_serial": "127.0.0.1:5555"}
+        assert config.plans.day == "day_flat.json"
 
     def test_settings_survive_being_written_out_and_read_back(self) -> None:
         with tempfile.TemporaryDirectory() as td:

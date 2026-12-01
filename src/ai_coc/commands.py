@@ -7663,7 +7663,7 @@ def _drawn_plan(value: str | None, world: World) -> tuple[str, AttackPlan | Nigh
     `ai` has no plan to draw, so the village's shipped default stands in.
     """
     if value is None:
-        value = getattr(ConfigStore().load().plans, world)
+        value = getattr(ConfigStore().load(rewrite=False).plans, world)
     if plans.is_ai(value):
         logger.info(
             "%s asks the AI, which has no plan to draw; drawing the shipped default", value
