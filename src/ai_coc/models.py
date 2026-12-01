@@ -787,7 +787,9 @@ class ScreenPoint(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     x_pct: float = Field(ge=0, le=100)
-    y_pct: float = Field(ge=0, le=100)
+    # A plan written in tiles can name a point above the screen as the battle
+    # opens, which the loop's camera drag brings into view (`plans.on_screen`).
+    y_pct: float = Field(ge=-20, le=100)
 
     def pixels(self) -> tuple[int, int]:
         return round(self.x_pct * 16), round(self.y_pct * 9)
