@@ -6,7 +6,7 @@ description: >-
 
 # watch-and-fix
 
-查出迴圈在遊戲裡哪裡做錯, 修掉. 盯的是**一輪的整條路**: 開起遊戲 -> 站上日世界或夜世界 -> 打完一場 -> 回到村莊 -> 開下一輪. 卡在載入、船沒坐成、彈窗蓋住攻擊鈕、結算畫面認不出來, 都跟戰術一樣是這裡的題目, 而在 log 上都像「這場打得爛」. 迴圈照 `takeover` 的 `references/farming.md` 開 (兩個 `--plan`, 要查的是 AI 規劃本身才不帶 `--plan`), 平常照它交給 subagent 跑; 使用者說「你親自監督執行」, 就是你自己跑, 不轉包給 subagent: 步驟照 `takeover` 的 `references/runner.md` (會佔模擬器的指令帶 `--yield`, 用 `ai_coc wait` 等, 每一步讀 `state.json`, 迴圈的指令帶 `<你的 session id>-farm`, 跟你自己驗證用的分開), 送背景照 `share-emulator` 的「背景跑」; runner.md 寫「回報」的地方, 就是該你判斷的時候. `--yield` 不能省: 沒帶的話, 你自己驗證用的指令會把這輪停掉而不是借走, 也沒有人會把它開回去. 改程式碼的規矩在 `.agents/skills/dev-rules/references/code.md`, 流程照 `AGENTS.md` 的 Development flow.
+查出迴圈在遊戲裡哪裡做錯, 修掉. 盯的是**一輪的整條路**: 開起遊戲 -> 站上日世界或夜世界 -> 打完一場 -> 回到村莊 -> 開下一輪. 卡在載入、船沒坐成、彈窗蓋住攻擊鈕、結算畫面認不出來, 都跟戰術一樣是這裡的題目, 而在 log 上都像「這場打得爛」. 迴圈照 `takeover` 的 `references/farming.md` 開 (不帶 `--plan`, 戰術是 `data/config.json` 的 `plans` 設的; 要查的是 AI 規劃本身才帶 `--plan ai`), 平常照它交給 subagent 跑; 使用者說「你親自監督執行」, 就是你自己跑, 不轉包給 subagent: 步驟照 `takeover` 的 `references/runner.md` (會佔模擬器的指令帶 `--yield`, 用 `ai_coc wait` 等, 每一步讀 `state.json`, 迴圈的指令帶 `<你的 session id>-farm`, 跟你自己驗證用的分開), 送背景照 `share-emulator` 的「背景跑」; runner.md 寫「回報」的地方, 就是該你判斷的時候. `--yield` 不能省: 沒帶的話, 你自己驗證用的指令會把這輪停掉而不是借走, 也沒有人會把它開回去. 改程式碼的規矩在 `.agents/skills/dev-rules/references/code.md`, 流程照 `AGENTS.md` 的 Development flow.
 
 ## 做完的樣子
 
@@ -22,7 +22,7 @@ description: >-
 
 **迴圈在跑的時候看畫面, 看迴圈自己存的**: 跟 `run.log` 在同一個目錄, 每存一張 log 就有一行 `Saved frame <檔名>`, 一張對得上一步. `ai_coc capture`、`.agents/skills/repair-emulator/scripts/look.py` 只留給迴圈自己沒在拍的時候 (卡在某個畫面不動、開跑時沒開 `--debug`): 它們存在別的地方, 時間對不上這輪的 log, 還跟迴圈搶 ADB.
 
-**每一輪的戰術不用開旗標**: `~/.ai_coc/runs.jsonl` 一場一行 `round`, 它的 `plan` 是那一場照著打的劇本 (AI 規劃的, 或 `--plan` 交進去的那份), 連同那一輪的 report 跟開打前的倉庫, 執行目錄刪了也還在. 用執行目錄的名字 (`run`) 跟輪數把某一輪拉出來重播:
+**每一輪的戰術不用開旗標**: `~/.ai_coc/runs.jsonl` 一場一行 `round`, 它的 `plan` 是那一場照著打的劇本 (AI 規劃的, 或 `plans` / `--plan` 給的那份), 連同那一輪的 report 跟開打前的倉庫, 執行目錄刪了也還在. 用執行目錄的名字 (`run`) 跟輪數把某一輪拉出來重播:
 
 ```bash
 jq -c 'select(.event=="round" and .run=="<執行目錄名>" and .round==2).plan' ~/.ai_coc/runs.jsonl > .runs/tuned.json
@@ -48,7 +48,7 @@ uv run --no-sync ai_coc attack --plan .runs/tuned.json
 **階梯是給「打得不夠好」用的**, 從便宜爬到貴, 每一層都比下一層便宜而且好回頭, 不要跳級. 迴圈做錯事 (讀錯, 點錯地方, 重試把技能燒掉) 是 bug, 量完直接修程式, 不用從設定檔爬起.
 
 1. **`data/config.json`**: 戰利品門檻, 倉庫上限, 模型. 它只決定打誰跟打到什麼時候, **沒有任何數字決定怎麼打**, 所以「打得不夠好」從第二層開始
-2. **戰術檔案**: `--plan` 餵一份 JSON 進去**完全不呼叫 AI**, 只打它所屬的村莊. 寫 JSON 比改程式碼快, 而且拿掉 AI 這個變因才能對照. 預設的 `flat` (指 `dragon_balloon_top_right.json`) 跟 prompt 的戰術是使用者定的 (`.agents/skills/dev-rules/references/attack.md`), 拿來對照的改法另存一份
+2. **戰術檔案**: `--plan` 餵一份 JSON 進去**完全不呼叫 AI**, 只打它所屬的村莊. 寫 JSON 比改程式碼快, 而且拿掉 AI 這個變因才能對照. 預設的 `dragon_balloon_top_right.json` 跟 prompt 的戰術是使用者定的 (`.agents/skills/dev-rules/references/attack.md`), 拿來對照的改法另存一份
 3. **`src/ai_coc/prompts/attack_plan.md`**: AI 每次都畫爛線或漏欄位是 prompt 的事
 4. **`src/ai_coc/ui/attack.py` 頂端的常數**: 到這層才需要量測撐腰, 來歷寫在各常數旁邊. `TAP_GAP` 住在 `adapters/adb.py`
 5. **迴圈的邏輯**: 最後手段, 要跑測試, 要開 PR

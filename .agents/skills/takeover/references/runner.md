@@ -1,6 +1,6 @@
 # 跑打資源的迴圈
 
-給被派來跑打資源迴圈的 subagent. 交辦寫的是這一趟才有的, 寫成照順序編號的完整指令, 照抄不加不改: 先打哪個世界, 兩個世界各自的 `--plan`, 開不開 `--debug` / `--shot-every`, 終點, 打完要不要回日世界, 要不要截圖, 暫存檔放哪. 這份是每一趟都一樣的那一半.
+給被派來跑打資源迴圈的 subagent. 交辦寫的是這一趟才有的, 寫成照順序編號的完整指令, 照抄不加不改: 先打哪個世界, 開不開 `--debug` / `--shot-every`, 終點, 打完要不要回日世界, 要不要截圖, 暫存檔放哪. 這份是每一趟都一樣的那一半.
 
 這份講到 `~/.ai_coc/state.json` 的 `status`、`pid`、`log`、`stop_by`、`loan` 而沒說是哪一塊的, 都是 `emulator` 那一塊 (`watch` 那一塊有同名的欄位, 不要看錯).
 
@@ -14,7 +14,7 @@
 
 **會佔模擬器的指令都帶 `--yield`**, `world --day` / `--night` 跟 `attack` 都要: 那是背景工作, 不會把別人的 run 停掉, 模擬器有人在用就排隊等; 別人要用時它是被借走, 不是被停掉 (見「被叫停, 被借走」). 不佔模擬器的 `capture`、`wait` 跟 `stop` 沒有這個旗標, 帶了指令會被拒絕 (exit code 2, 什麼都沒跑).
 
-**旗標照交辦帶, 沒寫就不帶, 不要自己加或改**: `--plan`, `--debug`, `--shot-every` 都一樣. 交辦沒寫的 `--plan` 不要自己補, 也不要拿掉. 只有 `--repeat` 有預設: 交辦沒寫就是 `--repeat 0`, 打到倉庫滿迴圈自己收工 (帶 `--until-stars` 的打到星數夠).
+**旗標照交辦帶, 沒寫就不帶, 不要自己加或改**: `--plan`, `--debug`, `--shot-every` 都一樣. 戰術是 `data/config.json` 的 `plans` 設的, 交辦沒寫 `--plan` 就不要自己補 (補了會蓋過設定), 寫了就不要拿掉. 只有 `--repeat` 有預設: 交辦沒寫就是 `--repeat 0`, 打到倉庫滿迴圈自己收工 (帶 `--until-stars` 的打到星數夠).
 
 **每一次開跑都帶一個沒用過的 `--label`**, 例如第幾圈、哪一步、第幾次開 (`--label day3-c2-attack-1`; 被借走後同一組旗標開回去就換成 `-2`): 目錄名稱就是 `<時間>-attack-day3-c2-attack-1`, `ai_coc wait` 就是照它找這一次 (見「開跑跟等」). 同一個標籤它取最新開的那一次, 標籤用過了就可能等到別次. 標籤只留前 40 個字, 所以不要放整串 session id.
 
@@ -28,7 +28,7 @@
 
 ```bash
 uv run --no-sync ai_coc world --day --yield --label <標籤> --agent <名字> --session <--session 的值> --mission "打日世界資源"
-uv run --no-sync ai_coc attack --repeat 0 --plan flat --yield --label <標籤> --agent <名字> --session <--session 的值> --mission "打日世界資源"
+uv run --no-sync ai_coc attack --repeat 0 --yield --label <標籤> --agent <名字> --session <--session 的值> --mission "打日世界資源"
 ```
 
 `world --day` / `--night` 回的不是那個村莊 (`crossing_failed`) 就不要開 `attack`, 停下來回報. 船的標記點了而畫面沒動的那一種 (#665), 它先拉近一格再點一次, 還是不動才自己重開遊戲再坐一次 (多一分鐘上下), 回的 `restarted` 是 true: 這時的 `crossing_failed` 或 `no_village` 是重開過還坐不成, 回報時講明, 不用你再重開一次.
@@ -57,7 +57,7 @@ uv run --no-sync ai_coc wait <標籤> --for 150 --agent <名字> --session <--se
 
 **結果看 `wait` 回 `finished` 時的 `run_outcome`**, 不用打開 `result.json`. `attack` 的是整個 series 怎麼收工 (`models.py` 的 `SeriesEnding`; `result.json` 是一個物件, 一樣寫在 `ending`, 每一輪在 `rounds`). 指令沒開跑就收手的, `run_outcome` 是 `loan_cancelled` 或 `hold_cancelled` (見「被叫停, 被借走」) 或 `session_taken` (照下表), exit code 都是 1. **迴圈自己跑完是接縫不是終點**: 照交辦接下去, 不要回頭問. 一個 run 結束而你什麼都沒接, 模擬器就閒著, 使用者卻以為還在打. `attack` 的 `run_outcome`:
 
-- **`stock_full`**: 這個世界打滿了. 交辦還有另一個世界, 就 `world --day` / `--night` 過去開它的 `attack` (帶它自己的 `--plan`); 兩個都滿了就照交辦收尾 (例如回日世界, 截圖), 然後回報. 收尾只在這樣正常收工時做: 下面停下來回報的那幾種、被叫停的, 都不開船也不截圖, 開船會把遊戲登入回來, 把手機上的使用者踢掉
+- **`stock_full`**: 這個世界打滿了. 交辦還有另一個世界, 就 `world --day` / `--night` 過去開它的 `attack` (同一組旗標); 兩個都滿了就照交辦收尾 (例如回日世界, 截圖), 然後回報. 收尾只在這樣正常收工時做: 下面停下來回報的那幾種、被叫停的, 都不開船也不截圖, 開船會把遊戲登入回來, 把手機上的使用者踢掉
 - **`repeat_done`**: 交辦的 `--repeat N` 跑完: 照交辦接下去或回報
 - **`stars_won`**: 交辦的 `--until-stars N` 讀到的星數到了: 照交辦接下去或回報
 - **`stopped`**: 有人下了 `ai_coc stop`, 或別的指令借走了模擬器. 照「被叫停, 被借走」

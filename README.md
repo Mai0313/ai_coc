@@ -14,7 +14,7 @@ Other Languages: [English](README.md) | [繁體中文](README.zh-TW.md) | [简�
 
 **Attacks for loot on its own.** It searches for opponents, skips the ones carrying less than your thresholds, puts the whole army down in about ten seconds and plays the battle out, then comes round for the next one. It stops by itself when the storages are full. Screen reading is done here rather than sent away: the loot panel, the army bar and every card in the row are matched against templates, so a skipped opponent costs nothing and a battle is never waiting on a network call.
 
-**Asks Gemini exactly one question per battle**, and only after an opponent has already passed your thresholds: how to attack this particular village. It answers where to drop the line of troops, where each rage and freeze goes, and which hero is on which card. Without an API key the app plays a fixed tactic instead and everything else still works.
+**Plays a written plan, and asks Gemini only if you tell it to.** Each village attacks with the plan its `plans` setting names, a plan file you can read and edit, and the screen reading, the army and the drops are all done here. Set a village to `ai` and it asks Gemini one question per battle instead, after an opponent has already passed your thresholds: how to attack this particular village. It answers where to drop the line of troops, where each rage and freeze goes, and which hero is on which card. Without an API key that village plays its written plan and everything else still works.
 
 **Spends what it farms.** Buildings, heroes, research, pets and walls are upgraded by an agent through the build panel, with `tap`, `swipe` and `confirm`. Wall upgrades finish the moment they are paid for, so they are where a full storage goes.
 
@@ -82,11 +82,12 @@ ai_coc attack --debug                # every frame the loop reads, named for wha
 ai_coc attack --debug --shot-every 4 # plus one frame every four seconds
 ```
 
-A tactic is a file rather than a set of constants, so a battle worth repeating can be repeated and one worth arguing with can be edited. Replaying one calls Gemini not at all:
+A tactic is a file rather than a set of constants, so a battle worth repeating can be repeated and one worth arguing with can be edited. Which plan each village plays is the `plans` setting (see Settings); `--plan` overrides it for one run and takes the same values. Replaying a file calls Gemini not at all:
 
 ```bash
 ai_coc attack --plan-out used.json    # write down whichever plan actually ran
 ai_coc attack --plan used.json     # play that one again, edits included
+ai_coc attack --plan ai            # ask Gemini each battle, whatever `plans` says
 ```
 
 ### Collecting a dataset
@@ -149,7 +150,7 @@ ai_coc <any command> --label baseline # name this run's folder so it is findable
 ai_coc <any command> --agent codex --session <id> --mission "farm"  # who asked; agents always pass these, a bare run logs a warning
 ai_coc read shot.png                  # what each reader makes of one frame
 ai_coc detect --frame shot.png        # find every unit picture on a frame with coc-vision's unit-icon detector, wherever the game draws one and at any size (the battle card row, the army editor, saved armies, the donation window, a chat request): prints the frame with a box round each find (frames/annotated.png), then one line per find, top to bottom and each row left to right, with its box in screen pixels, name, kind and score, and a battle card's count; without --frame it reads the screen as it is and claims nothing; --day / --night keep one village's classes, and without either the village the frame shows is kept (its own buttons, or a home village battle's loot panel) and both villages' where it shows neither, as on a menu. Needs coc-unit-icons.onnx and coc-unit-icons.labels.json in data/models/ (~/.ai_coc/models/ for an installed copy)
-ai_coc draw shot.png                  # draw where each step of a plan would be tapped on a battle frame taken before the first drop, each with its number and second, and a 3x3 grid fitted to the village's red line to point with; prints the picture's path, then the army it counted on the card row, the steps and what it could not read. --plan <name or JSON> picks the plan (flat by default, --night for the builder base's), --against <plan> marks what another plan does differently, --only plan|grid draws one of the two and --only lattice the village's own tile lattice fitted on that frame instead (the 50-tile map, the 44-tile buildable square and tile numbers every 5, home village only), --camera DX DY says how far the battle camera had been dragged; --run <label> takes the frame an `attack` run kept before its newest battle's first drop, and the camera's shift, instead. Touches nothing
+ai_coc draw shot.png                  # draw where each step of a plan would be tapped on a battle frame taken before the first drop, each with its number and second, and a 3x3 grid fitted to the village's red line to point with; prints the picture's path, then the army it counted on the card row, the steps and what it could not read. --plan <name or JSON> picks the plan (the settings file's plan for that village by default, --night for the builder base's), --against <plan> marks what another plan does differently, --only plan|grid draws one of the two and --only lattice the village's own tile lattice fitted on that frame instead (the 50-tile map, the 44-tile buildable square and tile numbers every 5, home village only), --camera DX DY says how far the battle camera had been dragged; --run <label> takes the frame an `attack` run kept before its newest battle's first drop, and the camera's shift, instead. Touches nothing
 ai_coc decision --prompt "<yes/no question>" --image-path shot.png  # ask Gemini's Decisions API one yes/no question about an image: prints yes or no and the seconds the call took; its model and key are set under `gemini.decision` in the settings file; --ground-truth yes|no records your own answer beside it; touches nothing, stands alone and is on trial, so no flow uses it
 ai_coc export                         # the whole village out of the game, named, as JSON
 ai_coc export --table                 # the same, drawn as a table for a person
@@ -198,6 +199,10 @@ The first line of every run says which directory it is, and the name is `<when>-
     "min_dark": 5000
   },
   "stop_at": 90,
+  "plans": {
+    "day": "dragon_balloon_top_right.json",
+    "night": "night_flat.json"
+  },
   "adb_serial": "127.0.0.1:16384",
   "gemini": {
     "main": {
@@ -214,6 +219,7 @@ That is the whole file. **A run that finds no file creates one only to write dow
 
 - **thresholds**: who is worth attacking. Set them too high and a run skips dozens of opponents without ever starting a battle. A storage already past `stop_at` stops counting, since the run already treats it as full
 - **stop_at**: how full every storage has to be before a run stands down, as a percentage. **One number for both villages**, because the loop reads each storage's real ceiling off the game — tap a storage bar and it writes 最大儲存量 on the spot. Every storage has to reach it, not just one of them: a battle brings home three, so one at the ceiling is no reason to stop earning the other two. On the builder base the elixir cart counts as one more: past a full elixir storage it keeps banking each battle's defence reward, so a run there stands down only once the cart has reached the same share of the ceiling written on it. `0` never stands a run down, and a storage whose ceiling would not read is left out of the count. `--stop-at` overrides it for one run, `0` included, which is what a test battle against a village that farming has just filled needs
+- **plans**: the plan each village attacks with, `day` for the home village and `night` for the builder base. A value is the name of a plan file in `src/ai_coc/plans/` (`dragon_balloon_top_right.json`, with or without `.json`), else the path of a plan JSON of your own, or `ai` to ask Gemini each battle. Switching plans is editing this value: `--plan` overrides it for one run, and a plan written for the other village is an error. A village set to `ai` plays the shipped default where Gemini cannot answer
 - **adb_serial**: which emulator instance to drive, by the serial `adb devices` shows (`127.0.0.1:16384`, `127.0.0.1:5555`, or `emulator-5554`, which is the same LDPlayer instance as `127.0.0.1:5555`). Left empty, the first run takes the instance with the game running, MuMu's where both have it, and writes its serial here. A serial no installed emulator answers to is an error rather than a guess
 - **gemini**: which model answers each kind of call. `main` is asked once per run against a whole screenshot — the attack plan on either village — so nothing there is racing anything and the better model is simply the right one. `base_url` empty means Google's own endpoint. Each model carries its own `api_key`, so one pointed at a proxy can hold that proxy's key. It is kept in plain text, and while it is empty a `GEMINI_API_KEY` from the environment or a `.env` stands in
 

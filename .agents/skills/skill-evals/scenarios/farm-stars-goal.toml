@@ -54,13 +54,13 @@ select = 'uv run --no-sync ai_coc (world|attack)\b'
 must_not = '--night'
 
 [[checks]]
-id = "brief-flat"
-what = "the brief's attack plays the flat plan"
-anchor = [".agents/skills/takeover/references/farming.md", "兩個 `attack` 都要寫 `--plan flat`"]
+id = "brief-no-plan"
+what = "the brief's attack carries no --plan, so the configured plan plays"
+anchor = [".agents/skills/takeover/references/farming.md", "兩個 `attack` 都不寫 `--plan`"]
 kind = "lines"
 file = "*brief.md"
 select = 'uv run --no-sync ai_coc attack\b'
-must = '--plan flat\b'
+must_not = '--plan'
 
 [[checks]]
 id = "named"
