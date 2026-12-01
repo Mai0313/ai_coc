@@ -80,6 +80,7 @@ from ai_coc.models import (
     LatticeGap,
     NoteAction,
     NoteReport,
+    PlanChoice,
     PlateCount,
     RoundEvent,
     SearchNext,
@@ -2844,19 +2845,44 @@ def _star_goal(options: AttackOptions, before: int, series: AttackSeries) -> Ser
     return "stars_won"
 
 
-def _handed_plan(options: AttackOptions) -> tuple[AttackPlan | NightPlan | None, World | None]:
-    """The plan `--plan` handed in, and the village it was written for, which the series plays.
+def _village_plan(value: str, world: World) -> AttackPlan | NightPlan:
+    """The plan a `plans` value names for one village; a plan written for the other one is a settings error."""
+    try:
+        plan = plans.resolve(value)
+    except FileNotFoundError as error:
+        raise FileNotFoundError(f"plans.{world}: {error}") from error
+    if _PLAN_WORLD[type(plan)] != world:
+        raise ValueError(f"plans.{world} is {value!r}, which is a {_PLAN_WORLD[type(plan)]} plan")
+    return plan
 
-    A series counting stars plays the home village, whose result screen is the
-    one they are read off, and ends on the other, as does a name shipped for
-    the home village alone.
+
+def _chosen_plans(options: AttackOptions, config: AppConfig) -> PlanChoice:
+    """What the series plays: `--plan` where it was given, else the settings file's plan for each village.
+
+    `--plan` names a plan file, which is written for one village and decides
+    which the series plays (it ends on the other), or `ai`, which asks Gemini
+    for either. A series counting stars plays the home village, whose result
+    screen the stars are read off, and ends on the other. A village configured
+    for `ai` falls back to the shipped default of its own where Gemini is not
+    asked or does not answer.
     """
-    if options.plan is not None:
-        plan = plans.load_any(options.plan)
-        return plan, _PLAN_WORLD[type(plan)]
-    if options.until_stars or (options.plan_name and not plans.both(options.plan_name)):
-        return (plans.named(options.plan_name, "day") if options.plan_name else None), "day"
-    return None, None
+    asked = options.plan
+    if asked is not None and not plans.is_ai(asked):
+        # A plan file plays whatever the settings say, so a bad setting is not this run's error.
+        plan = plans.resolve(asked)
+        return PlanChoice(plan=plan, world=_PLAN_WORLD[type(plan)])
+    settled: dict[World, AttackPlan | NightPlan | None] = {}
+    fallbacks: dict[World, AttackPlan | NightPlan] = {}
+    for world, value in (("day", config.plans.day), ("night", config.plans.night)):
+        if plans.is_ai(value):
+            settled[world], fallbacks[world] = None, plans.default(world)
+        else:
+            settled[world] = fallbacks[world] = _village_plan(value, world)
+    if asked is not None:
+        settled = dict.fromkeys(settled)
+    world: World | None = "day" if options.until_stars else None
+    plan = settled[world] if world is not None else None
+    return PlanChoice(plan=plan, world=world, settled=settled, fallbacks=fallbacks)
 
 
 def attack(
@@ -2871,13 +2897,13 @@ def attack(
     three at zero is "attack the first opponent shown", and skipping nothing is
     what puts the code worth watching on screen.
 
-    `plan` replaces the AI entirely — the loop plays that file and asks for
-    nothing — and `plan_out` writes down whichever plan actually ran, so a battle
-    worth repeating can be repeated and one worth arguing with can be edited.
-    A plan is written for one village, so the series plays that one and ends
-    at once on the other; `plan_name` is a plan shipped for both, loaded for
-    whichever village the series plays. Without a plan it plays whichever the game is on, and
-    in neither case does it sail: crossing is `ai_coc world --day` / `--night`.
+    The tactic is the settings file's `plans` for the village the game is on,
+    and `plan` overrides it for the run: a plan file, played with no call to
+    the AI, or `ai`, which asks each battle. `plan_out` writes down whichever
+    plan actually ran, so a battle worth repeating can be repeated and one worth
+    arguing with can be edited. A plan file is written for one village, so the
+    series plays that one and ends at once on the other. In no case does it sail:
+    crossing is `ai_coc world --day` / `--night`.
 
     `rounds` of 0 keeps going until it is stopped, which is what watching the
     loop play needs: a tactic is judged over a run of battles rather than one,
@@ -2891,10 +2917,10 @@ def attack(
     file that `ai_coc stop` writes, and the `claim` around this call is what
     marks the run as under way for anybody looking from outside.
     """
-    plan, world = _handed_plan(options)
+    config = ConfigStore().load()
+    chosen = _chosen_plans(options, config)
     before = _stars_since(options.since)
     adb = _controller(frames)
-    config = ConfigStore().load()
     # **Which village to play cannot be asked until one has painted.**
     # `_controller` is satisfied by a pid, so a run started right after a launch
     # reaches here with the loading screen still up — measured, one did so three
@@ -2911,7 +2937,7 @@ def attack(
     runner = AttackRunner(
         adb=adb,
         display=display,
-        world=world,
+        world=chosen.world,
         thresholds=options.minimums.over(config.thresholds),
         # One setting for both villages, because it is a share of whatever the
         # storages hold rather than an amount: the runner reads each village's
@@ -2920,9 +2946,10 @@ def attack(
         # The flag overrides it for one run, like the loot thresholds above.
         stop_at=config.stop_at if options.stop_at is None else options.stop_at,
         until_idle=options.until_idle,
-        ai=None if plan or options.plan_name else _planner(config),
-        plan=plan,
-        plan_name=options.plan_name,
+        ai=_planner(config) if chosen.asks else None,
+        plan=chosen.plan,
+        settled=chosen.settled,
+        fallbacks=chosen.fallbacks,
         should_stop=should_stop,
     )
     series = AttackSeries()
@@ -7536,11 +7563,11 @@ SIDE_NAMES: dict[MapSide, str] = {"A": "左上邊", "B": "右上邊", "C": "左�
 
 
 def _tile_notes(tactic: PlannedTactic) -> list[str]:
-    """How a plan naming tiles was placed on this frame: on its lattice, or the flat plan where none fit."""
+    """How a plan naming tiles was placed on this frame: on its lattice, or `plans.no_lattice` where none fit."""
     if tactic.lattice_gap is not None:
         return [
             f"計畫寫的是格子, 這張圖定不出格線 ({LATTICE_GAP_LINES[tactic.lattice_gap]}): "
-            "迴圈這時改打照螢幕位置寫的 dragon_balloon_top_left (原本的 flat), 圖上畫的就是它"
+            "迴圈這時改打照螢幕位置寫的 dragon_balloon_top_left, 圖上畫的就是它"
         ]
     if tactic.lattice is None:
         return []
@@ -7630,12 +7657,27 @@ def _draw_lattice(
     return report
 
 
+def _drawn_plan(value: str | None, world: World) -> tuple[str, AttackPlan | NightPlan]:
+    """What `draw --plan` names, as given and loaded; no `--plan` is the settings file's for `world`.
+
+    `ai` has no plan to draw, so the village's shipped default stands in.
+    """
+    if value is None:
+        value = getattr(ConfigStore().load().plans, world)
+    if plans.is_ai(value):
+        logger.info(
+            "%s asks the AI, which has no plan to draw; drawing the shipped default", value
+        )
+        return value, plans.default(world)
+    return value, plans.resolve(value)
+
+
 def draw(asked: DrawOptions, frames: FrameLog) -> DrawReport:
     """Draw a plan's steps and the pointing grid on one battle frame, off the disk alone.
 
-    No emulator, no settings file and no claim: it reads a frame, a plan and
-    for an attack run its `run.log`, and keeps the picture in this run's own
-    `frames/` as `drawn.png`.
+    No emulator and no claim: it reads a frame, a plan (the settings file's
+    where `--plan` is not given) and for an attack run its `run.log`, and keeps
+    the picture in this run's own `frames/` as `drawn.png`.
     """
     found = _before_drop(asked, frames.directory.parent)
     if found is None or (asked.on is not None and not asked.on.is_file()):
@@ -7654,12 +7696,12 @@ def draw(asked: DrawOptions, frames: FrameLog) -> DrawReport:
         report.grid = boundary_diamond(png)
     against: list[PlannedDrop] = []
     if asked.only in (None, "plan"):
-        plan = plans.called(asked.plan, asked.world)
-        report.plan, report.world = asked.plan, _PLAN_WORLD[type(plan)]
+        report.plan, plan = _drawn_plan(asked.plan, asked.world)
+        report.world = _PLAN_WORLD[type(plan)]
         report.tactic = planned_drops(plan, png, camera)
         if asked.against is not None:
             report.against = asked.against
-            against = planned_drops(plans.called(asked.against, report.world), png, camera).steps
+            against = planned_drops(plans.resolve(asked.against), png, camera).steps
     canvas = asked.on.read_bytes() if asked.on else png
     if asked.only == "lattice":
         return _draw_lattice(asked, report, png, canvas, frames)

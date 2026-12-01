@@ -227,14 +227,14 @@ class TestPlannedDrops:
 
     def test_every_step_of_a_tile_plan_is_what_the_runner_taps(self) -> None:
         """The top-right plan: its line laid by tile and its spells off the frame's own lattice, in both."""
-        plan = plans.named("dragon_balloon_top_right", "day")
+        plan = plans.resolve("dragon_balloon_top_right")
         assert isinstance(plan, AttackPlan)
         assert planned_drops(plan, DAY, DAY_CAMERA).tiles is not None
         assert len(self._played_as_drawn(plan)) == 9
 
     def test_every_step_of_the_haste_plan_is_what_the_runner_taps(self) -> None:
         """Its haste rows cast from the non-freeze cards as rage would."""
-        plan = plans.named("valkyrie_haste_top_right", "day")
+        plan = plans.resolve("valkyrie_haste_top_right")
         assert isinstance(plan, AttackPlan)
         steps = self._played_as_drawn(plan)
         assert [step.act for step in steps if step.act == "haste"] == ["haste"] * 3
@@ -273,7 +273,7 @@ class TestPlannedDrops:
     def test_the_builder_base_plan_is_what_the_runner_taps(self, name: str) -> None:
         """One row with no machine on it and one with: the machine's spot, then the three lanes."""
         frame = (FRAMES / f"{name}.png").read_bytes()
-        runner = _runner("night", plans.night_flat())
+        runner = _runner("night", plans.default_night())
         lanes: list[list[list[tuple[int, int]]]] = []
 
         def play(_bursts: list[list[tuple[int, int]]]) -> None:
@@ -284,15 +284,15 @@ class TestPlannedDrops:
                 runner._deploy_night(frame)
 
         bursts = _field_taps(frame, play)
-        machine, troops = planned_drops(plans.night_flat(), frame).steps
+        machine, troops = planned_drops(plans.default_night(), frame).steps
         assert lanes == [troops.lines]
-        assert troops.seconds == plans.night_flat().troops_after
+        assert troops.seconds == plans.default_night().troops_after
         assert machine.cards == len(bursts[:1])
         if bursts:
             assert bursts[0] == machine.at
 
     def test_a_plan_that_aims_its_machine_sends_it_there(self) -> None:
-        plan = plans.night_flat().model_copy(
+        plan = plans.default_night().model_copy(
             update={"hero_points": [ScreenPoint(x_pct=20, y_pct=40)]}
         )
         frame = (FRAMES / "night_countdown.png").read_bytes()
@@ -466,11 +466,11 @@ class TestDrawCommand:
         self, tmp_path: Path
     ) -> None:
         frame = FRAMES / "night_flat_reference.png"
-        named = self._draw(tmp_path, png=frame, world="night", plan="flat")
+        named = self._draw(tmp_path, png=frame, world="night", plan=None)
         assert named.world == "night"
         assert [step.act for step in named.tactic.steps] == ["machine", "troops"]
         written = tmp_path / "mine.json"
-        written.write_text(plans.night_flat().model_dump_json(), encoding="utf-8")
+        written.write_text(plans.default_night().model_dump_json(), encoding="utf-8")
         assert self._draw(tmp_path, png=frame, plan=str(written)).world == "night"
 
     def test_the_grid_or_the_plan_can_be_drawn_alone(self, tmp_path: Path) -> None:
@@ -553,8 +553,10 @@ class TestDrawCommand:
         written = tmp_path / "moved.json"
         written.write_text(json.dumps(moved), encoding="utf-8")
         frame = FRAMES / "battle_flat_reference.png"
-        report = self._draw(tmp_path, png=frame, plan=str(written), against="flat")
-        assert report.against == "flat"
+        report = self._draw(
+            tmp_path, png=frame, plan=str(written), against="dragon_balloon_top_right"
+        )
+        assert report.against == "dragon_balloon_top_right"
         plain = self._draw(tmp_path, png=frame, plan=str(written))
         assert len(commands.draw_text(report).splitlines()) == (
             len(commands.draw_text(plain).splitlines()) + 1
@@ -592,7 +594,7 @@ class TestDrawCli:
     def test_the_cameras_shift_reaches_the_command(self) -> None:
         asked = cli._parser().parse_args(["draw", "shot.png", "--camera", "0", "102"])
         assert tuple(asked.camera) == (0, 102)
-        assert cli._parser().parse_args(["draw", "shot.png"]).plan == "flat"
+        assert cli._parser().parse_args(["draw", "shot.png"]).plan is None
 
 
 class TestOpeningFrame:

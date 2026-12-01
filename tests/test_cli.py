@@ -343,7 +343,7 @@ class DispatchTests(unittest.TestCase):
             )
         assert attacked.call_args.args[1] is self.recorded.frames
         assert attacked.call_args.args[0] == AttackOptions(
-            plan=Path("a.json"),
+            plan="a.json",
             plan_out=Path("b.json"),
             minimums=LootOverrides(min_gold=0),
             rounds=0,
@@ -393,14 +393,15 @@ class DispatchTests(unittest.TestCase):
         assert stopped.value.code != 0
         opened.open.assert_not_called()
 
-    def test_a_plan_is_a_shipped_name_or_a_path(self) -> None:
-        for given, path, name in (("flat", None, "flat"), ("a.json", Path("a.json"), None)):
+    def test_a_plan_is_handed_on_as_given_and_omitted_is_none(self) -> None:
+        """A shipped name, a path and `ai` are told apart by `plans`, not by the parser."""
+        for given in ("dragon_balloon_top_right", "a.json", "ai", None):
             with patch.object(
                 commands, "attack", return_value=AttackRun(ending="repeat_done")
             ) as attacked:
-                _answer(_args("attack", "--plan", given), self.run)
-            options = attacked.call_args.args[0]
-            assert (options.plan, options.plan_name) == (path, name), given
+                flags = [] if given is None else ["--plan", given]
+                _answer(_args("attack", *flags), self.run)
+            assert attacked.call_args.args[0].plan == given, given
 
     def test_an_omitted_flag_is_none_rather_than_zero(self) -> None:
         """None keeps the file's value and zero takes a threshold out; the parser must not merge them."""
@@ -1127,7 +1128,7 @@ class JournalTests(unittest.TestCase):
 
     def test_a_round_line_carries_the_plan_it_played_in_a_shape_plan_takes_back(self) -> None:
         """The one record of which tactic each round played, on either village."""
-        played = [plans.flat(), plans.night_flat()]
+        played = [plans.default_day(), plans.default_night()]
         root = logging.getLogger()
         journal, level = logging_setup.Journal(self.run), root.level
         root.addHandler(journal)

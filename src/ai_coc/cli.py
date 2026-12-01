@@ -359,14 +359,14 @@ def _picture_flags(
     )
     drawer.add_argument(
         "--plan",
-        default="flat",
         metavar="名稱或路徑",
-        help=f"要畫的戰術：名稱（{'、'.join(plans.NAMES)}）或 JSON 路徑，跟 attack --plan 一樣；預設 flat",
+        help=f"要畫的戰術：名稱（{'、'.join(plans.NAMES)}）或 JSON 路徑，跟 attack --plan 一樣；"
+        "不給就畫 data/config.json 的 plans 給這個村莊的那一份 (設成 ai 的畫預設那份)",
     )
     drawer.add_argument(
         "--against",
         metavar="名稱或路徑",
-        help="另一份戰術，它跟 --plan 不一樣的落點用白色虛線畫出來當對照，例如拿提案對現在的 flat",
+        help="另一份戰術，它跟 --plan 不一樣的落點用白色虛線畫出來當對照，例如拿提案對現在的預設",
     )
     drawer.add_argument(
         "--on",
@@ -679,8 +679,9 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--plan",
         metavar="名稱或路徑",
-        help=f"照這份戰術打，完全不問 AI；給名稱（{'、'.join(plans.NAMES)}）就用遊戲停著那個村莊的那一份 (只寫了日世界的只打日世界)，"
-        "給 JSON 路徑就照那一份，它寫明是哪個村莊的，遊戲停在另一邊就不打；不給就每場問 AI",
+        help=f"這次改打這份戰術，不看 data/config.json 的 plans：給名稱（{'、'.join(plans.NAMES)}）或 JSON 路徑，"
+        "那份寫明是哪個村莊的，遊戲停在另一邊就不打；給 ai 就每場問 AI；"
+        "不給就打 plans 設給遊戲停著那個村莊的那一份",
     )
     run.add_argument("--plan-out", type=Path, help="把實際用的戰術寫成 JSON")
     run.add_argument(
@@ -912,8 +913,7 @@ def _answer(arguments: argparse.Namespace, run: RunLog) -> BaseModel | str:
     handlers: dict[str, Callable[[], BaseModel | str]] = {
         "attack": lambda: commands.attack(
             AttackOptions(
-                plan=None if a.plan is None or a.plan in plans.NAMES else Path(a.plan),
-                plan_name=a.plan if a.plan in plans.NAMES else None,
+                plan=a.plan,
                 plan_out=a.plan_out,
                 minimums=LootOverrides(
                     min_gold=a.min_gold, min_elixir=a.min_elixir, min_dark=a.min_dark

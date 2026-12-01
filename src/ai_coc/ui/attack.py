@@ -350,7 +350,7 @@ DEPLOY_ATTEMPTS = 5
 # already on the map's edge came back within two pixels of each other.
 SPOT_APART = 20
 # How near the spot a one-off card was just refused at a retry may sit before it
-# is the same refused ground. On a flat plan the heroes aim at the middle of the
+# is the same refused ground. On a written plan the heroes aim at the middle of the
 # troops' line, as the machine did too, so the retry ladder's first rung, that middle, sat
 # 20 px from the refused spot on three recorded rounds: refused again twice, and
 # each cost a retry of about three seconds before a push out landed. The one rung
@@ -456,7 +456,7 @@ CAMERA_SETTLE = 1.5
 # nobody is attacking.
 FLANK_ROOM = 110
 
-# How long the planner gets before the loop stops waiting and plays the flat
+# How long the planner gets before the loop stops waiting and plays the fallback
 # plan instead. The window it is measured against is the scout countdown,
 # because the call starts at the top of one — measured on a recorded run, the
 # opponent is read at 20:21:02 and the countdown ends at 20:21:31 — so a reply
@@ -466,7 +466,7 @@ FLANK_ROOM = 110
 # reading any number here as a deadline. `google-genai` allows three retries by
 # default through tenacity, backing off about 1, 2 and 4 s, so the wall clock
 # this permits is roughly four times itself and a timed-out call does not fail
-# fast — it fails slowly and then plays the flat plan. Measured with this at 30:
+# fast — it fails slowly and then plays the fallback plan. Measured with this at 30:
 # one call returned successfully after 145.2 s, by which point the battle it was
 # planning had been running unattended for nearly two minutes. It logged as an
 # ordinary reply, which is why nobody noticed the guard had not held;
@@ -475,7 +475,7 @@ FLANK_ROOM = 110
 # **The number is therefore a trade rather than a ceiling, and lowering it was
 # measured and rejected.** Swept over 37 recorded planning calls, five ran past
 # 20 s: 20.3, 20.5, 20.6, 21.2 and the 145.2. At 20 the first four stop
-# returning a plan at all — they abort, retry to about 83 s, and play flat,
+# returning a plan at all — they abort, retry to about 83 s, and play the fallback,
 # which is a longer stall inside the same countdown than the 21 s answer they
 # replace — while the one call that matters is still not caught. At 30 only the
 # 145.2 misses, and it would miss 20 as well.
@@ -1476,15 +1476,19 @@ class AttackRunner(ScreenRunner):
     until_idle: list[IdleRole] = Field(default_factory=list)
     max_skips: int = 20
     # Who to ask the one question the parsers cannot answer: how to attack. None
-    # is an ordinary answer, and the loop plays its flat plan.
+    # is an ordinary answer, and the loop plays its village's fallback plan.
     ai: GeminiClient | None = None
     # A plan settled before the run, which skips the Gemini call entirely. This is
     # what `--plan` fills, and it is how a hand-written tactic is replayed
     # exactly: the loop plays what it is given rather than asking for its own.
     # Each village plays only its own kind; `commands.attack` pairs them.
     plan: AttackPlan | NightPlan | None = None
-    # A plan by name (`--plan flat`), loaded into `plan` once the series reads its village.
-    plan_name: str | None = None
+    # What each village plays when the series was handed no plan and reads its
+    # village from the game: the settings file's `plans`, None asking `ai`.
+    settled: dict[World, AttackPlan | NightPlan | None] = Field(default_factory=dict)
+    # What a village plays where `ai` is not asked, cannot answer or fails: its
+    # configured plan, or the shipped default of one configured for `ai`.
+    fallbacks: dict[World, AttackPlan | NightPlan] = Field(default_factory=dict)
 
     _seen: LootOffer | None = PrivateAttr(default=None)
     # Whether the last frame `_scout` gave up on still had 下一個 on it, which
@@ -1936,8 +1940,7 @@ class AttackRunner(ScreenRunner):
         if self.world is None:
             logger.info("Playing the %s village, the one the game is on", here)
             self.world = here
-            if self.plan_name is not None:
-                self.plan = plans.named(self.plan_name, here)
+            self.plan = self.settled.get(here)
         return here != self.world
 
     def _wait_out_loading(self, again: bool) -> bool:
@@ -2083,8 +2086,18 @@ class AttackRunner(ScreenRunner):
         self.adb.back(self.display)
         time.sleep(RESULT_RETRY_DELAY)
 
+    def _fallback_day(self) -> AttackPlan:
+        """The home village's plan where `ai` is not asked or fails."""
+        plan = self.fallbacks.get("day")
+        return plan if isinstance(plan, AttackPlan) else plans.default_day()
+
+    def _fallback_night(self) -> NightPlan:
+        """The builder base's plan where `ai` is not asked or fails."""
+        plan = self.fallbacks.get("night")
+        return plan if isinstance(plan, NightPlan) else plans.default_night()
+
     def _plan(self, frame: bytes, rage_count: int, freeze_count: int) -> AttackPlan | None:
-        """The plan for this opponent: the one handed in, the AI's, or the flat default.
+        """The plan for this opponent: the one handed in, the AI's, or the village's fallback.
 
         Falling back to a written-out plan rather than to constants is what makes
         the default readable and editable; it began as the tactic the loop used
@@ -2095,7 +2108,7 @@ class AttackRunner(ScreenRunner):
             self._played = self.plan
             return self.plan
         if self.ai is None:
-            self._played = plans.flat()
+            self._played = self._fallback_day()
             return self._played
         try:
             plan = self.ai.generate_structured(
@@ -2105,8 +2118,10 @@ class AttackRunner(ScreenRunner):
                 PLAN_TIMEOUT,
             )
         except Exception:
-            logger.warning("Attack planning failed; falling back to the flat plan", exc_info=True)
-            self._played = plans.flat()
+            logger.warning(
+                "Attack planning failed; falling back to the configured plan", exc_info=True
+            )
+            self._played = self._fallback_day()
             return self._played
         # **Its timings are kept, and they used to be thrown away.** The reason
         # given was that a still frame says nothing about how long this machine
@@ -2817,11 +2832,11 @@ class AttackRunner(ScreenRunner):
         freezes = freeze_cards(frame, spells)
         rages = [x for x in spells if x not in freezes]
         rage_count = sum(card_count(frame, x) or RAGE_BOTTLES for x in rages)
-        # One apiece where the count is unreadable: the flat plan carries one
+        # One apiece where the count is unreadable: the default plan carries one
         # freeze point, and asking for eight points for a single bottle would
         # only spend the battle tapping empty ground.
         freeze_count = sum(card_count(frame, x) or 1 for x in freezes)
-        plan = self._plan(frame, rage_count, freeze_count) or plans.flat()
+        plan = self._plan(frame, rage_count, freeze_count) or self._fallback_day()
         # **The countdown is not waited out**: a drop during it starts the battle
         # there and then, and the boundary is already drawn. Measured 2026-09-26,
         # a siege machine put down with 8 秒 left had the battle clock at
@@ -2987,7 +3002,7 @@ class AttackRunner(ScreenRunner):
             # on the row itself says who is on which card.
             #
             # **`unknown` means every hero still in hand, not the next one.** A
-            # tactic that does not know the row — `plans.flat()` cannot, since
+            # tactic that does not know the row — a written plan cannot, since
             # it is written before any army is seen — has no way to name them
             # one at a time, and taking the next card for each such step sent
             # one hero and left the other two in their cards for the whole
@@ -3501,26 +3516,28 @@ class AttackRunner(ScreenRunner):
         return False
 
     def _night_plan(self, frame: bytes) -> NightPlan:
-        """The tactic for this opponent: the one handed in, the AI's, or the flat one written down.
+        """The tactic for this opponent: the one handed in, the AI's, or the village's fallback.
 
         A handed-in plan is played on every stage, since a written tactic cannot
         know which of the two bases it will meet.
 
-        The AI half stays although farming overrides it with `night_flat.json`:
-        the user wants both villages planned the same way.
+        The AI half stays although farming plays a written plan: the user wants
+        both villages planned the same way.
         """
         if isinstance(self.plan, NightPlan):
             logger.info("Playing the plan handed in: %s", self.plan.reason or "no reason given")
             self._played = self.plan
             return self.plan
         if self.ai is None:
-            self._played = plans.night_flat()
+            self._played = self._fallback_night()
             return self._played
         try:
             plan = self.ai.generate_structured(NIGHT_PROMPT, NightPlan, frame, PLAN_TIMEOUT)
         except Exception:
-            logger.warning("Night planning failed; falling back to the flat plan", exc_info=True)
-            self._played = plans.night_flat()
+            logger.warning(
+                "Night planning failed; falling back to the configured plan", exc_info=True
+            )
+            self._played = self._fallback_night()
             return self._played
         self._played = plan
         logger.info(
@@ -4012,7 +4029,7 @@ class AttackRunner(ScreenRunner):
         # no opponent above the thresholds, an army under `MIN_ARMY_RATIO`, the
         # attack menu not opening — and carried over, each of them would be
         # filed holding the previous round's plan. That is worse than no file:
-        # a `--plan` or flat-fallback series writes identical plans round
+        # a `--plan` or fallback series writes identical plans round
         # after round, so nothing downstream can tell a stale copy from a real
         # one. The storages and the stars are this round's for the same reason.
         self._played = None

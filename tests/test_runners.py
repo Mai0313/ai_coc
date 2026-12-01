@@ -666,14 +666,11 @@ class OpenAttackMenuTests(unittest.TestCase):
         night.assert_called_once_with(b"home")
         day.assert_not_called()
 
-    def test_a_plan_by_name_is_the_one_written_for_the_village_it_finds(self) -> None:
-        for here, plan in (("day", plans.flat()), ("night", plans.night_flat())):
+    def test_the_configured_plan_is_the_one_for_the_village_it_finds(self) -> None:
+        both = {"day": plans.default_day(), "night": plans.default_night()}
+        for here, plan in both.items():
             runner = AttackRunner(
-                adb=_adb(),
-                display=DISPLAY,
-                world=None,
-                thresholds=LootThresholds(),
-                plan_name="flat",
+                adb=_adb(), display=DISPLAY, world=None, thresholds=LootThresholds(), settled=both
             )
             assert not runner._elsewhere(here)
             assert runner.plan == plan, here
@@ -1171,7 +1168,7 @@ class HandedPlanTests(unittest.TestCase):
 
     def test_the_builder_base_plays_a_plan_handed_in(self) -> None:
         """It used to fall back to the flat plan whatever it was given."""
-        plan = plans.night_flat().model_copy(update={"troops_after": 9, "reason": "written"})
+        plan = plans.default_night().model_copy(update={"troops_after": 9, "reason": "written"})
         runner = AttackRunner(
             adb=_adb(),
             display=DISPLAY,
@@ -1540,7 +1537,7 @@ class DeploymentTests(unittest.TestCase):
             patch.object(
                 runner,
                 "_plan",
-                return_value=plans.flat().model_copy(
+                return_value=plans.default_day().model_copy(
                     update={"steps": [_step("troops", (37.5, 12), (14, 42))]}
                 ),
             ),
@@ -1568,7 +1565,7 @@ class DeploymentTests(unittest.TestCase):
             patch.object(attack, "card_groups", return_value=[[171], [557]]),
             patch.object(attack, "counted_cards", return_value=[]),
             patch.object(attack, "freeze_cards", return_value=[]),
-            patch.object(runner, "_plan", return_value=plans.flat()),
+            patch.object(runner, "_plan", return_value=plans.default_day()),
             patch.object(runner, "_frame", return_value=b"countdown"),
             patch.object(runner, "_wait_for_battle") as waited,
             patch.object(
@@ -2059,7 +2056,7 @@ class GameLeftTests(unittest.TestCase):
             patch.object(attack, "card_groups", return_value=[[171], [557]]),
             patch.object(attack, "counted_cards", return_value=[]),
             patch.object(attack, "freeze_cards", return_value=[]),
-            patch.object(runner, "_plan", return_value=plans.flat()),
+            patch.object(runner, "_plan", return_value=plans.default_day()),
             patch.object(runner, "_frame", return_value=b"battle"),
             patch.object(
                 runner,

@@ -80,6 +80,7 @@ from ai_coc.models import (
     HelperAction,
     HelperReport,
     LaunchReport,
+    PlanSettings,
     PressOutcome,
     RestartScope,
     SeriesEnding,
@@ -2148,26 +2149,50 @@ class AttackSeriesStopTests(unittest.TestCase):
         assert built.call_args.kwargs["should_stop"] is button
         assert len(rounds) == 1
 
-    def test_a_plan_by_name_asks_no_model_and_leaves_the_village_to_the_round(self) -> None:
+    def _plain_series(
+        self, options: AttackOptions, config: AppConfig
+    ) -> tuple[MagicMock, MagicMock]:
         runner = MagicMock(name="AttackRunner")
         runner.configure_mock(played=None, holding=None, capacity=None, cart=None)
         runner.run.return_value = AttackReport(outcome="no_opponent")
         with (
             patch.object(commands, "_controller", return_value=_adb()),
-            patch.object(commands.ConfigStore, "load", return_value=AppConfig()),
-            patch.object(commands, "_planner") as planner,
+            patch.object(commands.ConfigStore, "load", return_value=config),
+            patch.object(commands, "_planner", return_value="planner") as planner,
             patch.object(commands, "_settle_game", return_value=DISPLAY),
             patch.object(commands, "AttackRunner", return_value=runner) as built,
         ):
-            commands.attack(AttackOptions(plan_name="flat"), _frames(self), lambda: False)
+            commands.attack(options, _frames(self), lambda: False)
+        return planner, built
+
+    def test_the_configured_plans_ask_no_model_and_leave_the_village_to_the_round(self) -> None:
+        planner, built = self._plain_series(AttackOptions(), AppConfig())
         planner.assert_not_called()
         made = built.call_args.kwargs
-        assert (made["ai"], made["plan"], made["plan_name"], made["world"]) == (
-            None,
-            None,
-            "flat",
-            None,
-        )
+        assert (made["ai"], made["plan"], made["world"]) == (None, None, None)
+        both = {"day": plans.default_day(), "night": plans.default_night()}
+        assert (made["settled"], made["fallbacks"]) == (both, both)
+
+    def test_a_village_set_to_ai_asks_the_model_and_falls_back_to_the_shipped_default(
+        self,
+    ) -> None:
+        config = AppConfig(plans=PlanSettings(day="ai"))
+        planner, built = self._plain_series(AttackOptions(), config)
+        planner.assert_called_once()
+        made = built.call_args.kwargs
+        assert made["ai"] == "planner"
+        assert made["settled"] == {"day": None, "night": plans.default_night()}
+        assert made["fallbacks"]["day"] == plans.default_day()
+
+    def test_plan_ai_asks_for_both_villages_and_keeps_the_configured_fallbacks(self) -> None:
+        valkyrie = plans.resolve("valkyrie_haste_top_right")
+        config = AppConfig(plans=PlanSettings(day="valkyrie_haste_top_right"))
+        planner, built = self._plain_series(AttackOptions(plan="ai"), config)
+        planner.assert_called_once()
+        made = built.call_args.kwargs
+        assert (made["plan"], made["world"]) == (None, None)
+        assert made["settled"] == {"day": None, "night": None}
+        assert made["fallbacks"]["day"] == valkyrie
 
 
 class AttackSeriesAdapterFailureTests(unittest.TestCase):
@@ -3008,13 +3033,13 @@ class AttackSeriesStarsTests(unittest.TestCase):
                 AttackReport(outcome="took_loot", attacked=fought, stars=2),
                 AttackReport(outcome="took_loot", attacked=fought, stars=3),
             ],
-            AttackOptions(rounds=0, until_stars=3, plan_name="flat"),
+            AttackOptions(rounds=0, until_stars=3),
         )
         assert run.ending == "stars_won"
         assert [one.stars for one in run.rounds.root] == [1, None, 2]
         # The home village's result screen is the one read, so the series plays it.
         assert built.call_args.kwargs["world"] == "day"
-        assert built.call_args.kwargs["plan"] == plans.named("flat", "day")
+        assert built.call_args.kwargs["plan"] == plans.default_day()
 
     def test_the_stars_won_since_a_time_count_toward_the_goal(self) -> None:
         """A series started again after a loan or a stop plays only what is left."""
@@ -3374,21 +3399,44 @@ class RunPlumbingTests(unittest.TestCase):
     def test_the_plan_that_ran_is_written_where_it_was_asked_for(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "deep" / "plan.json"
-            commands._write_plan(path, plans.flat())
-            assert plans.load(path) == plans.flat()
-            commands._write_plan(None, plans.flat())
+            commands._write_plan(path, plans.default_day())
+            assert plans.load(path) == plans.default_day()
+            commands._write_plan(None, plans.default_day())
             commands._write_plan(Path(folder) / "never.json", None)
             assert not (Path(folder) / "never.json").exists()
 
     def test_a_handed_in_plan_names_its_own_village(self) -> None:
         """A written tactic is for one village, and the series plays that one."""
-        day = plans.PLAN_DIR / "dragon_balloon_top_left.json"
-        night = plans.PLAN_DIR / "night_flat.json"
-        plan, world = commands._handed_plan(AttackOptions(plan=day))
-        assert (isinstance(plan, AttackPlan), world) == (True, "day")
-        plan, world = commands._handed_plan(AttackOptions(plan=night))
-        assert (isinstance(plan, NightPlan), world) == (True, "night")
-        assert commands._handed_plan(AttackOptions()) == (None, None)
+        day = str(plans.PLAN_DIR / "dragon_balloon_top_left.json")
+        for given, world, kind in ((day, "day", AttackPlan), ("night_flat", "night", NightPlan)):
+            chosen = commands._chosen_plans(AttackOptions(plan=given), AppConfig())
+            assert (isinstance(chosen.plan, kind), chosen.world) == (True, world)
+        chosen = commands._chosen_plans(AttackOptions(), AppConfig())
+        assert (chosen.plan, chosen.world, chosen.asks) == (None, None, False)
+
+    def test_a_series_counting_stars_plays_the_home_villages_configured_plan(self) -> None:
+        config = AppConfig(plans=PlanSettings(day="valkyrie_haste_top_right.json"))
+        chosen = commands._chosen_plans(AttackOptions(until_stars=3), config)
+        assert (chosen.plan, chosen.world) == (plans.resolve("valkyrie_haste_top_right"), "day")
+        asking = commands._chosen_plans(
+            AttackOptions(until_stars=3), AppConfig(plans=PlanSettings(day="ai"))
+        )
+        assert (asking.plan, asking.world, asking.asks) == (None, "day", True)
+
+    def test_a_setting_naming_the_other_villages_plan_or_no_plan_is_an_error(self) -> None:
+        for wrong in (
+            PlanSettings(day="night_flat"),
+            PlanSettings(night="dragon_balloon_top_right"),
+        ):
+            with pytest.raises(ValueError, match="plan"):
+                commands._chosen_plans(AttackOptions(), AppConfig(plans=wrong))
+        with pytest.raises(FileNotFoundError, match=r"plans\.day"):
+            commands._chosen_plans(AttackOptions(), AppConfig(plans=PlanSettings(day="nope")))
+
+    def test_a_plan_file_is_played_whatever_the_settings_say(self) -> None:
+        broken = AppConfig(plans=PlanSettings(day="nope", night="dragon_balloon_top_right"))
+        chosen = commands._chosen_plans(AttackOptions(plan="night_flat"), broken)
+        assert (chosen.plan, chosen.world) == (plans.default_night(), "night")
 
     def test_a_misedited_plan_reports_only_its_own_villages_errors(self) -> None:
         """Listing the other plan's missing fields reads as if this one needed them too."""

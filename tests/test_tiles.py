@@ -17,6 +17,7 @@ from ai_coc.models import (
     Lattice,
     FrameLog,
     TileSpan,
+    AppConfig,
     TileFlank,
     TilePoint,
     AttackPlan,
@@ -51,7 +52,7 @@ RED = (FRAMES / "battle_red_scenery.png").read_bytes()
 DAY = (FRAMES / "battle_flat_reference.png").read_bytes()
 NIGHT = (FRAMES / "night_flat_reference.png").read_bytes()
 DAY_CAMERA = (0, 102)
-TOP_RIGHT = plans.named("dragon_balloon_top_right", "day")
+TOP_RIGHT = plans.resolve("dragon_balloon_top_right")
 
 
 def _lattice(png: bytes) -> Lattice:
@@ -92,7 +93,7 @@ class TestPlanFile:
         ]  # fmt: skip
 
     def test_the_valkyrie_plan_names_side_b_from_j10_to_j30_and_casts_haste(self) -> None:
-        plan = plans.named("valkyrie_haste_top_right", "day")
+        plan = plans.resolve("valkyrie_haste_top_right")
         assert isinstance(plan, AttackPlan)
         assert plan.tile_span == TileSpan(side="B", start=10, end=30)
         assert [len(step.at) for step in plan.acts("haste")] == [4, 4, 3]
@@ -101,11 +102,12 @@ class TestPlanFile:
         assert ("siege", 5) in _clock(plan)
         assert [at for act, at in _clock(plan) if act == "haste"] == [0, 5, 10]
 
-    def test_flat_is_a_name_for_the_dragon_plan_and_the_screen_plan_names_no_tile(self) -> None:
-        """One file, not a second copy; a battle with no lattice needs a plan in screen points."""
-        assert "flat" in plans.NAMES
-        assert plans.flat() == TOP_RIGHT == plans.named("flat", "day")
-        assert plans.named("flat", "night") == plans.night_flat()
+    def test_a_shipped_name_is_a_file_and_the_screen_plan_names_no_tile(self) -> None:
+        """No name stands for another file; a battle with no lattice needs a plan in screen points."""
+        assert "flat" not in plans.NAMES
+        assert {"dragon_balloon_top_right", "night_flat"} <= set(plans.NAMES)
+        assert plans.default_day() == TOP_RIGHT == plans.resolve("dragon_balloon_top_right.json")
+        assert plans.default_night() == plans.resolve("night_flat")
         assert not plans.no_lattice().tiled
         assert plans.no_lattice().tile_span is None
 
@@ -144,14 +146,23 @@ class TestPlanFile:
 
     def test_a_name_written_for_the_home_village_alone_plays_it(self) -> None:
         """`--plan dragon_balloon_top_right` on the builder base ends the series rather than loading a missing file."""
-        assert plans.both("flat")
-        assert not plans.both("dragon_balloon_top_right")
-        assert plans.named("dragon_balloon_top_right", "night") == TOP_RIGHT
-        assert commands._handed_plan(AttackOptions(plan_name="dragon_balloon_top_right")) == (
-            TOP_RIGHT,
-            "day",
+        chosen = commands._chosen_plans(
+            AttackOptions(plan="dragon_balloon_top_right"), AppConfig()
         )
-        assert commands._handed_plan(AttackOptions(plan_name="flat")) == (None, None)
+        assert (chosen.plan, chosen.world) == (TOP_RIGHT, "day")
+
+    def test_a_name_is_read_with_or_without_json_and_a_path_when_no_name_fits(
+        self, tmp_path: Path
+    ) -> None:
+        assert plans.resolve("night_flat") == plans.resolve("night_flat.json")
+        written = tmp_path / "mine.json"
+        written.write_text(TOP_RIGHT.model_dump_json(), encoding="utf-8")
+        assert plans.resolve(str(written)) == TOP_RIGHT
+        with pytest.raises(FileNotFoundError, match="night_flat"):
+            plans.resolve("nothing_here")
+        assert plans.is_ai("ai")
+        assert plans.is_ai("AI")
+        assert not plans.is_ai("night_flat")
 
 
 class TestSideRed:
