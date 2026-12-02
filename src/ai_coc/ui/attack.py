@@ -8,11 +8,14 @@ still have been paid for. Screen reading is `parsers.scout` instead.
 
 from __future__ import annotations
 
+import os
 import math
 import time
 from typing import TYPE_CHECKING
 import logging
+from pathlib import Path
 import itertools
+from contextlib import suppress
 from collections import Counter
 
 from pydantic import Field, PrivateAttr
@@ -32,6 +35,7 @@ from ai_coc.models import (
     AttackPlan,
     AttackStep,
     CartReport,
+    ScreenKept,
     PlannedDrop,
     ScreenPoint,
     AttackReport,
@@ -39,6 +43,7 @@ from ai_coc.models import (
     AttackOutcome,
     PlannedTactic,
     LootThresholds,
+    ScreensSummary,
     StorageCapacity,
     ThresholdWaiver,
 )
@@ -1410,6 +1415,38 @@ def _night_steps(
 OPENING_FRAME = "opening"
 OPENING_LINE = "The first drop follows %s.png, the camera %s off where the battle opened"
 
+# External dataset screen-capture sidecar and upper bound on filename probing.
+WORLDS_TSV = "worlds.tsv"
+SCREEN_SEQ_ATTEMPTS = 10_000
+
+
+def _existing_world_stems(worlds_path: Path) -> set[str]:
+    """Read stems already recorded in `worlds.tsv` so new frames never reuse one."""
+    if not worlds_path.exists():
+        return set()
+    stems: set[str] = set()
+    with worlds_path.open("r", encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            stem = line.strip().partition("\t")[0]
+            if stem:
+                stems.add(stem)
+    return stems
+
+
+def _append_world_entry(worlds_path: Path, stem: str, world: World) -> None:
+    r"""Append one headerless UTF-8 LF `<stem>\\t<day|night>\\n` line to `worlds.tsv`."""
+    leading = ""
+    if worlds_path.exists():
+        with worlds_path.open("rb") as handle:
+            size = handle.seek(0, os.SEEK_END)
+            if size > 0:
+                handle.seek(size - 1)
+                if handle.read(1) != b"\n":
+                    leading = "\n"
+    with worlds_path.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(f"{leading}{stem}\t{world}\n")
+
+
 PLAN_PROMPT = PROMPTS["attack_plan"]
 # The builder base gets its own, because most of the home village's prompt is
 # about things that do not exist there: spells, their two clocks, and each
@@ -1489,6 +1526,14 @@ class AttackRunner(ScreenRunner):
     # What a village plays where `ai` is not asked, cannot answer or fails: its
     # configured plan, or the shipped default of one configured for `ai`.
     fallbacks: dict[World, AttackPlan | NightPlan] = Field(default_factory=dict)
+    # External dataset folder for pre-drop battle PNGs and `worlds.tsv`; None disables it.
+    screens: Path | None = None
+    screen_prefix: str = ""
+
+    _screens_day: int = PrivateAttr(default=0)
+    _screens_night: int = PrivateAttr(default=0)
+    _screens_unwritten: int = PrivateAttr(default=0)
+    _screen_seq: int = PrivateAttr(default=0)
 
     _seen: LootOffer | None = PrivateAttr(default=None)
     # Whether the last frame `_scout` gave up on still had 下一個 on it, which
@@ -1609,6 +1654,17 @@ class AttackRunner(ScreenRunner):
     def since_cart(self) -> int | None:
         """Builder base battles since that trip, whose elixir waits in the cart; None before the first."""
         return self._since_cart
+
+    def screens_summary(self) -> ScreensSummary | None:
+        """Counts of pre-drop battle screens written to `self.screens`, or None when disabled."""
+        if self.screens is None:
+            return None
+        return ScreensSummary(
+            folder=self.screens,
+            day=self._screens_day,
+            night=self._screens_night,
+            unwritten=self._screens_unwritten,
+        )
 
     @property
     def _ceiling(self) -> StorageCapacity:
@@ -2348,6 +2404,81 @@ class AttackRunner(ScreenRunner):
             return
         logger.info(OPENING_LINE, OPENING_FRAME, self._panned)
 
+    def _write_screen_png(
+        self, folder: Path, prefix: str, taken: set[str], frame: bytes
+    ) -> Path | None:
+        """Write `frame` to the next unused `<prefix>-<NNNN>.png`, never overwriting existing files."""
+        for _ in range(SCREEN_SEQ_ATTEMPTS):
+            self._screen_seq += 1
+            stem = f"{prefix}-{self._screen_seq:04d}"
+            if stem in taken:
+                continue
+            candidate = folder / f"{stem}.png"
+            created = False
+            try:
+                with candidate.open("xb") as handle:
+                    created = True
+                    handle.write(frame)
+            except FileExistsError:
+                continue
+            except OSError:
+                if created:
+                    with suppress(OSError):
+                        candidate.unlink()
+                logger.warning("Attack screen %s would not write", candidate, exc_info=True)
+                return None
+            return candidate
+        logger.warning(
+            "No free attack screen name under %s after %d attempts", folder, SCREEN_SEQ_ATTEMPTS
+        )
+        return None
+
+    def _keep_screen(self, frame: bytes, world: World, stage: int | None = None) -> None:
+        """Keep one pre-drop battle screen in `self.screens` and record it in `worlds.tsv` and the journal."""
+        if self.screens is None:
+            return
+        folder = self.screens
+        worlds_path = folder / WORLDS_TSV
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            taken = _existing_world_stems(worlds_path)
+        except OSError:
+            self._screens_unwritten += 1
+            logger.warning("Screen folder %s is not writable", folder, exc_info=True)
+            return
+        prefix = (
+            self.screen_prefix
+            or (self.adb.frames.directory.parent.name if self.adb.frames is not None else "")
+            or "attack"
+        )
+        path = self._write_screen_png(folder, prefix, taken, frame)
+        if path is None:
+            self._screens_unwritten += 1
+            return
+        try:
+            _append_world_entry(worlds_path, path.stem, world)
+        except OSError:
+            with suppress(OSError):
+                path.unlink()
+            self._screens_unwritten += 1
+            logger.warning(
+                "Failed to update %s; removed %s to keep worlds.tsv consistent",
+                worlds_path,
+                path,
+                exc_info=True,
+            )
+            return
+        if world == "day":
+            self._screens_day += 1
+        else:
+            self._screens_night += 1
+        logger.info(
+            "Kept %s screen %s",
+            world,
+            path,
+            extra={"journal": ScreenKept(frame=path, world=world, stage=stage)},
+        )
+
     def _spread_troops(
         self, troops: list[int], anchors: tuple[tuple[int, int], ...], pushed: int
     ) -> list[tuple[int, int]]:
@@ -2819,6 +2950,7 @@ class AttackRunner(ScreenRunner):
         if not groups:
             logger.warning("No cards found on the battle row; nothing to deploy")
             return
+        self._keep_screen(frame, "day")
         # The first group is the troops the attack is built on. Of what follows,
         # spells are held back for the village itself; `xN` is what separates
         # them, since spells carry a count and heroes and the siege machine do
@@ -3593,7 +3725,8 @@ class AttackRunner(ScreenRunner):
         first, so a group index would be wrong in one of the two — but the `xN`
         corner means the same thing in both, and only troops carry one.
         """
-        frame = self._settle_camera(self._settle_zoom(frame))
+        zoomed = self._settle_zoom(frame)
+        frame = self._settle_camera(zoomed)
         groups = card_groups(frame)
         if not groups:
             logger.warning("No cards found on the battle row; nothing to deploy")
@@ -3617,6 +3750,10 @@ class AttackRunner(ScreenRunner):
         if not troops:
             logger.warning("Every card on the row reads as a machine; nothing to spread")
             return None
+        # Stage 2 opens with a surviving machine preselected, so `_settle_camera`'s
+        # drag deploys it before `frame` is captured; `zoomed` is already pinched
+        # out after the transition and guaranteed to precede any drop.
+        self._keep_screen(frame if stage == 0 else zoomed, "night", stage=stage + 1)
         plan = self._night_plan(frame)
         anchors, _ = self._flank(frame, plan)
         pushed = 0

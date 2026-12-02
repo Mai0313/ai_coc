@@ -1427,6 +1427,10 @@ class AttackOptions(BaseModel):
     # flags and plays only what is left.
     until_stars: int = 0
     since: datetime | None = None
+    # External dataset folder to keep each battle's pre-drop frame and its
+    # `worlds.tsv` entry; None keeps nothing there. Independent of `--debug`
+    # and `frames/opening.png`.
+    screens: Path | None = None
 
 
 class AttackSeries(RootModel[list[AttackReport]]):
@@ -1466,11 +1470,25 @@ SeriesEnding = Literal[
 ]
 
 
+class ScreensSummary(BaseModel):
+    """Pre-drop battle screens kept in an external dataset folder during one `attack` run."""
+
+    folder: Path
+    day: int = 0
+    night: int = 0
+    unwritten: int = 0
+
+    @property
+    def saved(self) -> int:
+        return self.day + self.night
+
+
 class AttackRun(BaseModel):
     """What one `attack` command answers: how the series ended, and every round it played."""
 
     ending: SeriesEnding
     rounds: AttackSeries = Field(default_factory=AttackSeries)
+    screens: ScreensSummary | None = None
 
 
 class ScoutOptions(BaseModel):
@@ -2863,6 +2881,15 @@ class ScoutKept(BaseModel):
     gold: int | None = None
 
 
+class ScreenKept(BaseModel):
+    """One pre-drop battle frame `ai_coc attack --screens` kept: the file, its village, and the builder base stage."""
+
+    event: Literal["screen"] = "screen"
+    frame: Path
+    world: World
+    stage: int | None = None
+
+
 # What a run that stood down on another device's login answered before the
 # stand-downs became reports, kept to read those journal lines back.
 SESSION_TAKEN_SENTENCE = "另一部裝置登入了這個帳號,沒有把登入搶回來"
@@ -3049,7 +3076,7 @@ class Warned(BaseModel):
     trace: str | None = None
 
 
-JournalEvent = RunStarted | RunEnded | LockEvent | RoundEvent | ScoutKept | Warned
+JournalEvent = RunStarted | RunEnded | LockEvent | RoundEvent | ScoutKept | ScreenKept | Warned
 
 
 # How much to tear down before bringing the game back up. `none` is the ordinary
