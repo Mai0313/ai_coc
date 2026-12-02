@@ -339,6 +339,8 @@ class DispatchTests(unittest.TestCase):
                     "a.json",
                     "--plan-out",
                     "b.json",
+                    "--screens",
+                    "screens_dir",
                 ),
                 self.recorded,
             )
@@ -350,6 +352,7 @@ class DispatchTests(unittest.TestCase):
             rounds=0,
             stop_at=0,
             until_idle=["builder", "lab"],
+            screens=Path("screens_dir"),
         )
 
     def test_until_idle_watches_what_it_names_and_both_when_it_names_none(self) -> None:
@@ -414,6 +417,7 @@ class DispatchTests(unittest.TestCase):
         assert options == AttackOptions()
         assert options.minimums == LootOverrides()
         assert options.stop_at is None
+        assert options.screens is None
         assert not attacked.call_args.args[1].recording
 
     def test_donate_carries_its_own_options(self) -> None:

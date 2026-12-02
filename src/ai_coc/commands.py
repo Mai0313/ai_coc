@@ -185,6 +185,7 @@ from ai_coc.models import (
     HelperCooldown,
     JournalConfirm,
     LootThresholds,
+    ScreensSummary,
     BuildingsReport,
     DecisionOutcome,
     GivebackOutcome,
@@ -2496,12 +2497,27 @@ def _cart_level(cart: CartReport) -> int | None:
     return cart.held if cart.outcome == "locked_holding" else None
 
 
+def _screens_lines(screens: ScreensSummary) -> list[str]:
+    """Summary lines appended to `attack_text` when `--screens` was given."""
+    lines = [
+        f"存了 {screens.saved} 張開局畫面 (日 {screens.day}, 夜 {screens.night}) 到 {screens.folder}"
+    ]
+    if screens.unwritten:
+        lines.append(f"有 {screens.unwritten} 張沒寫進去")
+    return lines
+
+
 def attack_text(run: AttackRun) -> str:
     """What `attack` prints: its series as the farming report writes it, or how it ended without a village."""
     village = farmed(run.rounds, run.ending)
-    if village is None:
-        return f"一輪都沒有讀到是哪個村莊, 一場也沒打; {ENDING_LINES[run.ending]}"
-    return farmed_text(village)
+    body = (
+        f"一輪都沒有讀到是哪個村莊, 一場也沒打; {ENDING_LINES[run.ending]}"
+        if village is None
+        else farmed_text(village)
+    )
+    if run.screens is None:
+        return body
+    return "\n".join([body, *_screens_lines(run.screens)])
 
 
 def farmed_text(village: FarmedVillage) -> str:
@@ -2973,6 +2989,8 @@ def attack(
         plan=chosen.plan,
         settled=chosen.settled,
         fallbacks=chosen.fallbacks,
+        screens=options.screens,
+        screen_prefix=frames.directory.parent.name or "attack",
         should_stop=should_stop,
     )
     series = AttackSeries()
@@ -3031,7 +3049,11 @@ def attack(
     if ending == "repeat_done" and should_stop():
         logger.info("Stop requested; ending the series after %d round(s)", len(series.root))
         ending = "stopped"
-    return AttackRun(ending=ending, rounds=series)
+    return AttackRun(
+        ending=ending,
+        rounds=series,
+        screens=runner.screens_summary() if options.screens is not None else None,
+    )
 
 
 # Why a `dataset scout` run ended, for the person or agent reading its answer.

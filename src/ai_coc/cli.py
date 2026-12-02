@@ -725,6 +725,13 @@ def _parser() -> argparse.ArgumentParser:
         help="跟 --until-stars 一起給：這個時間起開跑的日世界進攻已經讀到的星數也算進去，ISO 格式；"
         "中斷後用同一行指令開回去就只打剩下的",
     )
+    run.add_argument(
+        "--screens",
+        type=Path,
+        default=None,
+        metavar="資料夾",
+        help="把日夜每場下兵前的乾淨畫面跟 worlds.tsv 存到這個外部資料夾，跟 --debug 和 opening.png 分開",
+    )
     # Omitted means "whatever the config file says". Three zeros is how a run
     # being studied gets back to attacking the first opponent it is shown.
     for flag, resource in (("gold", "金幣"), ("elixir", "聖水"), ("dark", "黑水")):
@@ -931,6 +938,7 @@ def _answer(arguments: argparse.Namespace, run: RunLog) -> BaseModel | str:
                 until_idle=[] if a.until_idle is None else a.until_idle or ["builder", "lab"],
                 until_stars=a.until_stars,
                 since=a.since,
+                screens=a.screens,
             ),
             run.frames,
         ),

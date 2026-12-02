@@ -93,12 +93,15 @@ ai_coc attack --plan ai            # 不管 `plans` 怎麼設, 這次每場問 G
 ### 收訓練資料
 
 ```bash
+ai_coc attack --repeat 0 --screens D:/dataset/screens              # 日夜兩個世界: 正常打資源時順便把每場下兵前的開局畫面 (含夜世界第二階段) 存進自己的資料夾並維護 `worlds.tsv`, 零額外成本
 ai_coc dataset scout --dir D:/dataset/scout --count 200            # 只在日世界: 每個對手的偵察畫面存一張到自己的資料夾 (哪個磁碟都行) 就按下一個, 一場都不打
 ai_coc dataset scout --dir D:/dataset/scout --count 200 --keep-gold 2000000  # 同上; 再搜一次金幣會低於 200 萬就先停
 ai_coc dataset icons --dir D:/dataset/icons                        # 從遊戲自己的檔案切出日夜兩個世界每張戰鬥卡片的圖
 ai_coc dataset buildings --dir D:/dataset/buildings                # 從遊戲自己的檔案切出日夜兩個世界每棟建築在地圖上的樣子, 每一級的每種外觀
 ai_coc dataset bubbles --dir D:/dataset/bubbles                    # 從遊戲自己的檔案切出建築頭上的採集器與提示氣泡圖
 ```
+
+`attack --screens` 搭在正常打資源上, 日夜兩個世界都能用, 不多拍截圖、不多花金幣或時間, 也跟 `--debug` 和 `--shot-every` 獨立。每場下兵前鏡頭拉遠後的畫面 (日世界以及夜世界第一、二階段) 會存成 1600x900 無損 `<執行目錄>-0001.png` 放進指定資料夾, 不會覆蓋既有檔案, 同時維護同層的 `worlds.tsv` (`<stem>\t<day|night>`) 讓兩個世界共用同一個資料夾, 每張記進 `~/.ai_coc/runs.jsonl`, 結束時印出張數摘要; 寫檔失敗只記 warning, 不中斷打資源。
 
 `dataset scout` 每張都是完整的 1600x900 偵察畫面, 無損, 等戰利品面板畫完才拍, 存成 `<執行目錄>-0001.png` 一路編號放進 `--dir` (一定要給)。每張在 `~/.ai_coc/runs.jsonl` 也有一行, 寫著路徑跟對手的戰利品。每按一次下一個都要付一次金幣搜尋費, `--keep-gold` 是這一趟守住的底線。偵察倒數萬一跑完, 開打的那一場不出兵, 等它打完再回營。加 `--yield` 就跟打資源一樣是可以借走的背景工作。
 
