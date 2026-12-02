@@ -52,4 +52,4 @@ uv run --no-sync python .agents/skills/skill-evals/scripts/evals.py grade <resul
 - **The scenarios follow the skills.** A change to `takeover`, `upgrades` or `share-emulator` that adds or changes a decision an agent could get wrong adds a scenario for it, or updates the one whose check pins it, in the same PR, and runs it as above; a rule that only moved gets its anchors updated.
 - `tests/test_skill_evals.py` stages every scenario, checks its anchors and replies, and runs the stand-in and the grader.
 
-Left out of the first set: buying through the build panel end to end and the five-minute prep, which need one coherent recorded frame sequence from a live upgrade; the night builder's pick; and the other skills.
+Left out of the first set: buying through the build panel end to end and the five-minute prep, which need one coherent recorded frame sequence from a live upgrade; and the other skills.

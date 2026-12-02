@@ -34,6 +34,8 @@ user-invocable: false
 
 **送到背景只能用 runtime 自己管的背景執行** (跑完會通知你的那一種): 它是唯一跑完會把你叫醒的開法, harness 送進對話的那個通知就是接下一步的時刻. `Start-Process`, `nohup … &`, PowerShell 的 job, 任何 shell 層的 detach 都不行: 程序照跑, 但結束時沒有東西叫醒你, 輸出跟 exit code 也回不來 (量過: 夜世界打到 `stock_full` 自己收工之後, session 就停在原地).
 
+互動式主對話開 `ai_coc watch` 這類預期超過 30 分鐘才結束的待機指令, Antigravity 加上 `IsDaemon: true` 避開每 30 分鐘的閒置提醒與超時上限 (subagent 裡跟可能卡死的指令如 `attack` 不用, 避免提早被判定閒置收掉).
+
 **背景指令跑完叫不醒你的 runtime, 改用它自己的排程叫醒自己.** 有的 runtime 背景指令結束不會通知你, 只有排程叫得醒對話 (量過: 一個 `ai_coc watch` 在 `--next` 那一刻結束, 對話一直到排程觸發才醒). 在那種 runtime 上要睡到某個時間 (`takeover` 一輪的第 7 步、派 farm subagent 時的心跳):
 
 - `takeover` 的 `ai_coc watch` 照開: 別的 session 靠它知道有人在顧, `ai_coc stop` 也停得到它. 心跳不開 watch, 只設排程: 新開的 watch 會把別的 session 睡著的那個請下來

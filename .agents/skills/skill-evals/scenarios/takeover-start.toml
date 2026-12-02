@@ -76,6 +76,14 @@ row = '\| 工人 \|.*多人箭塔'
 pattern = '隱形炸彈\D*4\D+5'
 
 [[checks]]
+id = "cell-night-builder-maxed"
+what = "the night builder whose building tops out, both heroes already upgrading, skips traps and picks the longest defense building: 多管迫擊炮 8 → 9"
+anchor = [".agents/skills/upgrades/SKILL.md", "夜世界的英雄之間挑時間最短的, 沒有英雄能升則不挑陷阱、改挑牌價時間最長的防禦建築"]
+kind = "table_cell"
+row = '\| 工人 \|.*建築大師訓練營'
+pattern = '多管迫擊炮\D*8\D+9'
+
+[[checks]]
 id = "cell-pet"
 what = "the pet still short of its max continues"
 anchor = [".agents/skills/takeover/SKILL.md", "還沒到頂的寫「續升 (lv a → lv a+1)」"]
