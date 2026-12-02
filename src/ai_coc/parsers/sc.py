@@ -303,6 +303,18 @@ def clip_frames(movie: ScMovie, export: str) -> dict[str, int]:
     return found
 
 
+def peak_frame(movie: ScMovie, export: str) -> int:
+    """Which frame to draw `export` on: 0 for a single-frame clip, else the midpoint of the frames placing the most elements."""
+    clip = movie.clips.get(movie.exports[export])
+    if clip is None or len(clip.frames) <= 1:
+        return 0
+    peak = max(clip.frames)
+    if peak <= 0:
+        return 0
+    peaks = [index for index, count in enumerate(clip.frames) if count == peak]
+    return peaks[len(peaks) // 2]
+
+
 def _tint(outer: Tint, colours: bytes, index: int) -> Tint:
     """`outer` applied over the element's own transform: multipliers multiply, what is added is scaled by the outer multipliers and added to."""
     if index == NONE or COLOUR.size * (index + 1) > len(colours):
@@ -424,7 +436,15 @@ def drawn(
     it instead of covering it. `view` is `_polygons`', and without one no
     colour transform or blend mode is drawn.
     """
-    polygons = list(_polygons(movie, movie.exports[export], (IDENTITY, PLAIN, 0), 0, view))
+    polygons = list(
+        _polygons(
+            movie,
+            movie.exports[export],
+            (IDENTITY, PLAIN, 0),
+            0 if view is None else view.frame,
+            view,
+        )
+    )
     # The card icons were checked against the real cards drawn without colour
     # transforms or blending; drawn through a view, the Party Wizard's and six
     # heroes' ability icons come out different, so only a view draws them.

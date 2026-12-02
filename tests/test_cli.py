@@ -58,6 +58,7 @@ MINIMAL: dict[str, list[str]] = {
     "dataset-scout": ["--dir", "scout"],
     "dataset-icons": ["--dir", "icons"],
     "dataset-buildings": ["--dir", "buildings"],
+    "dataset-bubbles": ["--dir", "bubbles"],
     "stop": [],
     "giveback": [],
     "hold": [],
@@ -119,7 +120,7 @@ class ParserTests(unittest.TestCase):
             _parser().parse_args(["scout"])
 
     def test_every_dataset_sub_command_needs_a_folder(self) -> None:
-        for name in ("dataset-scout", "dataset-icons", "dataset-buildings"):
+        for name in ("dataset-scout", "dataset-icons", "dataset-buildings", "dataset-bubbles"):
             with patch("sys.stderr", new_callable=io.StringIO) as err, pytest.raises(SystemExit):
                 _args(name)
             assert "--dir" in err.getvalue(), name
@@ -589,6 +590,7 @@ class DispatchTests(unittest.TestCase):
             patch.object(commands, "giveback", return_value=""),
             patch.object(commands, "watch", return_value=""),
             patch.object(commands, "gamedata", return_value=""),
+            patch.object(commands, "bubbles", return_value="") as bubbled,
             patch.object(commands, "search", return_value=""),
             patch.object(commands, "claim") as claimed,
             patch("sys.stdout", new_callable=io.StringIO),
@@ -599,9 +601,13 @@ class DispatchTests(unittest.TestCase):
             _run_command(_args("watch", "--next", "2026-10-12T23:10"), self.run)
             # It reads the game's files over ADB, never the screen.
             _run_command(_args("gamedata", "--refresh"), self.run)
+            _run_command(_args("dataset-bubbles", "--dir", "bubbles"), self.run)
             # It reads the files `gamedata`, `status` and `export` kept.
             _run_command(_args("search", "箭塔"), self.run)
             claimed.assert_not_called()
+            bubbled.assert_called_once_with(
+                models.BubblesOptions(folder=Path("bubbles")), self.run.frames
+            )
             _run_command(_args("world", "--night"), self.run)
             claimed.assert_called_once()
 

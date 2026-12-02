@@ -3327,7 +3327,7 @@ class ScTexture(BaseModel):
 
 
 class ScView(BaseModel):
-    """How to draw an export: the frame each named child clip plays (any other plays its first) and the named children left out.
+    """How to draw an export: which frame the root clip plays, the frame each named child clip plays (any other plays its first), and the named children left out.
 
     Drawn with one, every child clip is drawn, however long, with its colour
     transform and blend mode; without one a child clip of
@@ -3335,6 +3335,7 @@ class ScView(BaseModel):
     drawn, as the card icons were checked.
     """
 
+    frame: int = 0
     frames: dict[str, int] = Field(default_factory=dict)
     hidden: tuple[str, ...] = ()
 
@@ -3422,7 +3423,7 @@ class IconsReport(BaseModel):
 # What a picture of `ai_coc dataset buildings` shows. Only `building` is meant
 # as a detector's class; the others are drawn as clutter and backgrounds.
 ArtKind = Literal["building", "wall", "trap", "obstacle", "decoration", "ground"]
-# The tables `dataset buildings` names its pictures from.
+# The tables `dataset buildings` and `dataset bubbles` name their pictures from.
 ArtTable = Literal[
     "buildings",
     "traps",
@@ -3432,6 +3433,7 @@ ArtTable = Literal[
     "weapons",
     "special_abilities",
     "seasonal_defense_archetypes",
+    "resources",
 ]
 # The look a picture shows of its class: `base` is every named layer on its first
 # frame; `turretNN` one of the turret's 16 directions, `empty` / `half` / `full`
@@ -3557,6 +3559,76 @@ class BuildingsReport(BaseModel):
     folder: Path | None = None
     classes: dict[str, int] = Field(default_factory=dict)
     images: dict[str, int] = Field(default_factory=dict)
+    missing: list[str] = Field(default_factory=list)
+
+
+# Which village an overhead bubble belongs to (`shared` appears on both).
+BubbleWorld = Literal["day", "night", "shared"]
+# What an overhead bubble of `ai_coc dataset bubbles` signals over a building.
+BubbleKind = Literal["collector", "marker", "notice", "event", "bar", "text_bubble"]
+
+
+class BubbleSpec(BaseModel):
+    """One overhead bubble `dataset bubbles` draws: where it is filed, its names, the sprite file and export drawing it, and any hidden child layers."""
+
+    world: BubbleWorld
+    kind: BubbleKind
+    stem: str
+    class_id: str
+    name: str
+    en: str | None = None
+    zh: str | None = None
+    full: bool = False
+    swf: str
+    export: str
+    hidden: tuple[str, ...] = ()
+
+
+class BubbleImage(BaseModel):
+    """One overhead bubble picture `dataset bubbles` wrote, by its path under the version's folder."""
+
+    file: str
+    world: BubbleWorld
+    kind: BubbleKind
+    class_id: str
+    name: str
+    en: str | None
+    zh: str | None
+    full: bool
+    swf: str
+    export: str
+    hidden: tuple[str, ...] = ()
+    anchor: tuple[int, int]
+    size: tuple[int, int]
+
+
+class BubbleManifest(BaseModel):
+    """`manifest.json` in a version's folder of `dataset bubbles`: every picture it holds and which game version drew them."""
+
+    game_version: str
+    bubbles: list[BubbleImage]
+
+
+class BubblesOptions(BaseModel):
+    """What `ai_coc dataset bubbles` was asked: where to keep the version's folder."""
+
+    folder: Path
+
+
+# `collected` wrote the version's folder; `stale_tables` found no tables of the
+# installed version to name the bubbles from; `no_bubbles` found none of the
+# sprite files with all their textures, or drew nothing from them; `unwritable`
+# could not write the folder.
+BubblesOutcome = Literal["collected", "stale_tables", "no_bubbles", "unwritable"]
+
+
+class BubblesReport(BaseModel):
+    """What a `dataset bubbles` run wrote: the version's folder, how many pictures went into each village and kind, and the exports nothing drew."""
+
+    outcome: BubblesOutcome
+    game_version: str | None = None
+    folder: Path | None = None
+    counts: dict[str, int] = Field(default_factory=dict)
     missing: list[str] = Field(default_factory=list)
 
 

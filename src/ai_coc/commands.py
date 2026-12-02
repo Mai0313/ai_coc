@@ -73,6 +73,8 @@ from ai_coc.models import (
     StateFile,
     WatchStop,
     AttackPlan,
+    BubbleKind,
+    BubbleSpec,
     CartReport,
     DrawReport,
     HelperName,
@@ -92,6 +94,8 @@ from ai_coc.models import (
     AdbEndpoint,
     ArtManifest,
     BoostReport,
+    BubbleImage,
+    BubbleWorld,
     CartOutcome,
     DrawOptions,
     DrawOutcome,
@@ -146,6 +150,7 @@ from ai_coc.models import (
     WorldOutcome,
     AttackOptions,
     AttackOutcome,
+    BubblesReport,
     CollectReport,
     ConfirmReport,
     DetectOutcome,
@@ -168,6 +173,9 @@ from ai_coc.models import (
     TendedUpgrade,
     VillageExport,
     BoundarySurvey,
+    BubbleManifest,
+    BubblesOptions,
+    BubblesOutcome,
     CollectOutcome,
     ConfirmOutcome,
     DecisionReport,
@@ -206,10 +214,19 @@ from ai_coc.drawing import (
     art_overview,
     draw_lattice,
     icon_overview,
+    bubble_overview,
     draw_detections,
 )
 from ai_coc.constants import LOG_DIR, MODELS_DIR, STATE_PATH, COC_PACKAGE, ACCOUNT_JSON_DIR
-from ai_coc.parsers.sc import ScError, drawn, render, read_movie, clip_frames, read_texture
+from ai_coc.parsers.sc import (
+    ScError,
+    drawn,
+    render,
+    peak_frame,
+    read_movie,
+    clip_frames,
+    read_texture,
+)
 from ai_coc.adapters.ai import GeminiClient
 from ai_coc.adapters.adb import ZOOM_PINCHES, AdbController, AdbControlError
 from ai_coc.parsers.clan import donatable_cards
@@ -339,7 +356,13 @@ from ai_coc.parsers.building import (
     research_running,
     helper_stop_prompt,
 )
-from ai_coc.parsers.gamedata import ICON_SWF, ICON_TABLES, card_icons, building_art
+from ai_coc.parsers.gamedata import (
+    ICON_SWF,
+    ICON_TABLES,
+    card_icons,
+    building_art,
+    overhead_bubbles,
+)
 from ai_coc.parsers.settings import export_row, window_open, settings_open, more_settings_open
 from ai_coc.adapters.emulator import Emulator, EmulatorError
 from ai_coc.adapters.gamedata import game_data, attachments, newest_kept, pack_tables
@@ -3805,6 +3828,170 @@ def _same_look(one: Image.Image, other: Image.Image) -> bool:
     return sum(means) / len(means) < SAME_LOOK
 
 
+# The table `dataset bubbles` reads off the asset pack itself, since
+# `game_data` does not keep `resources.csv`.
+BUBBLE_PACK_TABLES: tuple[ArtTable, ...] = ("resources",)
+BUBBLE_WORLDS: dict[BubbleWorld, str] = {"day": "日世界", "night": "夜世界", "shared": "共用"}
+BUBBLE_KINDS: dict[BubbleKind, str] = {
+    "collector": "採集器",
+    "marker": "標記",
+    "notice": "提示",
+    "event": "活動",
+    "bar": "進度條",
+    "text_bubble": "文字氣泡",
+}
+# Why a `dataset bubbles` run ended, for whoever reads its answer.
+BUBBLES_LINES: dict[BubblesOutcome, str] = {
+    "collected": "這個版本的氣泡圖都換成新切的了",
+    "stale_tables": "讀不到模擬器上這個遊戲版本的表,沒有名字可以對,什麼都沒寫",
+    "no_bubbles": "遊戲的素材包裡找不到氣泡圖檔或它的貼圖,或一張都畫不出來,什麼都沒寫",
+    "unwritable": "資料夾寫不進去,原本的圖沒動",
+}
+
+
+def bubbles_text(report: BubblesReport) -> str:
+    """A `dataset bubbles` run as its answer prints it: how many pictures of each village and kind, where, and what drew nothing."""
+    lines = []
+    if report.folder is not None:
+        lines.append(
+            f"存了 {sum(report.counts.values())} 張 {report.game_version} 的氣泡圖到 {report.folder}"
+        )
+        for world, name in BUBBLE_WORLDS.items():
+            kinds = [
+                f"{kind_name} {report.counts[f'{world}/{kind}']}"
+                for kind, kind_name in BUBBLE_KINDS.items()
+                if f"{world}/{kind}" in report.counts
+            ]
+            if kinds:
+                lines.append(f"{name}: " + "、".join(kinds))
+        lines.append(f"全部排在一張總覽圖: {report.folder / ICON_OVERVIEW}")
+    if report.missing:
+        lines.append(f"畫不出來的氣泡 {len(report.missing)} 個: " + "、".join(report.missing))
+    lines.append(BUBBLES_LINES[report.outcome])
+    return "\n".join(lines)
+
+
+def bubbles(options: BubblesOptions, frames: FrameLog) -> BubblesReport:
+    """Draw the assembled overhead collector, marker, notice, event, progress bar and text bubbles out of the installed game's own files.
+
+    Reads `resources.csv` plus the referenced UI sprite files (`sc/ui.sc`,
+    `sc/ui_bb2.sc`, `sc/medal_event_supertroop.sc`) and their `.sctx` textures
+    over ADB in one scan, never the screen, so it takes no claim and starts
+    nothing (`_attached`). Writes the version's folder beside the old one and
+    swaps it in atomically.
+    """
+    adb = _attached(frames)
+    data = game_data(lambda: adb)
+    version = data.game_version
+    if version != data.installed:
+        return BubblesReport(outcome="stale_tables", game_version=data.installed)
+    specs = overhead_bubbles(
+        (data.directory / "cnt.csv").read_text(encoding="utf-8"),
+        (data.directory / "texts.csv").read_text(encoding="utf-8"),
+        pack_tables(adb, BUBBLE_PACK_TABLES)["resources"],
+    )
+    sprites = {spec.swf for spec in specs}
+    stems = {swf.removesuffix(".sc") for swf in sprites}
+    files = attachments(
+        adb,
+        lambda path: (
+            path in sprites
+            or ((found := ART_TEXTURE.fullmatch(path)) is not None and found[1] in stems)
+        ),
+    )
+    movies: dict[str, ScMovie] = {}
+    for swf in sorted(sprites & files.keys()):
+        try:
+            movie = read_movie(files[swf])
+        except ScError:
+            logger.warning("%s does not read as an SC file", swf, exc_info=True)
+            continue
+        if all(source.data or f"sc/{source.file}" in files for source in movie.sources):
+            movies[swf] = movie
+    unread = sorted(swf for swf in sprites & files.keys() if swf not in movies)
+    if not movies:
+        return BubblesReport(outcome="no_bubbles", game_version=version)
+    target = options.folder / version
+    scratch = target.with_name(f"{version}.partial")
+    try:
+        shutil.rmtree(scratch, ignore_errors=True)
+        written, missing = _write_bubbles(scratch, specs, movies, files)
+        missing = sorted({*missing, *unread})
+        if written:
+            manifest = BubbleManifest(game_version=version, bubbles=written)
+            (scratch / "manifest.json").write_text(
+                manifest.model_dump_json(indent=1), encoding="utf-8"
+            )
+            bubble_overview(scratch, written).save(scratch / ICON_OVERVIEW)
+            _swap_in(scratch, target)
+    except OSError:
+        logger.warning("The overhead bubbles would not write to %s", target, exc_info=True)
+        return BubblesReport(outcome="unwritable", game_version=version)
+    if not written:
+        return BubblesReport(outcome="no_bubbles", game_version=version, missing=missing)
+    report = BubblesReport(
+        outcome="collected",
+        game_version=version,
+        folder=target,
+        counts=dict(Counter(f"{one.world}/{one.kind}" for one in written)),
+        missing=missing,
+    )
+    logger.info("Bubbles: %s", bubbles_text(report).replace("\n", "; "))
+    return report
+
+
+def _write_bubbles(
+    folder: Path, specs: list[BubbleSpec], movies: dict[str, ScMovie], files: dict[str, bytes]
+) -> tuple[list[BubbleImage], list[str]]:
+    """Draw each overhead bubble in `specs` through `ScView` into `folder`: what was written, and the exports that drew nothing."""
+    decoded: dict[tuple[str, int], Image.Image] = {}
+    written: list[BubbleImage] = []
+    missing: list[str] = []
+    for spec in specs:
+        movie = movies.get(spec.swf)
+        if movie is None or spec.export not in movie.exports:
+            missing.append(spec.export)
+            continue
+
+        def texture(index: int, swf: str = spec.swf, current: ScMovie = movie) -> Image.Image:
+            if (swf, index) not in decoded:
+                source = current.sources[index]
+                decoded[swf, index] = read_texture(source.data or files[f"sc/{source.file}"])
+            return decoded[swf, index]
+
+        view = ScView(frame=peak_frame(movie, spec.export), hidden=spec.hidden)
+        try:
+            picture = drawn(movie, spec.export, texture, view)
+        except ScError:
+            logger.warning("%s in %s would not draw", spec.export, spec.swf, exc_info=True)
+            picture = None
+        if picture is None:
+            missing.append(spec.export)
+            continue
+        image, anchor = picture
+        file = f"{spec.world}/{spec.kind}/{spec.stem}.png"
+        (folder / file).parent.mkdir(parents=True, exist_ok=True)
+        image.save(folder / file)
+        written.append(
+            BubbleImage(
+                file=file,
+                world=spec.world,
+                kind=spec.kind,
+                class_id=spec.class_id,
+                name=spec.name,
+                en=spec.en,
+                zh=spec.zh,
+                full=spec.full,
+                swf=spec.swf,
+                export=spec.export,
+                hidden=spec.hidden,
+                anchor=anchor,
+                size=image.size,
+            )
+        )
+    return written, missing
+
+
 # Only ever used to build the line a person reads; `outcome` is what a caller
 # decides on. Both surveys measure the home village's battlefield and nothing
 # here sails, so on the builder base they stop before spending anything —
@@ -6193,6 +6380,7 @@ def answer_text(answer: BaseModel, within: int | None = None) -> str | None:
         ScoutReport: scout_text,
         IconsReport: icons_text,
         BuildingsReport: buildings_text,
+        BubblesReport: bubbles_text,
         FarmedReport: farmed_report_text,
         TendedReport: tended_text,
         GrowthReport: growth_text,
