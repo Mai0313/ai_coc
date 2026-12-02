@@ -19,6 +19,7 @@ from ai_coc.models import (
     ArtLooks,
     CardIcon,
     GameLevel,
+    BubbleSpec,
     GameEntity,
     ArtDefender,
     GameEntities,
@@ -28,7 +29,17 @@ from ai_coc.models import (
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from ai_coc.models import Hall, World, ArtKind, ArtTable, IconKind, GameTable, UpgradeRole
+    from ai_coc.models import (
+        Hall,
+        World,
+        ArtKind,
+        ArtTable,
+        IconKind,
+        GameTable,
+        BubbleKind,
+        BubbleWorld,
+        UpgradeRole,
+    )
 
 # A logic table opens with `Sig:` and a 64-byte signature ahead of its data;
 # the localization tables have neither.
@@ -800,6 +811,421 @@ def _ground_art(text: str, names: dict[str, str], texts: dict[str, str]) -> Iter
                 zh=names.get(row.get("TID", "")),
                 levels=[layer],
             )
+
+
+# The second UI sprite file holding Builder Base 2.0's `currently_attacked` marker,
+# and the medal event sprite file holding event-currency collector bubbles.
+UI_BB2_SWF = "sc/ui_bb2.sc"
+MEDAL_EVENT_SWF = "sc/medal_event_supertroop.sc"
+# The resource rows of `resources.csv` whose overhead bubbles `dataset bubbles`
+# draws, each as (Name, world, kind, stem): `ResourceIconExportName` draws the
+# normal bubble and `<export>_full` the full one, both from `ICON_SWF`.
+RESOURCE_BUBBLES: tuple[tuple[str, BubbleWorld, BubbleKind, str], ...] = (
+    ("Gold", "day", "collector", "gold"),
+    ("Elixir", "day", "collector", "elixir"),
+    ("DarkElixir", "day", "collector", "dark_elixir"),
+    ("Gold2", "night", "collector", "gold"),
+    ("Elixir2", "night", "collector", "elixir"),
+    ("Diamonds", "night", "collector", "gem"),
+    ("CapitalResource", "day", "marker", "capital_resource"),
+    ("SourElixir", "day", "event", "sour_elixir"),
+)
+# Fixed overhead UI bubbles that no CSV column names, each with its optional
+# localization TID for `en` and `zh`.
+UI_BUBBLES: tuple[tuple[BubbleSpec, str | None], ...] = (
+    (
+        BubbleSpec(
+            world="day",
+            kind="marker",
+            stem="treasury_full",
+            class_id="day_treasury_full",
+            name="TreasuryFull",
+            full=True,
+            swf=ICON_SWF,
+            export="building_resources_treasury_full",
+        ),
+        "TID_TREASURY_WINDOW_TITLE",
+    ),
+    (
+        BubbleSpec(
+            world="day",
+            kind="marker",
+            stem="villager_ready",
+            class_id="day_villager_ready",
+            name="VillagerReady",
+            swf=ICON_SWF,
+            export="building_resources_villager_ready",
+        ),
+        "TID_BUILDING_VILLAGER_APPRENTICE",
+    ),
+    (
+        BubbleSpec(
+            world="day",
+            kind="marker",
+            stem="boat_notice",
+            class_id="day_boat_notice",
+            name="BoatNotice",
+            swf=ICON_SWF,
+            export="change_village",
+            hidden=("v1_army_notice",),
+        ),
+        "TID_VILLAGE_OBJECT_SHIP",
+    ),
+    (
+        BubbleSpec(
+            world="night",
+            kind="marker",
+            stem="clock_tower_boost",
+            class_id="night_clock_tower_boost",
+            name="ClockTowerBoost",
+            swf=ICON_SWF,
+            export="building_clock_tower_boost_now",
+        ),
+        "TID_BUILDING_CLOCK_TOWER",
+    ),
+    (
+        BubbleSpec(
+            world="night",
+            kind="marker",
+            stem="cart_attacked",
+            class_id="night_cart_attacked",
+            name="CartAttacked",
+            swf=UI_BB2_SWF,
+            export="currently_attacked",
+        ),
+        "TID_BB_LOOT_CART_POPUP_TITLE",
+    ),
+    (
+        BubbleSpec(
+            world="night",
+            kind="marker",
+            stem="boat_notice",
+            class_id="night_boat_notice",
+            name="BoatNotice",
+            swf=ICON_SWF,
+            export="change_village",
+            hidden=("v2_army_notice",),
+        ),
+        "TID_VILLAGE_OBJECT_SHIP",
+    ),
+    (
+        BubbleSpec(
+            world="shared",
+            kind="marker",
+            stem="boat",
+            class_id="boat",
+            name="Boat",
+            swf=ICON_SWF,
+            export="change_village",
+            hidden=("v1_army_notice", "v2_army_notice"),
+        ),
+        "TID_VILLAGE_OBJECT_SHIP",
+    ),
+    (
+        BubbleSpec(
+            world="shared",
+            kind="notice",
+            stem="upgrade_available",
+            class_id="upgrade_available",
+            name="UpgradeAvailable",
+            swf=ICON_SWF,
+            export="building_upgrade_available",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="shared",
+            kind="notice",
+            stem="generic_claim",
+            class_id="generic_claim",
+            name="GenericClaim",
+            swf=ICON_SWF,
+            export="building_generic_claim",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="shared",
+            kind="notice",
+            stem="generic_notification",
+            class_id="generic_notification",
+            name="GenericNotification",
+            swf=ICON_SWF,
+            export="building_generic_notification",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="day",
+            kind="event",
+            stem="medal_elixir",
+            class_id="day_medal_elixir",
+            name="MedalElixir",
+            swf=MEDAL_EVENT_SWF,
+            export="me_building_resources_elixir",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="day",
+            kind="event",
+            stem="medal_elixir_full",
+            class_id="day_medal_elixir_full",
+            name="MedalElixir",
+            full=True,
+            swf=MEDAL_EVENT_SWF,
+            export="me_building_resources_elixir_full",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="shared",
+            kind="event",
+            stem="calendar",
+            class_id="event_calendar",
+            name="EventCalendar",
+            swf=ICON_SWF,
+            export="building_resources_event",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="shared",
+            kind="event",
+            stem="claim_item",
+            class_id="event_claim_item",
+            name="EventClaimItem",
+            swf=ICON_SWF,
+            export="building_resources_claim_item",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="day",
+            kind="event",
+            stem="clan_games_task",
+            class_id="day_clan_games_task",
+            name="ClanGamesTask",
+            swf=ICON_SWF,
+            export="building_clan_games_task",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="day",
+            kind="event",
+            stem="hero_journey_task",
+            class_id="day_hero_journey_task",
+            name="HeroJourneyTask",
+            swf=ICON_SWF,
+            export="building_hero_journey_task",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="shared",
+            kind="bar",
+            stem="building_progress",
+            class_id="building_progress_bar",
+            name="BuildingProgressBar",
+            swf=ICON_SWF,
+            export="building_progress_bar",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="night",
+            kind="bar",
+            stem="clock_tower_progress",
+            class_id="night_clock_tower_progress_bar",
+            name="ClockTowerProgressBar",
+            swf=ICON_SWF,
+            export="clocktower_progress_bar",
+        ),
+        "TID_BUILDING_CLOCK_TOWER",
+    ),
+    (
+        BubbleSpec(
+            world="shared",
+            kind="bar",
+            stem="training_progress",
+            class_id="training_progress_bar",
+            name="TrainingProgressBar",
+            swf=ICON_SWF,
+            export="training_progress_bar",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="day",
+            kind="bar",
+            stem="request_cooldown",
+            class_id="day_request_cooldown_bar",
+            name="RequestCooldownBar",
+            swf=ICON_SWF,
+            export="request_cool_down_bar",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="shared",
+            kind="text_bubble",
+            stem="small",
+            class_id="small_bubble",
+            name="SmallBubble",
+            swf=ICON_SWF,
+            export="small_bubble",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="shared",
+            kind="text_bubble",
+            stem="big",
+            class_id="big_bubble",
+            name="BigBubble",
+            swf=ICON_SWF,
+            export="big_bubble",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="shared",
+            kind="text_bubble",
+            stem="big2",
+            class_id="big_bubble2",
+            name="BigBubble2",
+            swf=ICON_SWF,
+            export="big_bubble2",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="shared",
+            kind="text_bubble",
+            stem="big3",
+            class_id="big_bubble3",
+            name="BigBubble3",
+            swf=ICON_SWF,
+            export="big_bubble3",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="shared",
+            kind="text_bubble",
+            stem="resource_full",
+            class_id="resource_full_bubble",
+            name="ResourceFullBubble",
+            full=True,
+            swf=ICON_SWF,
+            export="big_bubble_resource_full",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="day",
+            kind="text_bubble",
+            stem="loot_2_res",
+            class_id="day_loot_2_res",
+            name="Loot2Res",
+            swf=ICON_SWF,
+            export="loot_bubble_2_res",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="day",
+            kind="text_bubble",
+            stem="loot_3_res",
+            class_id="day_loot_3_res",
+            name="Loot3Res",
+            swf=ICON_SWF,
+            export="loot_bubble_3_res",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="day",
+            kind="text_bubble",
+            stem="loot_multiply",
+            class_id="day_loot_multiply",
+            name="LootMultiply",
+            swf=ICON_SWF,
+            export="loot_bubble_collect_multiply",
+        ),
+        None,
+    ),
+    (
+        BubbleSpec(
+            world="shared",
+            kind="text_bubble",
+            stem="villager",
+            class_id="villager_bubble",
+            name="VillagerBubble",
+            swf=ICON_SWF,
+            export="villager_bubble",
+        ),
+        None,
+    ),
+)
+
+
+def overhead_bubbles(zh: str, en: str, resources: str) -> list[BubbleSpec]:
+    """Every overhead bubble `dataset bubbles` draws: the 16 resource bubbles named by `resources.csv` and the 29 fixed UI bubbles."""
+    names, texts = _texts(zh), _texts(en)
+    by_name = {row["Name"]: row for row in _rows(resources)[1] if row.get("Name")}
+    specs: list[BubbleSpec] = []
+    for resource_name, world, kind, stem in RESOURCE_BUBBLES:
+        row = by_name.get(resource_name)
+        if row is None or not (export := row.get("ResourceIconExportName", "").strip()):
+            continue
+        tid = row.get("TID", "")
+        localized_en, localized_zh = texts.get(tid), names.get(tid)
+        for full, suffix in ((False, ""), (True, "_full")):
+            specs.append(
+                BubbleSpec(
+                    world=world,
+                    kind=kind,
+                    stem=f"{stem}{suffix}",
+                    class_id=f"{world}_{stem}{suffix}",
+                    name=resource_name,
+                    en=localized_en,
+                    zh=localized_zh,
+                    full=full,
+                    swf=ICON_SWF,
+                    export=f"{export}{suffix}",
+                )
+            )
+    for spec, tid in UI_BUBBLES:
+        specs.append(
+            spec.model_copy(
+                update={
+                    "en": texts.get(tid) if tid else None,
+                    "zh": names.get(tid) if tid else None,
+                }
+            )
+        )
+    return specs
 
 
 def build(version: str, zh: str, en: str, tables: dict[GameTable, str]) -> GameEntities:

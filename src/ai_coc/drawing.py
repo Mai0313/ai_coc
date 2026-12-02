@@ -36,6 +36,7 @@ if TYPE_CHECKING:
         IconFile,
         Detection,
         GridCorner,
+        BubbleImage,
         PlannedDrop,
     )
 
@@ -538,6 +539,23 @@ ART_ORDER = tuple(
     for world in ("day", "night")
     for kind in ("building", "wall", "trap", "obstacle", "decoration", "ground")
 )
+# The blocks of the sheet `dataset bubbles` writes: each village's collectors
+# and markers first, then the bubbles shared by both villages.
+BUBBLE_ORDER = (
+    "day/collector",
+    "day/marker",
+    "day/event",
+    "day/bar",
+    "day/text_bubble",
+    "night/collector",
+    "night/marker",
+    "night/bar",
+    "shared/marker",
+    "shared/notice",
+    "shared/event",
+    "shared/bar",
+    "shared/text_bubble",
+)
 
 
 def icon_overview(folder: Path, icons: list[IconFile]) -> Image.Image:
@@ -557,6 +575,14 @@ def art_overview(folder: Path, images: list[ArtImage]) -> Image.Image:
         if (block, image.class_id) not in seen:
             seen.add((block, image.class_id))
             blocks.setdefault(block, []).append(image.file)
+    return _overview(folder, blocks)
+
+
+def bubble_overview(folder: Path, bubbles: list[BubbleImage]) -> Image.Image:
+    """Every overhead bubble in `bubbles`, read from its file under `folder`, on one sheet."""
+    blocks: dict[str, list[str]] = {key: [] for key in BUBBLE_ORDER}
+    for bubble in bubbles:
+        blocks.setdefault(f"{bubble.world}/{bubble.kind}", []).append(bubble.file)
     return _overview(folder, blocks)
 
 
