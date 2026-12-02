@@ -1,12 +1,12 @@
 ---
 name: dataset
 description: >-
-  Collect pictures for the user's Clash of Clans detector datasets with `ai_coc dataset`, nothing attacked: `dataset scout` searches home village opponent after opponent and keeps each drawn scout screen as a lossless PNG, for a building detector or, with an army the agent picks, as labelled real battle cards, paying a search fee in gold each time; `dataset icons` cuts every battle card's own picture out of the installed game's files, both villages (troops, spells, siege machines, heroes and their abilities, event troops), named from the game's tables, touching no screen and spending nothing; `dataset buildings` cuts every building as the village map draws it, both villages, each look of its levels with its turret directions and fills, plus walls, traps, obstacles, decorations and village grounds as clutter and backgrounds, touching no screen and spending nothing; `dataset bubbles` cuts the assembled overhead collector, marker, notice, event, progress bar and text bubbles floating over buildings (gold, elixir, dark elixir, gem, capital gold, treasury, helper ready, clock tower boost, elixir cart attacked, boat markers, generic notices, event badges, progress bars and speech/loot text bubbles), touching no screen and spending nothing. Covers when to run each, the gold floor, running beside other sessions' work, changing the army and putting it back, how runs end and what to report, and keeping the folders safe. Use it when the user asks for scout frames, card pictures, overhead bubble sprites, a reference set for unit recognition, a dataset batch or more training images, has said to collect them while the game is idle, when he wants building pictures or backgrounds for synthetic training screens, or when the game updated or a unit's picture is missing.
+  Collect pictures for the user's Clash of Clans detector datasets: `attack --screens` keeps pre-deployment battle opening frames on both villages (including builder base Stage 1 and Stage 2) during normal farming at zero extra cost, maintaining `worlds.tsv`; `ai_coc dataset` collects standalone batches with nothing attacked: `dataset scout` keeps home village scout screens as lossless PNGs, for a building detector or labelled real battle cards, paying a gold search fee; `dataset icons` cuts every battle card's own picture from the installed game's files, both villages; `dataset buildings` cuts every building, wall, trap, obstacle, decoration and village ground; `dataset bubbles` cuts overhead collector, marker, notice, event, progress bar and text bubbles. Covers when to run each, folder naming, the gold floor, running beside other sessions' work, changing the army and putting it back, how runs end and what to report, and keeping the folders safe. Use it when the user asks for scout frames, attack opening frames, card pictures, building pictures, overhead bubble sprites, backgrounds, a dataset batch or more training images, or when the game updated or a unit's picture is missing.
 ---
 
 # Collecting the datasets
 
-`ai_coc dataset` has one sub-command per kind of picture, and each run's result is files in the user's dataset folder plus a report of what was kept. Neither runs inside `takeover`: each is its own piece of work, started when its When below says.
+`ai_coc dataset` has one sub-command per standalone kind of picture (`scout`, `icons`, `buildings`, `bubbles`), and `ai_coc attack --screens <dir>` collects pre-deployment opening frames on both villages during normal farming. Standalone `dataset` runs stay outside `takeover`, started when their When below says; `attack --screens` rides on `attack` runs, `takeover` included (`takeover`'s `references/farming.md`).
 
 **Nothing drives the game while the user is playing on the emulator or has said not to**, and a run that meets another device's login (`session_taken`) means nothing touches the emulator again until he says so (`AGENTS.md`'s Driving the game). Read `~/.ai_coc/state.json` before the first command, as `share-emulator`'s 開工先讀 `state.json` says.
 
@@ -14,9 +14,28 @@ From the main checkout every command is `uv run --no-sync ai_coc …` (`AGENTS.m
 
 ## The folders are the user's dataset
 
-All training data lives in his `coc-vision` repository, which trains the models ai_coc only uses (his decision, 2026-11-30): each scout batch goes to a new folder of its own under `F:/Desktop/coc-vision/data/coc/raw/screens/`, named `<YYYYMMDD>_scout_<content>` (`20261201_scout_armies`), card pictures to `F:/Desktop/coc-vision/data/coc/raw/art/icons`, building pictures to `F:/Desktop/coc-vision/data/coc/raw/art/buildings` and overhead bubbles to `F:/Desktop/coc-vision/data/coc/raw/art/bubbles`, where `dataset icons`, `dataset buildings` and `dataset bubbles` each write a folder per game version. coc-vision's README (Data Format) says what every folder under `data/coc/` holds; its dataset lists name frames by path, which is one more reason a frame stays where it landed. Pass those as `--dir` unless he names another: every one of the commands refuses to run without it, so nothing of the dataset lands in `~/.ai_coc`, and nothing culls the folders. A missing folder is created.
+All training data lives in his `coc-vision` repository, which trains the models ai_coc only uses (his decision, 2026-11-30): each scout batch goes to a new folder of its own under `F:/Desktop/coc-vision/data/coc/raw/screens/`, named `<YYYYMMDD>_scout_<content>` (`20261201_scout_armies`), and each attack-screens batch goes beside it as `<YYYYMMDD>_attack_<content>`; card pictures go to `F:/Desktop/coc-vision/data/coc/raw/art/icons`, building pictures to `F:/Desktop/coc-vision/data/coc/raw/art/buildings` and overhead bubbles to `F:/Desktop/coc-vision/data/coc/raw/art/bubbles`, where `dataset icons`, `dataset buildings` and `dataset bubbles` each write a folder per game version. coc-vision's README (Data Format) says what every folder under `data/coc/` holds; its dataset lists name frames by path, so a frame stays where it landed and a folder already referenced by a coc-vision dataset is never written to again (start a new `<YYYYMMDD>_attack_<content>` folder instead). Pass those as `--dir` (or `--screens` for `attack`) unless he names another: every `dataset` command refuses to run without `--dir`, so nothing of the dataset lands in `~/.ai_coc`, and nothing culls the folders. A missing folder is created.
 
-Never delete, move or thin out what is in them, and never commit any of it or copy it into `tests/frames/`: scout frames show player and clan names, and the card and building pictures are the game's own art. The repository is public.
+Never delete, move or thin out what is in them, and never commit any of it or copy it into `tests/frames/`: scout and attack frames show player and clan names, and the card, building and bubble pictures are the game's own art. The repository is public.
+
+## Battle opening frames during farming (`attack --screens`)
+
+`ai_coc attack --screens <dir>` keeps the pre-deployment battle opening frame of every battle the attack loop plays, whole at 1600x900 and lossless, at zero extra screenshots, gold or time. It is off by default and independent of `--debug`, `--shot-every` and `frames/opening.png`.
+
+### When to use it instead of `dataset scout`
+
+- **Use `attack --screens`** whenever normal farming (`attack --repeat` or `takeover`) is running and you want ongoing day and night battle frames at zero extra cost: it covers the home village (before the first drop, after zooming out and centring) and the builder base Stage 1 (after zooming out and centring) and Stage 2 (right after zooming out, before any preselected machine is sent).
+- **Use `dataset scout`** when you need many home village scout screens quickly without attacking, or when you are swapping armies to collect labelled real battle cards (`armies.json`); it is home village only and pays a gold search fee per opponent.
+
+### Folder, `worlds.tsv` and records
+
+```
+ai_coc attack --repeat 0 --screens F:/Desktop/coc-vision/data/coc/raw/screens/<YYYYMMDD>_attack_<content> --yield --agent <name> --session <id> --mission "<what for>"
+```
+
+- **Day and night share one folder**: each frame is saved as `<run directory>-<NNNN>.png` with an exclusive write (never overwriting an existing file), and `attack --screens` appends its entry to a sibling `worlds.tsv` (UTF-8 LF, no header, `<stem>\t<day|night>`) so downstream loaders know which village each frame came from; if updating `worlds.tsv` fails, the newly written PNG is deleted so no untagged orphan frame is left behind.
+- **Never append to a folder already referenced by a coc-vision dataset**: once a batch is frozen into a dataset list, pick a new `<YYYYMMDD>_attack_<content>` folder for future runs.
+- **Safe beside farming**: a frame that fails to write logs a warning and increments `unwritten` without interrupting the battle or series. Each kept frame writes a `screen` event (`frame`, `world`, `stage`) to `~/.ai_coc/runs.jsonl`, and `attack` prints the saved count summary (and records `screens` in `result.json`).
 
 ## Scout frames (`dataset scout`)
 

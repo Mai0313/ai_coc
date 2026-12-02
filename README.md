@@ -93,12 +93,15 @@ ai_coc attack --plan ai            # ask Gemini each battle, whatever `plans` sa
 ### Collecting a dataset
 
 ```bash
+ai_coc attack --repeat 0 --screens D:/dataset/screens              # both villages: keep each battle's pre-deployment opening screen (including builder base stage 2) during normal farming, with `worlds.tsv`, at no extra cost
 ai_coc dataset scout --dir D:/dataset/scout --count 200            # home village only: keep each opponent's scout screen in a folder of your own, on any drive, and press next, attacking nobody
 ai_coc dataset scout --dir D:/dataset/scout --count 200 --keep-gold 2000000  # the same, stopping before a search would take the gold under 2,000,000
 ai_coc dataset icons --dir D:/dataset/icons                        # every battle card's picture, both villages, cut from the game's own files
 ai_coc dataset buildings --dir D:/dataset/buildings                # every building as drawn on the village map, each look of its levels, both villages, cut from the game's own files
 ai_coc dataset bubbles --dir D:/dataset/bubbles                    # every overhead collector, marker and notice bubble floating over buildings, cut from the game's own files
 ```
+
+`attack --screens` rides on normal farming on either village at zero extra screenshots, gold or time, independent of `--debug` and `--shot-every`. It keeps each battle's zoomed-out pre-deployment screen (home village and builder base Stage 1 and Stage 2) as a lossless 1600x900 `<run directory>-0001.png` inside the given folder without overwriting existing files, maintains a sibling `worlds.tsv` (`<stem>\t<day|night>`) so both villages can share one folder, records each frame in `~/.ai_coc/runs.jsonl`, and prints a summary at the end; a write failure logs a warning without interrupting farming.
 
 `dataset scout` keeps the whole 1600x900 scout screen, lossless, once the loot panel has finished painting, as `<run directory>-0001.png` and on into `--dir`, which it needs. Every frame also gets a line in `~/.ai_coc/runs.jsonl` with its path and the loot on offer. Every next costs a search fee in gold, so `--keep-gold` is the floor the run keeps. If a scout countdown runs out, the battle it starts is waited out with nothing deployed. `--yield` makes the run lendable background work, like farming.
 
