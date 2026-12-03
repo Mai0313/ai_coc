@@ -93,7 +93,7 @@ ai_coc attack --plan ai            # 不管 `plans` 怎麼設, 這次每場問 G
 ### 收訓練資料
 
 ```bash
-ai_coc attack --repeat 0 --screens D:/dataset/screens              # 日夜兩個世界: 正常打資源時順便把每場下兵前的開局畫面 (含夜世界第二階段) 存進自己的資料夾並維護 `worlds.tsv`, 零額外成本
+ai_coc attack --repeat 0 --screens D:/dataset/screens              # 日夜兩個世界: 這一趟的下兵前開局畫面改存進這個資料夾, 不存到設定檔 `battle_screens` 的那一個
 ai_coc dataset scout --dir D:/dataset/scout --count 200            # 只在日世界: 每個對手的偵察畫面存一張到自己的資料夾 (哪個磁碟都行) 就按下一個, 一場都不打
 ai_coc dataset scout --dir D:/dataset/scout --count 200 --keep-gold 2000000  # 同上; 再搜一次金幣會低於 200 萬就先停
 ai_coc dataset icons --dir D:/dataset/icons                        # 從遊戲自己的檔案切出日夜兩個世界每張戰鬥卡片的圖
@@ -101,7 +101,7 @@ ai_coc dataset buildings --dir D:/dataset/buildings                # 從遊戲�
 ai_coc dataset bubbles --dir D:/dataset/bubbles                    # 從遊戲自己的檔案切出建築頭上的採集器與提示氣泡圖
 ```
 
-`attack --screens` 搭在正常打資源上, 日夜兩個世界都能用, 不多拍截圖、不多花金幣或時間, 也跟 `--debug` 和 `--shot-every` 獨立。每場下兵前鏡頭拉遠後的畫面 (日世界以及夜世界第一、二階段) 會存成 1600x900 無損 `<執行目錄>-0001.png` 放進指定資料夾, 不會覆蓋既有檔案, 同時維護同層的 `worlds.tsv` (`<stem>\t<day|night>`) 讓兩個世界共用同一個資料夾, 每張記進 `~/.ai_coc/runs.jsonl`, 結束時印出張數摘要; 寫檔失敗只記 warning, 不中斷打資源。
+設定檔的 `battle_screens` 設了資料夾, 每一次 `attack` 就替偵測模型的 dataset 存這些畫面, 搭在正常打資源上, 日夜兩個世界都能用, 不多拍截圖、不多花金幣或時間, 也跟 `--debug` 和 `--shot-every` 獨立。每場下兵前鏡頭拉遠後的畫面 (日世界以及夜世界第一、二階段) 會存成 1600x900 無損 `<執行目錄>-0001.png` 放進 `<battle_screens>/<YYYYMMDD>_attack_farming/` (開跑那天的日期; 帶 `--screens` 的那一趟改放它給的資料夾), 不會覆蓋既有檔案, 同時維護同層的 `worlds.tsv` (`<stem>\t<day|night>`) 讓兩個世界共用同一個資料夾, 每張記進 `~/.ai_coc/runs.jsonl`, 結束時印出張數摘要; 寫檔失敗只記 warning, 不中斷打資源。
 
 `dataset scout` 每張都是完整的 1600x900 偵察畫面, 無損, 等戰利品面板畫完才拍, 存成 `<執行目錄>-0001.png` 一路編號放進 `--dir` (一定要給)。每張在 `~/.ai_coc/runs.jsonl` 也有一行, 寫著路徑跟對手的戰利品。每按一次下一個都要付一次金幣搜尋費, `--keep-gold` 是這一趟守住的底線。偵察倒數萬一跑完, 開打的那一場不出兵, 等它打完再回營。加 `--yield` 就跟打資源一樣是可以借走的背景工作。
 
@@ -209,6 +209,7 @@ ai_coc attack                         # 打遊戲當下所在的那個村莊, �
     "day": "day_flat.json",
     "night": "night_flat.json"
   },
+  "battle_screens": null,
   "adb_serial": "127.0.0.1:16384",
   "gemini": {
     "main": {
@@ -226,6 +227,7 @@ ai_coc attack                         # 打遊戲當下所在的那個村莊, �
 - **thresholds**: 誰值得打。訂太高的話一輪會跳過幾十個對手還開不了打。已經滿過 `stop_at` 的倉庫不列入, 迴圈已經把它當成滿了
 - **stop_at**: 每一種資源都滿到幾 % 就收工。**主村跟夜世界共用這一個數字**, 因為倉庫的容量是迴圈自己去遊戲裡讀的 —— 點一下儲量條, 遊戲就把 最大儲存量 寫在旁邊。要**每一項**都滿了才停, 不是任何一項到頂就走 —— 一場仗帶回來三種資源, 一個倉庫到頂不足以放棄另外兩種還在賺的。夜世界的聖水車也算一個: 聖水倉庫滿了之後, 每一場的防守獎勵還會存進車子裡, 所以那邊要連車子也滿到同一個 % 才收工, 車子的上限寫在它自己的面板上。`0` 代表永遠不收工, 容量讀不到的那一項也不列入計算。`--stop-at` 只蓋過這一次, 給 `0` 也可以, 那是拿一個剛被打滿的村莊測一場戰鬥時要用的
 - **plans**: 每個村莊用哪一份戰術打, `day` 是主村, `night` 是夜世界。值可以是 `src/ai_coc/plans/` 裡一份計畫檔的名字 (`dragon_balloon_top_right.json`, 有沒有 `.json` 都行), 也可以是你自己的計畫 JSON 的路徑, 或是 `ai` (每一場問 Gemini)。換戰術就是改這個值: `--plan` 只在那一次覆蓋它, 給了寫給另一個村莊的計畫會報錯。設定檔沒有這一段就是主村打 `day_flat.json`、夜世界打 `night_flat.json`; 設成 `ai` 的村莊在 Gemini 答不出來時改打那一份
+- **battle_screens**: `attack` 把每場下兵前的畫面存到哪個資料夾底下, 給偵測模型的 dataset 用, 每天一個 `<YYYYMMDD>_attack_farming` 資料夾。預設 `null` 就是不存, `attack --screens` 只在那一次覆蓋它
 - **adb_serial**: 要驅動哪一台模擬器, 寫 `adb devices` 列出來的那個名字 (`127.0.0.1:16384`、`127.0.0.1:5555`, 或者 `emulator-5554`, 它跟 `127.0.0.1:5555` 是同一台雷電)。留空的話第一次執行會挑正在跑遊戲的那一台, 兩邊都有就用 MuMu, 然後把它的名字寫回這裡。寫了一個沒有模擬器認得的名字會直接報錯, 不會去猜
 - **gemini**: 哪個模型接哪一種呼叫。`main` 一整趟只問一次, 而且問的是一整張截圖 —— 兩個世界的進攻計畫 —— 沒有在跟誰搶時間, 所以就用比較好的那個。`base_url` 留空就是 Google 官方端點。每個模型各帶自己的 `api_key`, 所以接到代理伺服器的那個可以放代理的金鑰。它以明文存放, 空著的時候改用環境變數或 `.env` 裡的 `GEMINI_API_KEY`
 
