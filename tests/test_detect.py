@@ -1,4 +1,4 @@
-"""`ai_coc detect`: the screen the unit model takes, how its finds are scaled, named and ordered, the village its answer is kept to, the report and its picture.
+"""`ai_coc detect`: the screen the village model takes, how its finds are scaled, named and ordered, the village its answer is kept to, the report and its picture.
 
 No test loads the model, which coc-vision owns and which lives outside the
 repository: a stub stands in for the onnxruntime session.
@@ -10,16 +10,23 @@ import io
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, get_args
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image
 import numpy as np
 import pytest
 
-from ai_coc import commands
-from ai_coc.models import FrameLog, Detection, ModelLabels, DetectOutcome
+from ai_coc import cli, commands
+from ai_coc.models import RunLog, FrameLog, Detection, ModelLabels, PressReport, DetectOutcome
 from ai_coc.drawing import draw_detections
 from ai_coc.parsers.scout import card_groups, counted_cards
-from ai_coc.adapters.detect import UNIT_MODEL, UNIT_LABELS, UnitModel, screen_input, reading_order
+from ai_coc.adapters.detect import (
+    MODEL_FILE,
+    LABELS_FILE,
+    VillageModel,
+    screen_input,
+    reading_order,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -94,8 +101,8 @@ def _model(
     boxes: Sequence[Sequence[float]] = BOXES,
     scores: Sequence[float] = SCORES,
     logits: Sequence[Sequence[float]] = LOGITS,
-) -> tuple[UnitModel, StubSession]:
-    model = UnitModel(labels=LABELS)
+) -> tuple[VillageModel, StubSession]:
+    model = VillageModel(labels=LABELS)
     session = StubSession(boxes, scores, logits)
     model._session = session
     return model, session
@@ -162,17 +169,17 @@ def test_finds_read_in_rows_top_to_bottom_and_each_left_to_right() -> None:
 
 
 def test_either_file_missing_is_no_model(tmp_path: Path) -> None:
-    (tmp_path / UNIT_LABELS).write_text(LABELS.model_dump_json(), encoding="utf-8")
-    assert UnitModel.load(tmp_path) is None
-    (tmp_path / UNIT_LABELS).unlink()
-    (tmp_path / UNIT_MODEL).write_bytes(b"")
-    assert UnitModel.load(tmp_path) is None
+    (tmp_path / LABELS_FILE).write_text(LABELS.model_dump_json(), encoding="utf-8")
+    assert VillageModel.load(tmp_path) is None
+    (tmp_path / LABELS_FILE).unlink()
+    (tmp_path / MODEL_FILE).write_bytes(b"")
+    assert VillageModel.load(tmp_path) is None
 
 
 @pytest.fixture
 def stubbed(monkeypatch: pytest.MonkeyPatch) -> None:
     model, _ = _model(logits=[[3.0, 0.0, 1.0], [0.0, 4.0, 0.0], [0.0, 0.0, 0.0]])
-    monkeypatch.setattr(UnitModel, "load", lambda _folder: model)
+    monkeypatch.setattr(VillageModel, "load", lambda _folder: model)
 
 
 @pytest.mark.usefixtures("stubbed")
@@ -200,7 +207,7 @@ def test_only_a_find_on_the_card_row_gets_a_count(
         [0.9, 0.9],
         [[3.0, 0.0, 0.0], [3.0, 0.0, 0.0]],
     )
-    monkeypatch.setattr(UnitModel, "load", lambda _folder: model)
+    monkeypatch.setattr(VillageModel, "load", lambda _folder: model)
     upper, card = commands.detect(DAY, None, FrameLog(directory=tmp_path / "frames")).found
     assert card.count is not None
     assert upper.count is None
@@ -218,7 +225,7 @@ def test_a_row_that_sits_lower_still_gets_its_counts(
         [0.9] * len(centres),
         [[3.0, 0.0, 0.0]] * len(centres),
     )
-    monkeypatch.setattr(UnitModel, "load", lambda _folder: model)
+    monkeypatch.setattr(VillageModel, "load", lambda _folder: model)
     found = commands.detect(frame, "day", FrameLog(directory=tmp_path / "frames")).found
     assert len(found) == len(centres)
     assert found[0].count == 12
@@ -236,14 +243,84 @@ def test_the_text_leads_with_the_picture_and_gives_one_line_per_find(tmp_path: P
     ]
     lines = shown[4:]
     assert len(lines) == len(report.found)
-    assert lines[0].startswith(f"{list(report.found[0].box)} 狂暴法術 法術 ")
+    first = report.found[0]
+    assert lines[0].startswith(f"{list(first.box)} {first.centre} 狂暴法術 法術 ")
     both = commands.detect(NIGHT, None, frames)
     assert (
         commands
         .detect_text(both)
         .splitlines()[5]
-        .startswith(f"{list(both.found[1].box)} 野蠻人 日世界部隊 ")
+        .startswith(f"{list(both.found[1].box)} {both.found[1].centre} 野蠻人 日世界部隊 ")
     )
+
+
+def test_a_find_s_centre_is_the_middle_of_its_box() -> None:
+    assert _found(100, 200).centre == (125, 225)
+    assert _found(100, 200).model_dump()["centre"] == (125, 225)
+
+
+@pytest.mark.usefixtures("stubbed")
+def test_find_keeps_only_the_target_by_its_english_or_chinese_name(tmp_path: Path) -> None:
+    """The English name in any case or the Chinese one; a class the village held to leaves out is not found."""
+    frames = FrameLog(directory=tmp_path / "frames")
+    everything = commands.detect(DAY, None, frames)
+    for target in ("barbarian", "野蠻人"):
+        report = commands.detect(DAY, None, frames, target)
+        assert (report.outcome, report.target) == ("found", target)
+        assert [one.en for one in report.found] == ["Barbarian"]
+        assert report.press is None
+    assert {one.en for one in everything.found} == {"Barbarian", "Rage Spell"}
+    missing = commands.detect(DAY, None, frames, "Raged Barbarian")
+    assert (missing.outcome, missing.found) == ("not_found", [])
+    assert commands.detect_text(missing).splitlines()[-1] == "Raged Barbarian: 這張畫面上沒找到"
+
+
+@pytest.mark.usefixtures("stubbed")
+def test_find_draws_only_its_matches(tmp_path: Path) -> None:
+    frames = FrameLog(directory=tmp_path / "frames")
+    spell = commands.detect(DAY, None, frames).found[0]
+    report = commands.detect(DAY, None, frames, "Barbarian")
+    assert report.annotated is not None
+    with Image.open(report.annotated) as drawn, Image.open(DAY) as frame:
+        left, top, _right, _bottom = spell.box
+        assert drawn.getpixel((left, top + 70)) == frame.convert("RGB").getpixel((left, top + 70))
+
+
+@pytest.mark.usefixtures("stubbed")
+def test_a_name_no_class_carries_is_answered_before_any_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(commands, "_attached", lambda _frames: pytest.fail("captured"))
+    report = commands.detect(None, None, FrameLog(directory=tmp_path / "frames"), "Boat", True)
+    assert (report.outcome, report.frame, report.press) == ("unknown_target", None, None)
+    assert commands.detect_text(report).endswith(": Boat")
+
+
+@pytest.mark.usefixtures("stubbed")
+def test_tap_presses_the_best_match_s_centre_and_nothing_when_none_is_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pressed: list[tuple[int, int]] = []
+
+    def press(point: tuple[int, int], frames: FrameLog) -> PressReport:
+        pressed.append(point)
+        return PressReport(
+            gesture="tap", points=[point], outcome="pressed", frame=frames.directory / "after.png"
+        )
+
+    monkeypatch.setattr(commands, "tap", press)
+    frames = FrameLog(directory=tmp_path / "frames")
+    model, _ = _model(
+        [[0.1, 0.1, 0.2, 0.2], [0.5, 0.5, 0.6, 0.6]], [0.8, 0.95], [[3.0, 0.0, 0.0]] * 2
+    )
+    monkeypatch.setattr(VillageModel, "load", lambda _folder: model)
+    report = commands.detect(DAY, "day", frames, "Barbarian", True)
+    assert pressed == [(880, 495)]
+    assert report.press is not None
+    shown = commands.detect_text(report).splitlines()
+    assert shown[-2:] == [commands.press_line(report.press), str(frames.directory / "after.png")]
+    commands.detect(DAY, "day", frames, "Rage Spell", True)
+    assert pressed == [(880, 495)]
 
 
 @pytest.mark.usefixtures("stubbed")
@@ -286,12 +363,31 @@ def test_a_missing_model_or_frame_finds_nothing_and_says_so(tmp_path: Path) -> N
     unmodelled = commands.detect(DAY, None, frames)
     assert (unmodelled.outcome, unmodelled.found, unmodelled.annotated) == ("no_model", [], None)
     shown = commands.detect_text(unmodelled)
-    assert UNIT_MODEL in shown
-    assert UNIT_LABELS in shown
+    assert MODEL_FILE in shown
+    assert LABELS_FILE in shown
     assert str(commands.MODELS_DIR) in shown
     unframed = commands.detect(tmp_path / "gone.png", None, frames)
     assert unframed.outcome == "no_frame"
     assert str(tmp_path / "gone.png") in commands.detect_text(unframed)
+
+
+def test_only_a_tapping_detect_claims_the_emulator(tmp_path: Path) -> None:
+    run = RunLog(directory=tmp_path)
+    with patch.object(commands, "claim") as claimed:
+        cli._claim_for(cli._parser().parse_args(["detect", "--find", "Boat"]), run)
+        claimed.assert_not_called()
+        cli._claim_for(cli._parser().parse_args(["detect", "--find", "Boat", "--tap"]), run)
+        assert claimed.call_args.args[0] == "detect"
+
+
+@pytest.mark.parametrize("line", [["--tap"], ["--tap", "--find", "Boat", "--frame", "shot.png"]])
+def test_tap_needs_a_find_on_the_screen_as_it_is(line: list[str]) -> None:
+    with (
+        patch("sys.argv", ["ai_coc", "detect", *line]),
+        patch("sys.stderr", new_callable=io.StringIO),
+        pytest.raises(SystemExit),
+    ):
+        cli.main()
 
 
 def test_every_outcome_has_its_own_line() -> None:

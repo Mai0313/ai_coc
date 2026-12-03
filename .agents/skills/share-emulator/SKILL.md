@@ -15,7 +15,7 @@ user-invocable: false
 
 `attack`, `collect`, `donate`, `confirm` 全都在驅動同一個模擬器的同一個 display. 兩個一起跑, 一邊點開選單, 另一邊截到那張圖判讀成完全不同的東西, 而且沒有任何機制會發現. 開下一個之前先確定上一個真的結束了.
 
-**`state.json` 是一把鎖.** 除了 `read`、`stop`、`giveback`、`watch`、`note`、`growth`、`turnaround`、`search`、`farmed`、`tended`、`listprice`、`wait`、`gamedata`、`dataset icons`、`dataset buildings`、`dataset bubbles`、`decision`、`draw`、`capture`、`detect`、`export --last`、`status --last` 跟不帶 `--day`、`--night` 的 `world` (程式那邊是 `cli.py` 的 `WITHOUT_CLAIM` 跟 `_claim_for`), 每個 `ai_coc` 指令開跑時先看有沒有別的 session 保留著模擬器 (`hold`, 見「借, 用完還」): 有, 就不開跑, 回 `held`, 誰都不請. 沒有, 再看有沒有別的活著的程序佔著: 有, 就照 `ai_coc stop` 的流程請它收工, 記下是你叫停的, 等它打完手上那一場退出才開始; 它是帶 `--yield` 開的 (打資源的迴圈都是) 就是借走, 用完要 `giveback`. 帶 `--yield` 的指令反過來, 誰都不請, 排隊等. 所以**迴圈在跑的時候下 `stock`、`status` 這種要操作畫面的指令, 就是把那輪借走**, 不是你要的就不要下. 只想看畫面, 用 `capture` 或 `repair-emulator` 的 `look.py` (`uv run --no-sync python .agents/skills/repair-emulator/scripts/look.py <資料夾>`): 都只截圖, 不佔鎖也不開任何東西, 代價是跟迴圈多搶一條 ADB.
+**`state.json` 是一把鎖.** 除了 `read`、`stop`、`giveback`、`watch`、`note`、`growth`、`turnaround`、`search`、`farmed`、`tended`、`listprice`、`wait`、`gamedata`、`dataset icons`、`dataset buildings`、`dataset bubbles`、`decision`、`draw`、`capture`、不帶 `--tap` 的 `detect`、`export --last`、`status --last` 跟不帶 `--day`、`--night` 的 `world` (程式那邊是 `cli.py` 的 `WITHOUT_CLAIM` 跟 `_claim_for`), 每個 `ai_coc` 指令開跑時先看有沒有別的 session 保留著模擬器 (`hold`, 見「借, 用完還」): 有, 就不開跑, 回 `held`, 誰都不請. 沒有, 再看有沒有別的活著的程序佔著: 有, 就照 `ai_coc stop` 的流程請它收工, 記下是你叫停的, 等它打完手上那一場退出才開始; 它是帶 `--yield` 開的 (打資源的迴圈都是) 就是借走, 用完要 `giveback`. 帶 `--yield` 的指令反過來, 誰都不請, 排隊等. 所以**迴圈在跑的時候下 `stock`、`status` 這種要操作畫面的指令, 就是把那輪借走**, 不是你要的就不要下. 只想看畫面, 用 `capture` 或 `repair-emulator` 的 `look.py` (`uv run --no-sync python .agents/skills/repair-emulator/scripts/look.py <資料夾>`): 都只截圖, 不佔鎖也不開任何東西, 代價是跟迴圈多搶一條 ADB.
 
 **而「上一個」不一定是你開的**, 使用者可能同時開著另一個 session. 所以**開第一個會碰模擬器的指令之前, 先讀 `~/.ai_coc/state.json`**:
 
@@ -61,7 +61,7 @@ user-invocable: false
 **你的指令替你的 session 保留模擬器.** 不帶 `--yield`、帶 `--session` 的指令, 跑的時候跟跑完後兩分鐘, `hold` 記著你的 session; 同一個 session 的下一個指令接上就續. 保留還在, 別的 session 的指令就不開跑: 不帶 `--yield` 的回 `held` (exit code 1; `holder` 是誰, `command` 是它的指令, `until` 是幾點到期, null 是那個指令還在跑), 帶 `--yield` 的排隊. 所以:
 
 - **遇到 `held` 是別人正在一串指令中間** (託管在點升級、另一個測試): 等它, 不要 `ai_coc stop` 它. 要等就在同一個指令加 `--queue <秒>`, 最多等那麼久, 保留一放就開跑 (前景一次呼叫放得下 150); 還是 `held` 就晚點再來, 或跟使用者說是誰佔著
-- **`tap`、`swipe`、`confirm` 只在你自己的保留裡才按**, 不然回 `no_hold`, 什麼都不按 (`holder` 是現在保留著或最後開過的是誰): 保留過期了 (兩步之間想太久)、被 `ai_coc stop` 取消了, 或者別人寫過狀態檔 (還不認得保留的舊版程式也會). 這時手上那張圖不能信了: `ai_coc hold`, `ai_coc capture` 看新的圖, 從那裡接著做, 不照舊座標再按
+- **`tap`、`swipe`、`confirm` 跟 `detect --tap` 只在你自己的保留裡才按**, 不然回 `no_hold`, 什麼都不按 (`holder` 是現在保留著或最後開過的是誰): 保留過期了 (兩步之間想太久)、被 `ai_coc stop` 取消了, 或者別人寫過狀態檔 (還不認得保留的舊版程式也會). 這時手上那張圖不能信了: `ai_coc hold`, `ai_coc capture` 看新的圖, 從那裡接著做, 不照舊座標再按
 - **一串以 `tap` 開頭的** (前面沒有你的指令, 或上一個是兩分鐘以前), 先下 `ai_coc hold`: 它什麼都不做, 只開保留, 跟其他指令一樣會借走打資源的迴圈. 它回的 `last`、`last_command` 是上一個開過模擬器的是誰、哪個指令, 不是你就代表畫面可能換過. 要拿著一張圖超過兩分鐘, `ai_coc hold --for <秒>` (最多十分鐘)
 - **睡在 `ai_coc watch` 上而畫面要留著** (開著的升級視窗), 加 `--hold`: 保留撐到醒來後兩分鐘 (最多從現在起十分鐘). 醒來回的 `held_until` 是保留到幾點, null 是已經不在了 (被 stop 取消), 照上面 `no_hold` 的做法接. 你的 session 沒有保留的話它回 `no_hold`, 不睡
 

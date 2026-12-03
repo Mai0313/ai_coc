@@ -4310,10 +4310,11 @@ class ModelClass(BaseModel):
 
     key: str
     en: str
-    zh: str
+    # None on the few overhead bubbles the game's tables name in English only.
+    zh: str | None
     world: World
     # As coc-vision names it: `troops`, `super_troops`, `spells`,
-    # `siege_machines`, `heroes` and `event` for the unit model.
+    # `siege_machines`, `heroes`, `event`, `building` and `bubble`.
     kind: str
 
 
@@ -4328,7 +4329,7 @@ class ModelOutput(BaseModel):
 
 
 class ModelLabels(BaseModel):
-    """The label file coc-vision's export writes beside a model (`coc-unit-icons.labels.json` for the unit model)."""
+    """The label file coc-vision's export writes beside a model (`coc-village-v6c.labels.json` for the village model)."""
 
     model_config = TOLERANT
 
@@ -4339,9 +4340,11 @@ class ModelLabels(BaseModel):
 
 
 # `detected` looked over the frame, whether or not it found anything;
+# with `--find`, `found` and `not_found` say whether the target was on it, and
+# `unknown_target` that no class in the label file carries that name;
 # `no_model` found the model's two files missing from `models`; `no_frame`
 # found no file at `--frame`.
-DetectOutcome = Literal["detected", "no_model", "no_frame"]
+DetectOutcome = Literal["detected", "found", "not_found", "unknown_target", "no_model", "no_frame"]
 
 
 class Detection(BaseModel):
@@ -4351,7 +4354,7 @@ class Detection(BaseModel):
     box: tuple[int, int, int, int]
     key: str
     en: str
-    zh: str
+    zh: str | None
     world: World
     kind: str
     # The model's confidence that a picture is there times its softmax over the
@@ -4362,11 +4365,25 @@ class Detection(BaseModel):
     # not read.
     count: int | None = None
 
+    @computed_field
+    @property
+    def centre(self) -> tuple[int, int]:
+        """The middle of the box, where `detect --tap` presses."""
+        left, top, right, bottom = self.box
+        return (left + right) // 2, (top + bottom) // 2
+
 
 class DetectReport(BaseModel):
-    """What `ai_coc detect` found: the frame, the picture of it with every box drawn, the village whose classes were kept, and each thing found."""
+    """What `ai_coc detect` found: the frame, the picture of it with every box drawn, the village whose classes were kept, and each thing found.
+
+    With `--find`, `found` holds only the target's matches and the picture
+    only their boxes, and with `--tap` `press` is the tap on the best one's
+    centre.
+    """
 
     outcome: DetectOutcome
+    target: str | None = None
+    press: PressReport | None = None
     # Where the model's two files are looked for.
     models: Path
     frame: Path | None = None

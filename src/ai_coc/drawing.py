@@ -496,7 +496,10 @@ def draw_detections(frame: bytes, found: list[Detection]) -> bytes:
     for one in found:
         draw.rectangle(one.box, outline=(*SIDE_COLOUR, 255), width=3)
         middle = (one.box[0] + one.box[2]) / 2
-        for text, bottom in ((one.zh, one.box[1] - 26), (f"{one.score:.2f}", one.box[1] - 4)):
+        for text, bottom in (
+            (one.zh or one.en, one.box[1] - 26),
+            (f"{one.score:.2f}", one.box[1] - 4),
+        ):
             plate = draw.textbbox((middle, bottom), text, font=font, anchor="ms")
             draw.rectangle(
                 (plate[0] - 4, plate[1] - 2, plate[2] + 4, plate[3] + 2), fill=(0, 0, 0, 200)

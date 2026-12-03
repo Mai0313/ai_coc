@@ -1,14 +1,16 @@
 """What `ai_coc detect` finds on a screen, and the model that finds it.
 
-The model is coc-vision's unit-icon detector, run on the CPU through
+The model is coc-vision's village detector, run on the CPU through
 onnxruntime over the whole screen: it boxes every unit picture the game draws,
 at any size and place (the battle card row, the army editor's cards and tiles,
-the saved armies, the donation window, a chat request), and names each among
-its classes. Its export decodes inside the graph, peaks, the strongest 100 and
-no box overlapping a stronger one, so a picture comes back as one row and
-nothing here suppresses duplicates. coc-vision owns the model, its training
-and its data; this side only reads the two files its export writes, kept in
-`data/models/` in the main checkout (`MODELS_DIR`).
+the saved armies, the donation window, a chat request), every home village
+building with its level range, and the bubbles the game floats over the map
+(the boat's marker, the clock tower's, a full collector's), and names each
+among its classes. Its export decodes inside the graph, peaks, the strongest
+300 and no box overlapping a stronger one, so a picture comes back as one row
+and nothing here suppresses duplicates. coc-vision owns the model, its
+training and its data; this side only reads the two files its export writes,
+kept in `data/models/` in the main checkout (`MODELS_DIR`).
 """
 
 from __future__ import annotations
@@ -32,8 +34,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-UNIT_MODEL = "coc-unit-icons.onnx"
-UNIT_LABELS = "coc-unit-icons.labels.json"
+MODEL_FILE = "coc-village-v6c.onnx"
+LABELS_FILE = "coc-village-v6c.labels.json"
 
 
 def screen_input(png: bytes, width: int, height: int) -> np.ndarray:
@@ -53,22 +55,22 @@ def reading_order(found: list[Detection]) -> list[Detection]:
     return [one for row in rows for one in sorted(row, key=lambda one: one.box[0])]
 
 
-class UnitModel(BaseModel):
-    """The unit-icon detector and its label file: boxes, how sure each is that a picture sits there, and one logit per class in the label file's order."""
+class VillageModel(BaseModel):
+    """The village detector and its label file: boxes, how sure each is that a picture sits there, and one logit per class in the label file's order."""
 
     labels: ModelLabels
     _session: ort.InferenceSession = PrivateAttr()
 
     @classmethod
-    def load(cls, folder: Path) -> UnitModel | None:
+    def load(cls, folder: Path) -> VillageModel | None:
         """The model kept in `folder`, or None when either of its two files is not there."""
-        model_file, labels = folder / UNIT_MODEL, folder / UNIT_LABELS
+        model_file, labels = folder / MODEL_FILE, folder / LABELS_FILE
         if not model_file.is_file() or not labels.is_file():
             return None
         model = cls(labels=ModelLabels.model_validate_json(labels.read_bytes()))
         model._session = ort.InferenceSession(str(model_file), providers=["CPUExecutionProvider"])
         logger.info(
-            "Loaded the unit model %s: %d classes, game %s",
+            "Loaded the village model %s: %d classes, game %s",
             model_file,
             len(model.labels.classes),
             model.labels.game_version,
@@ -76,7 +78,7 @@ class UnitModel(BaseModel):
         return model
 
     def detect(self, png: bytes, world: World | None) -> list[Detection]:
-        """Every unit picture on the frame in reading order, named as its best class among `world`'s, or both villages' for None.
+        """Everything the model finds on the frame in reading order, named as its best class among `world`'s, or both villages' for None.
 
         A picture on screen can only be one of its own village's, so where the
         village is known the other's classes are left out before the best is
@@ -120,7 +122,7 @@ class UnitModel(BaseModel):
                 )
             )
         logger.info(
-            "Found %d unit picture(s) among %d classes of %s in %.0f ms",
+            "Found %d picture(s) among %d classes of %s in %.0f ms",
             len(found),
             len(kept),
             world or "both villages",
