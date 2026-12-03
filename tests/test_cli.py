@@ -183,8 +183,13 @@ class ParserTests(unittest.TestCase):
                 assert _args(name, *extra, "--shot-every", "4").shot_every == 4.0, name
 
     def test_only_a_command_that_claims_the_emulator_can_yield_it_or_queue(self) -> None:
-        """`hold` claims and queues, but is never background work to lend."""
+        """`hold` claims and queues, but is never background work to lend, and `detect` queues only for the tap `--tap` claims for."""
         for name, extra in MINIMAL.items():
+            if name == "detect":
+                assert _args(name, *extra, "--queue", "5").queue == 5
+                with patch("sys.stderr", new_callable=io.StringIO), pytest.raises(SystemExit):
+                    _args(name, *extra, "--yield")
+                continue
             if name in WITHOUT_CLAIM:
                 for flag in (["--yield"], ["--queue", "5"]):
                     with patch("sys.stderr", new_callable=io.StringIO), pytest.raises(SystemExit):

@@ -128,6 +128,7 @@ NO_SCREEN = (
 # screenshots and nothing else, and the file is a lock now, so a claim there
 # would stand a farming loop down for one screenshot (#290). `hold` is the one
 # command that captures nothing and still claims, since the claim is all it does.
+# `detect --tap` presses, so `_claim_for` claims for it the way it does for `tap`.
 WITHOUT_CLAIM = (*(name for name in NO_SCREEN if name != "hold"), "capture", "detect")
 
 # The sub-commands whose stdout is text shaped like the report a skill hands the
@@ -269,9 +270,9 @@ COMMANDS = (
             ("read", "不碰遊戲，把一張截圖交給每個判讀器，印出各自讀到什麼"),
             (
                 "detect",
-                "用模型認出整張畫面上每個單位圖示（戰鬥卡片列、軍隊編輯、已儲存的軍隊、增援視窗等，任何大小位置）："
-                "每個印出框、名稱、種類、分數，戰鬥卡片列上的再加數量，存一張框好的圖；"
-                "給 --frame 讀存下的截圖，不給就截現在的畫面，只看不佔模擬器",
+                "用模型認出整張畫面上的單位圖示（戰鬥卡片列、軍隊編輯、已儲存的軍隊、增援視窗等，任何大小位置）、"
+                "日世界的建築跟頭上的標記（帆船、鐘樓等）：每個印出框、中心、名稱、種類、分數，戰鬥卡片列上的再加數量，存一張框好的圖；"
+                "給 --frame 讀存下的截圖，不給就截現在的畫面，只看不佔模擬器；--find 只找一樣，加 --tap 就點它",
             ),
             (
                 "draw",
@@ -339,6 +340,17 @@ def _picture_flags(
         "只認日世界的；兩個都不給時認畫面看得出的那個世界（村莊自己的按鈕，或日世界戰鬥的可掠奪資源面板），"
         "看不出來就兩個世界的都認",
         "只認夜世界的",
+    )
+    finder.add_argument(
+        "--find",
+        metavar="名稱",
+        help="只留下這個東西，說有沒有找到：標籤檔裡的英文名（不分大小寫）或中文名，例如 帆船、時光鐘樓、實驗室、Boat、Laboratory",
+    )
+    finder.add_argument(
+        "--tap",
+        action="store_true",
+        help="跟 --find 一起給，不能跟 --frame 一起：點分數最高那個的框中心，存下點完的畫面；"
+        "沒找到就不點。會像 tap 一樣佔模擬器，帶 --session 時要在自己的保留裡才會按",
     )
     # One or the other, never both: a run's log says which of its frames and
     # how far the camera had gone, which a lone frame cannot.
@@ -882,10 +894,11 @@ def _shared_flags(name: str, command: argparse.ArgumentParser) -> None:
     # Background work says so itself, since only its caller knows whether it
     # will be started again: farming is, a live test is not. Only a command
     # that claims the emulator can be lent, and only a claim can wait out
-    # another session's hold. `hold` is never background work.
-    if name not in WITHOUT_CLAIM:
+    # another session's hold. `hold` is never background work, nor is the
+    # tap `detect --tap` claims for.
+    if name not in WITHOUT_CLAIM or name == "detect":
         turn = shared.add_mutually_exclusive_group()
-        if name != "hold":
+        if name not in ("hold", "detect"):
             turn.add_argument(
                 "--yield",
                 dest="yields",
@@ -1003,7 +1016,7 @@ def _answer(arguments: argparse.Namespace, run: RunLog) -> BaseModel | str:
             str(path) for path in commands.capture(run.frames, a.count, a.gap)
         ),
         "read": lambda: commands.read(a.png.read_bytes()),
-        "detect": lambda: commands.detect(a.frame, a.world, run.frames),
+        "detect": lambda: commands.detect(a.frame, a.world, run.frames, a.find, a.tap),
         "draw": lambda: commands.draw(
             DrawOptions(
                 png=a.png,
@@ -1111,7 +1124,7 @@ def _run_command(arguments: argparse.Namespace, run: RunLog) -> int:
     refused = isinstance(answer, NoteReport) and answer.outcome in ("unread", "stale")
     # Nor is a picture that was not drawn, or one with no model or frame to look at it.
     undrawn = isinstance(answer, DrawReport) and answer.outcome != "drawn"
-    unseen = isinstance(answer, DetectReport) and answer.outcome != "detected"
+    unseen = isinstance(answer, DetectReport) and answer.outcome not in ("detected", "found")
     code = 1 if cancelled or unanswered or refused or undrawn or unseen else 0
     # An attack keeps its last round alone, the others having `round` lines.
     last = (
@@ -1157,7 +1170,7 @@ def _claim_for(arguments: argparse.Namespace, run: RunLog) -> AbstractContextMan
     outside as an emulator nobody is driving, while a battle is still going on.
     """
     if (
-        arguments.command in WITHOUT_CLAIM
+        (arguments.command in WITHOUT_CLAIM and not getattr(arguments, "tap", False))
         or getattr(arguments, "last", False)
         or (arguments.command == "world" and arguments.world is None)
     ):
@@ -1191,11 +1204,13 @@ def _check_helper(parser: argparse.ArgumentParser, arguments: argparse.Namespace
 
 
 def _check_attack(parser: argparse.ArgumentParser, arguments: argparse.Namespace) -> None:
-    """`--since` counts stars toward `--until-stars`, so alone it would count toward nothing."""
+    """`--since` counts stars toward `--until-stars`, so alone it would count toward nothing; `detect --tap` presses what `--find` found on the screen as it is now."""
     if arguments.command == "attack" and arguments.since and not arguments.until_stars:
         parser.error("attack 的 --since 要跟 --until-stars 一起給")
     if arguments.command == "dataset-scout" and arguments.count < 1:
         parser.error("dataset scout 的 --count 至少要 1")
+    if arguments.command == "detect" and arguments.tap and (not arguments.find or arguments.frame):
+        parser.error("detect 的 --tap 要跟 --find 一起給，而且不能給 --frame")
 
 
 def main() -> int:

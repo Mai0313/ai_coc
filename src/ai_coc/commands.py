@@ -62,6 +62,7 @@ from ai_coc.models import (
     ProbeRay,
     AppConfig,
     AttackRun,
+    Detection,
     ExportRow,
     LockEvent,
     LostLogin,
@@ -80,6 +81,7 @@ from ai_coc.models import (
     HelperName,
     HoldReport,
     LatticeGap,
+    ModelClass,
     NoteAction,
     NoteReport,
     PlanChoice,
@@ -286,7 +288,7 @@ from ai_coc.parsers.scout import (
 )
 from ai_coc.parsers.world import current_world
 from ai_coc.adapters.config import ConfigStore, gemini_key
-from ai_coc.adapters.detect import UNIT_MODEL, UNIT_LABELS, UnitModel
+from ai_coc.adapters.detect import MODEL_FILE, LABELS_FILE, VillageModel
 from ai_coc.parsers.lattice import read_lattice
 from ai_coc.parsers.village import (
     ROLES,
@@ -791,7 +793,7 @@ HOLD_TIME = timedelta(seconds=120)
 HOLD_MAX = timedelta(minutes=10)
 # The commands that press where the agent read off an earlier frame, and so run
 # only inside their own session's standing hold.
-HANDS = ("tap", "swipe", "confirm")
+HANDS = ("tap", "swipe", "confirm", "detect")
 
 # How often a write tries again when Windows refuses to replace the file, and
 # how far apart. It refuses while any other process has the file open, and the
@@ -1406,7 +1408,7 @@ def claim(  # noqa: PLR0913 - keyword-only past `caller`, each one a flag of the
     `linger` after (`_release`), and its session's next claim renews it. While
     another session's hold stands, a claim stands nobody down: a yielding one
     queues, and any other waits up to `queue` seconds and then stands down
-    `held`. `tap`, `swipe` and `confirm` with a session run only inside their
+    `held`. `tap`, `swipe`, `confirm` and `detect --tap` with a session run only inside their
     own session's hold (`no_hold` otherwise), so a sequence that was cut into
     never goes on pressing off a frame read before. A hold `ai_coc stop`
     cancelled while this claim queued behind it ends it with
@@ -7532,6 +7534,9 @@ def read(png: bytes) -> FrameReading:
 
 DETECT_LINES: dict[DetectOutcome, str] = {
     "detected": "看過這張畫面",
+    "found": "找到了",
+    "not_found": "這張畫面上沒找到",
+    "unknown_target": "模型的標籤檔裡沒有叫這個名字的東西, 什麼都沒看",
     "no_model": "找不到模型",
     "no_frame": "找不到 --frame 給的那張圖",
 }
@@ -7543,17 +7548,19 @@ DETECT_KINDS = {
     "siege_machines": "攻城機器",
     "heroes": "英雄",
     "event": "活動部隊",
+    "building": "建築",
+    "bubble": "頭上的標記",
 }
 
 
 def detect_text(report: DetectReport) -> str:
-    """The picture with the boxes on the first line, the frame, the village whose classes were kept, then one line per thing found."""
-    if report.outcome != "detected":
-        where = (
-            f"要把 {UNIT_MODEL} 跟 {UNIT_LABELS} 放進 {report.models}"
-            if report.outcome == "no_model"
-            else str(report.frame)
-        )
+    """The picture with the boxes on the first line, the frame, the village whose classes were kept, then one line per thing found, and the tap last."""
+    if report.outcome in ("no_model", "no_frame", "unknown_target"):
+        where = {
+            "no_model": f"要把 {MODEL_FILE} 跟 {LABELS_FILE} 放進 {report.models}",
+            "no_frame": str(report.frame),
+            "unknown_target": str(report.target),
+        }[report.outcome]
         return f"{DETECT_LINES[report.outcome]}: {where}"
     shown = [
         str(report.annotated),
@@ -7562,16 +7569,22 @@ def detect_text(report: DetectReport) -> str:
         if report.world
         else "日夜兩個世界的都認: 沒給 --day 或 --night, 畫面上也看不出是哪個世界",
     ]
+    if report.target is not None:
+        shown.append(f"{report.target}: {DETECT_LINES[report.outcome]}")
     if not report.found:
-        return "\n".join([*shown, "什麼都沒認出來"])
-    shown.append(f"{len(report.found)} 個, 由上到下、每排由左到右 (框 名稱 種類 分數 數量):")
+        if report.target is None:
+            shown.append("什麼都沒認出來")
+        return "\n".join(shown)
+    shown.append(f"{len(report.found)} 個, 由上到下、每排由左到右 (框 中心 名稱 種類 分數 數量):")
     shown += [
-        f"{list(one.box)} {one.zh} "
+        f"{list(one.box)} {one.centre} {one.zh or one.en} "
         + ("" if report.world else WORLD_NAMES[one.world])
         + f"{DETECT_KINDS.get(one.kind, one.kind)} {one.score:.2f}"
         + ("" if one.count is None else f" x{one.count}")
         for one in report.found
     ]
+    if report.press is not None:
+        shown += [press_line(report.press), str(report.press.frame)]
     return "\n".join(shown)
 
 
@@ -7590,8 +7603,26 @@ def _on_card_row(box: tuple[int, int, int, int]) -> bool:
     return ROW_TOP[0] <= box[1] <= ROW_TOP[1] and box[3] >= CARD_BOTTOM
 
 
-def detect(frame: Path | None, world: World | None, frames: FrameLog) -> DetectReport:
-    """Find every unit picture on a saved frame or the screen, and keep the frame with each box drawn as `annotated`.
+def _named(one: Detection | ModelClass, target: str) -> bool:
+    """Whether a find or a class goes by `target`: its English name in any case, or its Chinese one."""
+    return one.en.casefold() == target.casefold() or one.zh == target
+
+
+def detect(
+    frame: Path | None,
+    world: World | None,
+    frames: FrameLog,
+    target: str | None = None,
+    press: bool = False,
+) -> DetectReport:
+    """Find everything the model knows on a saved frame or the screen, and keep the frame with each box drawn as `annotated`.
+
+    With `target` only the finds going by that name are kept and drawn, and a
+    name no class carries is answered before anything is captured. With
+    `press` the best of them is tapped at its box's centre through `tap`, which
+    refuses what it refuses anywhere and keeps the frame that followed; with
+    none found nothing is tapped. The caller holds the claim for that, as for
+    `tap`, and nothing moves the camera between the frame read and the tap.
 
     A find on the battle card row gets its `xN` read as the attack loop reads
     it, by the card's own village. Without `--day` or `--night` the village is
@@ -7601,15 +7632,18 @@ def detect(frame: Path | None, world: World | None, frames: FrameLog) -> DetectR
     home village run (2026-11-28) but on none of the older home village
     battles committed (`battle_in_progress.png`), so its absence is no proof of
     the builder base. Without a frame it keeps the one it captures as
-    `screen`; it only looks, so it takes no claim and starts nothing
-    (`_attached`).
+    `screen`; looking alone takes no claim and starts nothing (`_attached`).
     """
-    report = DetectReport(outcome="no_frame", models=MODELS_DIR, frame=frame)
+    report = DetectReport(outcome="no_frame", models=MODELS_DIR, frame=frame, target=target)
     if frame is not None and not frame.is_file():
         logger.info("Detect: %s", detect_text(report))
         return report
-    if (model := UnitModel.load(MODELS_DIR)) is None:
+    if (model := VillageModel.load(MODELS_DIR)) is None:
         report.outcome = "no_model"
+        logger.info("Detect: %s", detect_text(report))
+        return report
+    if target is not None and not any(_named(one, target) for one in model.labels.classes):
+        report.outcome = "unknown_target"
         logger.info("Detect: %s", detect_text(report))
         return report
     if frame is None:
@@ -7628,15 +7662,22 @@ def detect(frame: Path | None, world: World | None, frames: FrameLog) -> DetectR
     for one, centre in zip(row, centres, strict=True):
         if centre in counted[one.world]:
             one.count = card_count(png, centre)
+    outcome: DetectOutcome = "detected"
+    if target is not None:
+        found = [one for one in found if _named(one, target)]
+        outcome = "found" if found else "not_found"
     report = DetectReport(
-        outcome="detected",
+        outcome=outcome,
         models=MODELS_DIR,
         frame=frame.resolve(),
         annotated=frames.write("annotated", draw_detections(png, found)),
         world=world,
+        target=target,
         found=found,
     )
     logger.info("Detect: %s, %d found on %s", DETECT_LINES[report.outcome], len(found), frame)
+    if press and found:
+        report.press = tap(max(found, key=lambda one: one.score).centre, frames)
     return report
 
 
