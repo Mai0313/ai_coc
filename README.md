@@ -93,7 +93,7 @@ ai_coc attack --plan ai            # ask Gemini each battle, whatever `plans` sa
 ### Collecting a dataset
 
 ```bash
-ai_coc attack --repeat 0 --screens D:/dataset/screens              # both villages: keep each battle's pre-deployment opening screen (including builder base stage 2) during normal farming, with `worlds.tsv`, at no extra cost
+ai_coc attack --repeat 0 --screens D:/dataset/screens              # both villages: keep each battle's pre-deployment opening screen in this folder instead of the `battle_screens` setting's
 ai_coc dataset scout --dir D:/dataset/scout --count 200            # home village only: keep each opponent's scout screen in a folder of your own, on any drive, and press next, attacking nobody
 ai_coc dataset scout --dir D:/dataset/scout --count 200 --keep-gold 2000000  # the same, stopping before a search would take the gold under 2,000,000
 ai_coc dataset icons --dir D:/dataset/icons                        # every battle card's picture, both villages, cut from the game's own files
@@ -101,7 +101,7 @@ ai_coc dataset buildings --dir D:/dataset/buildings                # every build
 ai_coc dataset bubbles --dir D:/dataset/bubbles                    # every overhead collector, marker and notice bubble floating over buildings, cut from the game's own files
 ```
 
-`attack --screens` rides on normal farming on either village at zero extra screenshots, gold or time, independent of `--debug` and `--shot-every`. It keeps each battle's zoomed-out pre-deployment screen (home village and builder base Stage 1 and Stage 2) as a lossless 1600x900 `<run directory>-0001.png` inside the given folder without overwriting existing files, maintains a sibling `worlds.tsv` (`<stem>\t<day|night>`) so both villages can share one folder, records each frame in `~/.ai_coc/runs.jsonl`, and prints a summary at the end; a write failure logs a warning without interrupting farming.
+While the settings file's `battle_screens` names a folder, every `attack` keeps these frames for a detector dataset, riding on normal farming on either village at zero extra screenshots, gold or time, independent of `--debug` and `--shot-every`. It keeps each battle's zoomed-out pre-deployment screen (home village and builder base Stage 1 and Stage 2) as a lossless 1600x900 `<run directory>-0001.png` inside `<battle_screens>/<YYYYMMDD>_attack_farming/`, dated the day the run starts (`--screens` puts one run's in the folder it names instead), without overwriting existing files, maintains a sibling `worlds.tsv` (`<stem>\t<day|night>`) so both villages can share one folder, records each frame in `~/.ai_coc/runs.jsonl`, and prints a summary at the end; a write failure logs a warning without interrupting farming.
 
 `dataset scout` keeps the whole 1600x900 scout screen, lossless, once the loot panel has finished painting, as `<run directory>-0001.png` and on into `--dir`, which it needs. Every frame also gets a line in `~/.ai_coc/runs.jsonl` with its path and the loot on offer. Every next costs a search fee in gold, so `--keep-gold` is the floor the run keeps. If a scout countdown runs out, the battle it starts is waited out with nothing deployed. `--yield` makes the run lendable background work, like farming.
 
@@ -209,6 +209,7 @@ The first line of every run says which directory it is, and the name is `<when>-
     "day": "day_flat.json",
     "night": "night_flat.json"
   },
+  "battle_screens": null,
   "adb_serial": "127.0.0.1:16384",
   "gemini": {
     "main": {
@@ -226,6 +227,7 @@ That is the whole file. **A run that finds no file creates one only to write dow
 - **thresholds**: who is worth attacking. Set them too high and a run skips dozens of opponents without ever starting a battle. A storage already past `stop_at` stops counting, since the run already treats it as full
 - **stop_at**: how full every storage has to be before a run stands down, as a percentage. **One number for both villages**, because the loop reads each storage's real ceiling off the game — tap a storage bar and it writes 最大儲存量 on the spot. Every storage has to reach it, not just one of them: a battle brings home three, so one at the ceiling is no reason to stop earning the other two. On the builder base the elixir cart counts as one more: past a full elixir storage it keeps banking each battle's defence reward, so a run there stands down only once the cart has reached the same share of the ceiling written on it. `0` never stands a run down, and a storage whose ceiling would not read is left out of the count. `--stop-at` overrides it for one run, `0` included, which is what a test battle against a village that farming has just filled needs
 - **plans**: the plan each village attacks with, `day` for the home village and `night` for the builder base. A value is the name of a plan file in `src/ai_coc/plans/` (`dragon_balloon_top_right.json`, with or without `.json`), else the path of a plan JSON of your own, or `ai` to ask Gemini each battle. Switching plans is editing this value: `--plan` overrides it for one run, and a plan written for the other village is an error. A file without this section plays `day_flat.json` at home and `night_flat.json` on the builder base, and a village set to `ai` plays that file where Gemini cannot answer
+- **battle_screens**: the folder `attack` keeps each battle's pre-deployment frame under, for a detector dataset, one `<YYYYMMDD>_attack_farming` folder per day. `null`, the default, keeps none, and `attack --screens` overrides it for one run
 - **adb_serial**: which emulator instance to drive, by the serial `adb devices` shows (`127.0.0.1:16384`, `127.0.0.1:5555`, or `emulator-5554`, which is the same LDPlayer instance as `127.0.0.1:5555`). Left empty, the first run takes the instance with the game running, MuMu's where both have it, and writes its serial here. A serial no installed emulator answers to is an error rather than a guess
 - **gemini**: which model answers each kind of call. `main` is asked once per run against a whole screenshot — the attack plan on either village — so nothing there is racing anything and the better model is simply the right one. `base_url` empty means Google's own endpoint. Each model carries its own `api_key`, so one pointed at a proxy can hold that proxy's key. It is kept in plain text, and while it is empty a `GEMINI_API_KEY` from the environment or a `.env` stands in
 

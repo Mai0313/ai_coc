@@ -34,7 +34,7 @@
 
 runtime 沒有 subagent 的話, 你自己照 `runner.md` 跑; 指令照 `share-emulator` 的「背景跑」送背景, 通知進來照 `runner.md` 的「讀結果」接下一步.
 
-**交辦把每一步寫成完整的一行指令**, 照順序編號, 它照抄不加不改. 照這個骨架填 (先打日世界的那一種): 先打夜世界就把兩段對調, 只打一個世界就刪掉另一段, `--debug` / `--shot-every` / `--screens <資料夾>` 加在 `attack` 那一行 (要收訓練畫面時日夜兩世界的 `attack` 都帶同一個 `--screens F:/Desktop/coc-vision/data/coc/raw/screens/<YYYYMMDD>_attack_<content>`), 不截圖或不回日世界就刪掉那一行. 不打滿而打 N 輪的, 把 `--repeat 0` 換成 `--repeat N`, 「收工在 stock_full」換成「收工在 repeat_done」.
+**交辦把每一步寫成完整的一行指令**, 照順序編號, 它照抄不加不改. 照這個骨架填 (先打日世界的那一種): 先打夜世界就把兩段對調, 只打一個世界就刪掉另一段, `--debug` / `--shot-every` 加在 `attack` 那一行 (訓練畫面不靠旗標, 見下面「要不要留畫面」), 不截圖或不回日世界就刪掉那一行. 不打滿而打 N 輪的, 把 `--repeat 0` 換成 `--repeat N`, 「收工在 stock_full」換成「收工在 repeat_done」.
 
 ```text
 你是打資源的 subagent. 先用讀檔工具完整讀一遍 <主 checkout>/.agents/skills/takeover/references/runner.md, 照它跑, 不載入其他 skill. 你不判斷任何事, 只照下面的清單一步一步跑, 碰到 runner.md 說要停下來的狀況或清單以外的事, 就停下來回報.
@@ -63,7 +63,7 @@ runtime 沒有 subagent 的話, 你自己照 `runner.md` 跑; 指令照 `share-e
 
 **交給 subagent 的每一趟都要有終點, 不要叫它「跑到叫停為止」**: 一個被交代跑到早上的 subagent 打了 3 圈 (約 2 小時 20 分), 在一次刷牆跑完時結束了回合, 沒有回報, 之後傳給它的訊息也叫不醒, 模擬器閒了 40 分鐘才被發現; 改成每個只跑 3 圈之後, 接手的每一個都跑完回報了. 步驟之間不結束回合、每一步各自一次呼叫、跑完讀 `state.json`、被叫停就回報, 都在 `runner.md` 裡. **那一趟會跑好幾個小時的, 留一個心跳** (託管裡不另外留: `ai_coc watch` 最久三小時醒一次, 那一次醒來就是心跳, 見 `takeover` 一輪的第 5 步): 背景等大約一小時 (runtime 管的那種, 等完會叫醒你), 醒來讀 `state.json` 跟最新的執行目錄. 跟上次看比沒有往前走, 又沒收到回報, 就是它默默停了: 結束掉它, 派下一個. 默默結束回合的 subagent 什麼都不會送出來, 只有心跳抓得到; 每次醒來就再開一個, 直到那一趟收工.
 
-**要不要留畫面是你決定.** 除錯畫面跟訓練畫面分開管: 有人要找問題 (盯著 subagent 的行為、查 bug、驗證剛修好的東西) 就開 `--debug`, 問題跟戰鬥過程有關 (兵怎麼走、法術什麼時候下) 再加 `--shot-every`, 單純打資源就不開; 圖由你看, subagent 不打開. 要替 `coc-vision` 順便收日夜下兵前開局畫面 (含夜世界 Stage 1 跟 Stage 2), 在日夜兩世界的 `attack` 都加上 `--screens F:/Desktop/coc-vision/data/coc/raw/screens/<YYYYMMDD>_attack_<content>`: 它直接存既有步驟拍好的 1600x900 無損 PNG, 零額外截圖、金幣與時間成本, 日夜共用同一個資料夾 (同層 `worlds.tsv` 自動標註 `day`/`night`), 寫檔失敗只記 warning 不中斷打資源, 可以長期開啟; 已經被 `coc-vision` dataset 引用的資料夾不要再寫入, 換一個新的 `<YYYYMMDD>_attack_<content>` (細節見 `dataset` skill).
+**要不要留畫面是你決定.** 除錯畫面跟訓練畫面分開管: 有人要找問題 (盯著 subagent 的行為、查 bug、驗證剛修好的東西) 就開 `--debug`, 問題跟戰鬥過程有關 (兵怎麼走、法術什麼時候下) 再加 `--shot-every`, 單純打資源就不開; 圖由你看, subagent 不打開. 替 `coc-vision` 收的日夜下兵前開局畫面 (含夜世界 Stage 1 跟 Stage 2) 不歸交辦管: `data/config.json` 的 `battle_screens` 設了, 每一次 `attack` 就自己存進 `<battle_screens>/<YYYYMMDD>_attack_farming/` (開跑那天的日期), 零額外截圖、金幣與時間成本, 寫檔失敗只記 warning 不中斷打資源, 所以交辦不寫 `--screens`, 寫了反而蓋過設定. 要換資料夾 (例如當天的資料夾已經被 `coc-vision` dataset 引用) 才在 `attack` 帶 `--screens <資料夾>`, 那一趟就照給的資料夾存 (細節見 `dataset` skill).
 
 ## 回報進來怎麼判
 
