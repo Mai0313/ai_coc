@@ -1050,6 +1050,12 @@ class AppConfig(BaseModel):
     gemini: GeminiSettings = GeminiSettings()
     # The tactic each village plays, and the only place a default plan lives.
     plans: PlanSettings = PlanSettings()
+    # The base folder every `attack` run keeps its pre-drop battle frames under,
+    # for the user's detector dataset: each run writes into
+    # `<base>/<YYYYMMDD>_attack_farming/`, dated the local day it starts. None
+    # keeps none, so a fresh install writes nothing outside its own logs.
+    # `attack --screens` overrides it for one run with the folder as given.
+    battle_screens: Path | None = None
 
 
 class AttackPlan(BaseModel):
@@ -1428,8 +1434,8 @@ class AttackOptions(BaseModel):
     until_stars: int = 0
     since: datetime | None = None
     # External dataset folder to keep each battle's pre-drop frame and its
-    # `worlds.tsv` entry; None keeps nothing there. Independent of `--debug`
-    # and `frames/opening.png`.
+    # `worlds.tsv` entry, as given; None falls back to the settings file's
+    # `battle_screens`. Independent of `--debug` and `frames/opening.png`.
     screens: Path | None = None
 
 

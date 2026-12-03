@@ -730,7 +730,8 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         metavar="資料夾",
-        help="把日夜每場下兵前的乾淨畫面跟 worlds.tsv 存到這個外部資料夾，跟 --debug 和 opening.png 分開",
+        help="把日夜每場下兵前的乾淨畫面跟 worlds.tsv 存到這個外部資料夾，蓋過設定檔的 battle_screens"
+        "（沒給就存到 battle_screens 底下當天的 YYYYMMDD_attack_farming），跟 --debug 和 opening.png 分開",
     )
     # Omitted means "whatever the config file says". Three zeros is how a run
     # being studied gets back to attacking the first opponent it is shown.

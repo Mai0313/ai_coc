@@ -2498,7 +2498,7 @@ def _cart_level(cart: CartReport) -> int | None:
 
 
 def _screens_lines(screens: ScreensSummary) -> list[str]:
-    """Summary lines appended to `attack_text` when `--screens` was given."""
+    """Summary lines appended to `attack_text` when the run kept pre-drop frames."""
     lines = [
         f"存了 {screens.saved} 張開局畫面 (日 {screens.day}, 夜 {screens.night}) 到 {screens.folder}"
     ]
@@ -2924,6 +2924,15 @@ def _chosen_plans(options: AttackOptions, config: AppConfig) -> PlanChoice:
     return PlanChoice(plan=plan, world=world, settled=settled, fallbacks=fallbacks)
 
 
+def _screens_folder(options: AttackOptions, config: AppConfig) -> Path | None:
+    """Where this run keeps its pre-drop frames: `--screens` as given, else today's folder under `battle_screens`."""
+    if options.screens is not None:
+        return options.screens
+    if config.battle_screens is None:
+        return None
+    return config.battle_screens / f"{datetime.now():%Y%m%d}_attack_farming"
+
+
 def attack(
     options: AttackOptions, frames: FrameLog, should_stop: Callable[[], bool] = stop_requested
 ) -> AttackRun:
@@ -2958,6 +2967,7 @@ def attack(
     """
     config = ConfigStore().load()
     chosen = _chosen_plans(options, config)
+    screens = _screens_folder(options, config)
     before = _stars_since(options.since)
     adb = _controller(frames)
     # **Which village to play cannot be asked until one has painted.**
@@ -2989,7 +2999,7 @@ def attack(
         plan=chosen.plan,
         settled=chosen.settled,
         fallbacks=chosen.fallbacks,
-        screens=options.screens,
+        screens=screens,
         screen_prefix=frames.directory.parent.name or "attack",
         should_stop=should_stop,
     )
@@ -3052,7 +3062,7 @@ def attack(
     return AttackRun(
         ending=ending,
         rounds=series,
-        screens=runner.screens_summary() if options.screens is not None else None,
+        screens=runner.screens_summary() if screens is not None else None,
     )
 
 

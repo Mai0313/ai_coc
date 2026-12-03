@@ -384,6 +384,31 @@ def test_commands_attack_wires_screens_and_reports_zero_when_stopped_early(tmp_p
     assert run.screens == ScreensSummary(folder=folder, day=0, night=0, unwritten=0)
 
 
+def _attack_folder(tmp_path: Path, config: AppConfig, options: AttackOptions) -> Path | None:
+    frames = FrameLog(directory=tmp_path / PREFIX / "frames")
+    with (
+        patch.object(commands, "_controller", return_value=_adb(frames)),
+        patch.object(commands.ConfigStore, "load", return_value=config),
+        patch.object(commands, "_planner", return_value=None),
+        patch.object(commands, "_settle_game", return_value=DISPLAY),
+        patch.object(commands, "AttackRunner", return_value=_runner()) as built,
+    ):
+        commands.attack(options, frames, should_stop=lambda: True)
+    return built.call_args.kwargs["screens"]
+
+
+def test_the_setting_keeps_screens_in_todays_farming_folder(tmp_path: Path) -> None:
+    base = tmp_path / "dataset"
+    folder = _attack_folder(tmp_path, AppConfig(battle_screens=base), AttackOptions(rounds=1))
+    assert folder == base / f"{datetime.now():%Y%m%d}_attack_farming"
+
+
+def test_screens_flag_overrides_the_setting_as_given(tmp_path: Path) -> None:
+    given = tmp_path / "given"
+    config = AppConfig(battle_screens=tmp_path / "dataset")
+    assert _attack_folder(tmp_path, config, AttackOptions(rounds=1, screens=given)) == given
+
+
 def test_screen_prefix_falls_back_when_none_is_configured(tmp_path: Path) -> None:
     folder = tmp_path / "fallback_prefix"
     runner = _runner(world="day", screens=folder, screen_prefix="")
