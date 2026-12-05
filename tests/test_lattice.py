@@ -324,6 +324,20 @@ class TestLatticeCommand:
         assert f"({lattice.map.left[0]:.0f}, {lattice.map.left[1]:.0f})" in red
         assert f"{lattice.period:.3f}" in red
 
+    def test_a_frame_cut_short_is_its_own_outcome_and_the_rest_are_read(
+        self, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "screens"
+        root.mkdir()
+        (root / "a_cut.png").write_bytes(DAY[:20000])
+        (root / "b_red.png").write_bytes(RED)
+        report = self._run(tmp_path, root)
+        assert [(one.path.name, one.outcome) for one in report.frames] == [
+            ("a_cut.png", "unreadable"),
+            ("b_red.png", "fitted"),
+        ]
+        assert report.frames[0].fit is None
+
     def test_paths_naming_no_frame_say_so(self, tmp_path: Path) -> None:
         report = self._run(tmp_path, tmp_path / "missing")
         assert (report.outcome, report.frames) == ("no_frames", [])

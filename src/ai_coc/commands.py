@@ -249,6 +249,7 @@ from ai_coc.parsers.home import (
     clock_tower_marker,
 )
 from ai_coc.adapters.mumu import MuMuAdapter
+from ai_coc.parsers.frame import open_frame
 from ai_coc.parsers.scout import (
     COUNT_TOP,
     ORE_SHIFT,
@@ -7986,6 +7987,7 @@ def draw(asked: DrawOptions, frames: FrameLog) -> DrawReport:
 LATTICE_LINES: dict[LatticeFrameOutcome, str] = {
     "fitted": "定出格線",
     "night": "worlds.tsv 記成夜世界, 沒有讀",
+    "unreadable": "讀不成 1600x900 的圖 (檔案不完整或大小不對), 沒有量",
     **LATTICE_GAP_LINES,
 }
 
@@ -8032,7 +8034,15 @@ def lattice(paths: list[Path], frames: FrameLog, *, drawing: bool) -> LatticeRep
             path=path.resolve(), outcome="night", world=worlds[path.parent].get(path.stem)
         )
         if one.world != "night":
-            png = path.read_bytes()
+            # A file cut short, or a picture of another size, is that frame's outcome rather than the batch's end.
+            try:
+                png = path.read_bytes()
+                open_frame(png)
+            except (OSError, ValueError) as error:
+                logger.warning("Lattice: %s does not read as a 1600x900 frame: %s", path, error)
+                one.outcome = "unreadable"
+                report.frames.append(one)
+                continue
             one.fit = fit_lattice(png)
             if isinstance(one.fit.found, Lattice):
                 one.outcome = "fitted"

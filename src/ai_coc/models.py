@@ -4243,8 +4243,9 @@ class LatticeFit(BaseModel):
     offsets: tuple[int, int] | None = None
 
 
-# `night`: a frame its folder's `worlds.tsv` files under the builder base, not read.
-LatticeFrameOutcome = Literal["fitted", "night", LatticeGap]
+# `night`: a frame its folder's `worlds.tsv` files under the builder base, not
+# read; `unreadable`: a file that does not open as a 1600x900 picture.
+LatticeFrameOutcome = Literal["fitted", "night", "unreadable", LatticeGap]
 
 
 class LatticeFrame(BaseModel):
