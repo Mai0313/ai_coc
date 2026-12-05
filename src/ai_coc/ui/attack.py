@@ -1585,6 +1585,9 @@ class AttackRunner(ScreenRunner):
     # Which card each named hero was sent to, so its own `ability` step can find
     # it again. The row itself says nothing about who is on which card.
     _named: dict[str, int] = PrivateAttr(default_factory=dict)
+    # Hero cards an `ability` step tapped while their drop was still unread,
+    # which `_settle_drops` taps again if its retry is what lands them.
+    _owed: list[int] = PrivateAttr(default_factory=list)
     # What an earlier step of the tactic took from each troop or spell card,
     # which the last step of that kind takes off the count read at the opening.
     _spent: dict[int, int] = PrivateAttr(default_factory=dict)
@@ -3052,7 +3055,7 @@ class AttackRunner(ScreenRunner):
         self._line, self._anchors = line, anchors
         steps = merged(plan.steps)
         self._sending, self._unsent, self._onfield = {}, list(row.heroes), []
-        self._named, self._spent = {}, {}
+        self._named, self._spent, self._owed = {}, {}, []
         # How many steps of each act are still to play, so a troop or spell step
         # knows whether a later one of its kind should be left the rest.
         left = Counter(cast_from(step.act) for step in steps)
@@ -3168,6 +3171,9 @@ class AttackRunner(ScreenRunner):
                 for card in wanted
                 if card in self._onfield or card in self._sending
             ])
+            # On a drop still unread the tap only selects the card if the game
+            # refused it, so the hero stays owed its ability until the reading.
+            self._owed += [card for card in wanted if card in self._sending]
         elif step.act == "troops":
             self._pour(row.troops, line, row.frame, remaining)
         elif step.act in SPELL_ACTS:
@@ -3305,11 +3311,23 @@ class AttackRunner(ScreenRunner):
             line = self._spread_troops(holding, anchors, 0)
             self._line = line
         if missing:
-            again, _ = self._drop_singles(
+            again, bars = self._drop_singles(
                 missing, line, "retry", refused=[spots[card] for card in missing]
             )
             self._onfield += again
             self._deployed |= bool(again)
+            # **A hero the retry lands after its `ability` step played gets it
+            # now.** That step's tap only selected the refused card: on
+            # 2026-12-04 at 15:35 all four heroes were refused, the retry landed
+            # them 14 s in, and they fought the whole battle without one. Now
+            # rather than later, because the plan's moment has passed and the
+            # plans fire an ability with its hero or a few seconds behind; a hero
+            # whose step is still to come is in `_onfield` by then and fires at
+            # the plan's moment. Only a card under a bar: one the retry found
+            # grey already spent its ability, or died.
+            if late := [card for card in bars if card in self._owed]:
+                self._taps([(card, CARD_ROW_Y) for card in late])
+                logger.info("The retry landed %s after their ability step; fired it now", late)
 
     def _cast(self, cards: list[int], targets: tuple[tuple[int, int], ...], frame: bytes) -> None:
         """Empty every spell card over `targets`, and say so when one would not go.

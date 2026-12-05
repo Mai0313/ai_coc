@@ -5222,6 +5222,71 @@ class AttackTests(unittest.TestCase):
         # And the other one when its own step comes round.
         assert self._fired([*early, _step("ability", who="king")]) == [(600, CARD_ROW_Y)]
 
+    def test_a_hero_the_retry_lands_after_its_ability_step_fires_it_on_landing(self) -> None:
+        """The step's tap only selected the refused card, so nothing else ever fires it.
+
+        On 2026-12-04 at 15:35 all four heroes were refused, the retry landed
+        them 14 s in, and they fought the whole battle without an ability. The
+        siege machine landed by the same retry is not tapped: its card is no
+        ability, and no step asked for one.
+        """
+        steps = [
+            _step("siege", (30, 30)),
+            _step("hero", (20, 20), who="queen"),
+            _step("ability", who="queen"),
+            _step("wait", seconds=4),
+        ]
+        # The two drops, the step's tap, then the one on landing.
+        fired = [[(500, CARD_ROW_Y)]] * 2
+        assert self._retried(steps, landed=[])[2:] == fired
+        # A hero the burst landed had its ability from the step's own tap, and
+        # so did one the retry found grey, its bar missed by the reading.
+        assert self._retried(steps, landed=[400, 500])[2:] == fired[:1]
+        assert self._retried(steps, landed=[], grey=True)[2:] == fired[:1]
+
+    def test_a_hero_the_retry_lands_before_its_ability_step_fires_at_the_plans_moment(
+        self,
+    ) -> None:
+        """The retry runs inside the pause, and the step after it is the plan's moment."""
+        steps = [
+            _step("hero", (20, 20), who="queen"),
+            _step("wait", seconds=4),
+            _step("ability", who="queen"),
+        ]
+        # The drop, then the step's tap and no other.
+        assert self._retried(steps, landed=[])[1:] == [[(500, CARD_ROW_Y)]]
+
+    def _retried(
+        self, steps: list[AttackStep], landed: list[int], grey: bool = False
+    ) -> list[list[tuple[int, int]]]:
+        """Every burst a tactic tapped, its burst landing `landed` and the retry the rest.
+
+        `grey` has the retry find the rest already spent, sending nothing and
+        reading no bar over them.
+        """
+        runner = self._runner()
+        tapped: list[list[tuple[int, int]]] = []
+        with (
+            patch.object(AttackRunner, "_battle_frame", return_value=b""),
+            patch.object(attack, "field_units", return_value=landed),
+            patch.object(attack, "live_cards", return_value=[]),
+            patch.object(
+                AttackRunner,
+                "_drop_singles",
+                side_effect=lambda cards, *a, **k: (cards, [] if grey else cards),
+            ),
+            patch.object(
+                type(runner.adb),
+                "tap_many",
+                side_effect=lambda points, *a, **k: tapped.append(list(points)),
+            ),
+            patch.object(attack.time, "sleep"),
+        ):
+            runner._play_tactic(
+                AttackPlan(steps=steps), DEPLOY_LINES["top_left"], self._row(heroes=[500, 600])
+            )
+        return tapped
+
     def test_a_card_the_row_grew_mid_battle_is_emptied_rather_than_carried_home(self) -> None:
         """Measured live: a ninth card in colour at 62%, holding 23, that the plan never saw.
 
