@@ -43,6 +43,7 @@ from ai_coc.models import (
     ScoutOptions,
     AttackOptions,
     DonateOptions,
+    LatticeReport,
     LootOverrides,
     SearchOptions,
     SearchSection,
@@ -83,8 +84,8 @@ def _log_uncaught(kind: type[BaseException], value: BaseException, trace: Any) -
 # process, and `search` reads the kept tables and exports, none of them opening ADB;
 # `gamedata`, `dataset icons`, `dataset buildings` and `dataset bubbles` open it only to read the game's files, `hold` claims the
 # emulator and does nothing with it, `decision` sends a PNG off the disk
-# to the Decisions API, and `draw` paints on one. Every other one captures the
-# screen, so every other one takes `--debug` and `--shot-every`.
+# to the Decisions API, `draw` paints on one, and `lattice` reads them. Every
+# other one captures the screen, so every other one takes `--debug` and `--shot-every`.
 NO_SCREEN = (
     "read",
     "stop",
@@ -105,6 +106,7 @@ NO_SCREEN = (
     "hold",
     "decision",
     "draw",
+    "lattice",
 )
 
 # The sub-commands that hold no claim on the emulator, listed the way round
@@ -151,6 +153,7 @@ TEXT_ANSWERS = (
     "note",
     "decision",
     "draw",
+    "lattice",
     "detect",
 )
 
@@ -279,6 +282,11 @@ COMMANDS = (
                 "不碰遊戲，在一張下兵前的戰鬥截圖上畫出一份戰術每一步會點在哪裡，跟對齊村莊紅線的九宮格，"
                 "印出圖檔的路徑；討論戰術時拿來指位置",
             ),
+            (
+                "lattice",
+                "不碰遊戲，在存下的日世界戰鬥截圖上量村莊的格線（一張、幾張或整個資料夾，資料夾往下每一層都讀，"
+                "worlds.tsv 記成夜世界的跳過）：每張印出格距、50 格地圖跟 44 格可建區的四角、量得多準，或量不出來的原因",
+            ),
             ("probe", "花一場戰鬥實測部署邊界，對照判讀器的結果"),
             ("bounds", "花一場戰鬥實測地圖邊緣，推回村莊範圍"),
             (
@@ -323,12 +331,25 @@ def _picture_flags(
     asker: argparse.ArgumentParser,
     drawer: argparse.ArgumentParser,
     finder: argparse.ArgumentParser,
+    fitter: argparse.ArgumentParser,
 ) -> None:
-    """The commands that work on a picture off the disk: `read`, `decision`, `draw`, and `detect` when given one.
+    """The commands that work on pictures off the disk: `read`, `decision`, `draw`, `lattice`, and `detect` when given one.
 
     Its own function only because `_parser` is at Ruff's statement limit.
     """
     reader.add_argument("png", type=Path, help="要判讀的截圖")
+    fitter.add_argument(
+        "paths",
+        nargs="+",
+        type=Path,
+        metavar="圖或資料夾",
+        help="1600x900 的日世界戰鬥截圖，或放它們的資料夾（例如 battle_screens 或底下某一天的資料夾），可以給好幾個",
+    )
+    fitter.add_argument(
+        "--draw",
+        action="store_true",
+        help="每張量出格線的圖照 draw --only lattice 畫上格線，存進這次紀錄資料夾的 frames/；原本的圖不動",
+    )
     finder.add_argument(
         "--frame",
         type=Path,
@@ -832,7 +853,11 @@ def _parser() -> argparse.ArgumentParser:
     shot.add_argument("--count", type=int, default=1, help="存幾張")
     shot.add_argument("--gap", type=float, default=1.5, metavar="秒", help="每張間隔幾秒")
     _picture_flags(
-        sub.choices["read"], sub.choices["decision"], sub.choices["draw"], sub.choices["detect"]
+        sub.choices["read"],
+        sub.choices["decision"],
+        sub.choices["draw"],
+        sub.choices["detect"],
+        sub.choices["lattice"],
     )
     sub.choices["hold"].add_argument(
         "--for",
@@ -1030,6 +1055,7 @@ def _answer(arguments: argparse.Namespace, run: RunLog) -> BaseModel | str:
             ),
             run.frames,
         ),
+        "lattice": lambda: commands.lattice(a.paths, run.frames, drawing=a.draw),
         "decision": lambda: commands.decision(a.prompt, a.image_path, a.ground_truth),
         "export": lambda: commands.export(run.frames, a.last),
         "gamedata": lambda: commands.gamedata(run.frames, a.refresh),
@@ -1122,10 +1148,12 @@ def _run_command(arguments: argparse.Namespace, run: RunLog) -> int:
     # Nor is a note edit refused for want of the current revision, so whoever
     # chained work after it reads the list first.
     refused = isinstance(answer, NoteReport) and answer.outcome in ("unread", "stale")
-    # Nor is a picture that was not drawn, or one with no model or frame to look at it.
+    # Nor is a picture that was not drawn, or one with no model or frame to look at it,
+    # or paths that named no frame at all.
     undrawn = isinstance(answer, DrawReport) and answer.outcome != "drawn"
     unseen = isinstance(answer, DetectReport) and answer.outcome not in ("detected", "found")
-    code = 1 if cancelled or unanswered or refused or undrawn or unseen else 0
+    empty = isinstance(answer, LatticeReport) and answer.outcome == "no_frames"
+    code = 1 if cancelled or unanswered or refused or undrawn or unseen or empty else 0
     # An attack keeps its last round alone, the others having `round` lines.
     last = (
         answer.model_copy(update={"rounds": AttackSeries(answer.rounds.root[-1:])})

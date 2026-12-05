@@ -91,6 +91,7 @@ MINIMAL: dict[str, list[str]] = {
     "detect": [],
     "decision": ["--prompt", "視窗開著嗎", "--image-path", "shot.png"],
     "draw": ["shot.png"],
+    "lattice": ["shot.png"],
     "export": [],
     "gamedata": [],
 }

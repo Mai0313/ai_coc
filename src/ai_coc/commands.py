@@ -136,6 +136,7 @@ from ai_coc.models import (
     IconsOptions,
     IconsOutcome,
     JournalRound,
+    LatticeFrame,
     LaunchReport,
     LegacyExport,
     PressOutcome,
@@ -165,6 +166,7 @@ from ai_coc.models import (
     GrowthOutcome,
     HelperOutcome,
     JournalTimers,
+    LatticeReport,
     LaunchOutcome,
     PanelWallMenu,
     PlannedTactic,
@@ -207,6 +209,7 @@ from ai_coc.models import (
     PlateCountOutcome,
     ProspectorOutcome,
     TurnaroundOutcome,
+    LatticeFrameOutcome,
     labelled,
 )
 from ai_coc.drawing import (
@@ -246,6 +249,7 @@ from ai_coc.parsers.home import (
     clock_tower_marker,
 )
 from ai_coc.adapters.mumu import MuMuAdapter
+from ai_coc.parsers.frame import open_frame
 from ai_coc.parsers.scout import (
     COUNT_TOP,
     ORE_SHIFT,
@@ -289,7 +293,7 @@ from ai_coc.parsers.scout import (
 from ai_coc.parsers.world import current_world
 from ai_coc.adapters.config import ConfigStore, gemini_key
 from ai_coc.adapters.detect import MODEL_FILE, LABELS_FILE, VillageModel
-from ai_coc.parsers.lattice import read_lattice
+from ai_coc.parsers.lattice import fit_lattice, read_lattice
 from ai_coc.parsers.village import (
     ROLES,
     SPEED_UPS,
@@ -377,6 +381,7 @@ from .ui.world import cross, uncovered, open_chest, park_camera, collect_cart
 from .ui.attack import (
     CARD_ROW_Y,
     POOR_SKIPS,
+    WORLDS_TSV,
     DROP_SETTLE,
     OPENING_LINE,
     OPENING_FRAME,
@@ -6423,6 +6428,7 @@ def answer_text(answer: BaseModel, within: int | None = None) -> str | None:
         NoteReport: note_text,
         DecisionReport: decision_text,
         DrawReport: draw_text,
+        LatticeReport: lattice_text,
         DetectReport: detect_text,
     }
     return next((text(answer) for kind, text in texts.items() if isinstance(answer, kind)), None)
@@ -7976,6 +7982,125 @@ def draw(asked: DrawOptions, frames: FrameLog) -> DrawReport:
     )
     logger.info("Draw: %s, on %s", DRAW_LINES[report.outcome], source)
     return report
+
+
+LATTICE_LINES: dict[LatticeFrameOutcome, str] = {
+    "fitted": "定出格線",
+    "night": "worlds.tsv 記成夜世界, 沒有讀",
+    "unreadable": "讀不成 1600x900 的圖 (檔案不完整或大小不對), 沒有量",
+    **LATTICE_GAP_LINES,
+}
+
+
+def _worlds(path: Path) -> dict[str, World]:
+    """The village each frame's stem is filed under in one `worlds.tsv`; empty where there is none."""
+    worlds: dict[str, World] = {}
+    with suppress(FileNotFoundError), path.open(encoding="utf-8", errors="replace") as lines:
+        for line in lines:
+            stem, _, world = line.strip().partition("\t")
+            if world in {"day", "night"}:
+                worlds[stem] = "night" if world == "night" else "day"
+    return worlds
+
+
+def _lattice_frames(paths: list[Path]) -> list[Path]:
+    """Every PNG the paths name: a file as given, a folder walked to every depth in name order."""
+    found: list[Path] = []
+    for path in paths:
+        if path.is_dir():
+            found += sorted(path.rglob("*.png"))
+        elif path.is_file():
+            found.append(path)
+        else:
+            logger.warning("Lattice: nothing at %s", path)
+    return found
+
+
+def lattice(paths: list[Path], frames: FrameLog, *, drawing: bool) -> LatticeReport:
+    """Fit the home village's tile lattice on every frame the paths name, off the disk alone.
+
+    No emulator and no claim. A frame its folder's `worlds.tsv` files under the
+    builder base is left unread, and any other is read as a home village frame.
+    `drawing` keeps each lattice found drawn on its frame in this run's own
+    `frames/`; nothing is written beside the frames read.
+    """
+    found = _lattice_frames(paths)
+    report = LatticeReport(outcome="read" if found else "no_frames")
+    worlds: dict[Path, dict[str, World]] = {}
+    for n, path in enumerate(found, start=1):
+        if path.parent not in worlds:
+            worlds[path.parent] = _worlds(path.parent / WORLDS_TSV)
+        one = LatticeFrame(
+            path=path.resolve(), outcome="night", world=worlds[path.parent].get(path.stem)
+        )
+        if one.world != "night":
+            # A file cut short, or a picture of another size, is that frame's outcome rather than the batch's end.
+            try:
+                png = path.read_bytes()
+                open_frame(png)
+            except (OSError, ValueError) as error:
+                logger.warning("Lattice: %s does not read as a 1600x900 frame: %s", path, error)
+                one.outcome = "unreadable"
+                report.frames.append(one)
+                continue
+            one.fit = fit_lattice(png)
+            if isinstance(one.fit.found, Lattice):
+                one.outcome = "fitted"
+                if drawing:
+                    one.drawn = frames.write(
+                        f"{n:04d}-{path.stem}", draw_lattice(png, one.fit.found)
+                    )
+            else:
+                one.outcome = one.fit.found
+        logger.info("Lattice: frame %d of %d, %s: %s", n, len(found), path.name, one.outcome)
+        report.frames.append(one)
+    return report
+
+
+def _lattice_line(one: LatticeFrame) -> str:
+    """One frame: its path and outcome, then what the fit found and measured."""
+    head = f"{one.path} {one.outcome}"
+    if (fit := one.fit) is None:
+        return f"{head}: {LATTICE_LINES[one.outcome]}"
+    measured = [
+        f"紅線段 u {fit.run_pixels[0]} v {fit.run_pixels[1]} px{' (寬鬆判斷)' if fit.loose else ''}",
+        f"候選格距 {len(fit.candidates)} 個",
+    ]
+    if fit.on_line is not None and fit.residual is not None:
+        measured.append(
+            f"在線上 u {fit.on_line[0]:.0%} v {fit.on_line[1]:.0%}, "
+            f"均方根 u {fit.residual[0]:.2f} v {fit.residual[1]:.2f} px"
+        )
+    if not isinstance(found := fit.found, Lattice):
+        return f"{head}: {LATTICE_LINES[one.outcome]}; {', '.join(measured)}"
+    corners = [
+        f"{name} "
+        + " ".join(
+            f"{side} ({x:.0f}, {y:.0f})"
+            for side, (x, y) in zip("左上右下", (d.left, d.top, d.right, d.bottom), strict=True)
+        )
+        for name, d in (("地圖", found.map), ("可建區", found.buildable))
+    ]
+    return (
+        f"{head}: 格距 {found.period:.3f} px ({found.period_by}), "
+        f"第 0 條線 i {found.anchor_i} j {found.anchor_j}, "
+        f"紅線 i {found.red_i[0]}-{found.red_i[1]} j {found.red_j[0]}-{found.red_j[1]}; "
+        f"{', '.join(measured)}; {'; '.join(corners)}"
+    )
+
+
+def lattice_text(report: LatticeReport) -> str:
+    """How many frames took each outcome, then a line a frame; `result.json` holds every number."""
+    if report.outcome == "no_frames":
+        return "給的路徑底下沒有任何 PNG"
+    counts = Counter(one.outcome for one in report.frames)
+    summary = ", ".join(
+        f"{outcome} {counts[outcome]}" for outcome in LATTICE_LINES if counts[outcome]
+    )
+    return "\n".join([
+        f"讀了 {len(report.frames)} 張: {summary}",
+        *(_lattice_line(one) for one in report.frames),
+    ])
 
 
 # How long the Decisions API gets for one answer before the run ends `failed`.
