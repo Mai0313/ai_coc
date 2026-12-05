@@ -4209,6 +4209,63 @@ class Lattice(BaseModel):
         return self.diamond(BUILD_INSET, MAP_TILES - BUILD_INSET)
 
 
+class LatticeCandidate(BaseModel):
+    """One period the red line fits, as the lattice fit weighed it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    period: float
+    # How sharply the run pixels pile up at multiples of the period, both directions added, 0 to 2.
+    comb: float
+    # The share of run pixels outside the 46-tile window holding most of them, the worse direction.
+    lost: float
+    # How many lines the runs kept span along u (i) and along v (j).
+    spans: tuple[int, int]
+    # How strongly the lawn alternates cell by cell on it; None for a candidate
+    # too far below the best comb, or losing too many pixels, to be weighed.
+    checker: float | None
+
+
+class LatticeFit(BaseModel):
+    """Fitting the lattice on one frame: what it found, and what it measured on the way (`parsers.lattice.fit_lattice`)."""
+
+    found: Lattice | LatticeGap
+    # The looser stroke test took the colour test's place.
+    loose: bool
+    # Stroke pixels on a straight run along u and along v.
+    run_pixels: tuple[int, int]
+    candidates: list[LatticeCandidate] = []
+    # For the period taken, along u and along v: the share of every run pixel
+    # within 1.5 px of a line, and those pixels' RMS distance to it in px.
+    on_line: tuple[float, float] | None = None
+    residual: tuple[float, float] | None = None
+    # How many places for line 0 the red runs left along i and along j; one is `red_line`.
+    offsets: tuple[int, int] | None = None
+
+
+# `night`: a frame its folder's `worlds.tsv` files under the builder base, not read.
+LatticeFrameOutcome = Literal["fitted", "night", LatticeGap]
+
+
+class LatticeFrame(BaseModel):
+    """One frame `ai_coc lattice` was given, and what fitting the lattice on it found."""
+
+    path: Path
+    outcome: LatticeFrameOutcome
+    # The village its folder's `worlds.tsv` names; None where none does, read as a home village frame.
+    world: World | None = None
+    fit: LatticeFit | None = None
+    # The lattice drawn on the frame, with `--draw`, in this run's own `frames/`.
+    drawn: Path | None = None
+
+
+class LatticeReport(BaseModel):
+    """What `ai_coc lattice` read: every frame in the order walked; `no_frames` where the paths named none."""
+
+    outcome: Literal["read", "no_frames"]
+    frames: list[LatticeFrame] = []
+
+
 class TileFlank(BaseModel):
     """A tile plan's troop line on one battle: straight along its edge, just outside the red line read there.
 

@@ -1,4 +1,4 @@
-"""The home village tile lattice: fitting it on a battle frame, and `ai_coc draw --only lattice`.
+"""The home village tile lattice: fitting it on a battle frame, `ai_coc draw --only lattice` and `ai_coc lattice`.
 
 The two whole battle screens committed are the frames the lattice is pinned on:
 `battle_flat_reference.png`, whose 44-tile square the hub session checked
@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 
 from ai_coc import cli, commands
-from ai_coc.models import Lattice, FrameLog, LatticeGap, DrawOptions
+from ai_coc.models import Lattice, FrameLog, LatticeGap, DrawOptions, LatticeFrameOutcome
 from ai_coc.drawing import CARD_ROW_TOP, draw_lattice
 from ai_coc.parsers import lattice as fitter
 from ai_coc.parsers.frame import open_frame
@@ -242,14 +242,117 @@ class TestDrawCommand:
         assert len(set(commands.LATTICE_GAP_LINES.values())) == len(commands.LATTICE_GAP_LINES)
 
 
+class TestFitMeasures:
+    """What the fit measured on the way, beside the lattice `read_lattice` gives."""
+
+    def test_a_fitted_frame_carries_its_candidates_and_how_close_its_runs_lie(self) -> None:
+        fit = fitter.fit_lattice(RED)
+        assert fit.found == read_lattice(RED)
+        assert isinstance(fit.found, Lattice)
+        assert fit.found.period in [one.period for one in fit.candidates]
+        taken = next(one for one in fit.candidates if one.period == fit.found.period)
+        assert taken.checker is not None
+        assert fit.on_line is not None
+        assert fit.residual is not None
+        assert all(0.5 < share <= 1 for share in fit.on_line)
+        assert all(0 < rms < fitter.ON_LINE for rms in fit.residual)
+        # Its red line reaches lines 2 and 48 both ways, which leaves line 0 one place.
+        assert fit.offsets == (1, 1)
+
+    def test_a_line_0_left_to_the_lawn_had_several_places_to_go(self) -> None:
+        fit = fitter.fit_lattice(DAY)
+        # Its red runs span lines 10 to 45 along i and 2 to 46 along j, and every
+        # run has to land on lines 2 to 48: 12 places for line 0 one way, 3 the other.
+        assert isinstance(fit.found, Lattice)
+        assert (fit.found.red_i, fit.found.red_j) == ((10, 45), (2, 46))
+        assert fit.offsets == (12, 3)
+
+    def test_a_frame_with_no_red_line_measured_nothing_past_its_runs(self) -> None:
+        fit = fitter.fit_lattice((FRAMES / "battle_result.png").read_bytes())
+        assert fit.found == "little_line"
+        assert (fit.candidates, fit.on_line, fit.offsets) == ([], None, None)
+
+
+class TestLatticeCommand:
+    """`ai_coc lattice` over a folder laid out like `battle_screens`."""
+
+    def _screens(self, tmp_path: Path) -> Path:
+        """A day folder with a `worlds.tsv` filing one frame under each village, and a scout folder with none."""
+        root = tmp_path / "screens"
+        (root / "attack").mkdir(parents=True)
+        (root / "scout").mkdir()
+        (root / "attack" / "red.png").write_bytes(RED)
+        (root / "attack" / "night.png").write_bytes(
+            (FRAMES / "night_flat_reference.png").read_bytes()
+        )
+        (root / "attack" / "worlds.tsv").write_text("red\tday\nnight\tnight\n", encoding="utf-8")
+        (root / "scout" / "day.png").write_bytes(DAY)
+        return root
+
+    def _run(self, tmp_path: Path, *paths: Path, drawing: bool = False) -> commands.LatticeReport:
+        return commands.lattice(
+            list(paths), FrameLog(directory=tmp_path / "own" / "frames"), drawing=drawing
+        )
+
+    def test_every_frame_below_a_folder_is_read_and_night_frames_skipped(
+        self, tmp_path: Path
+    ) -> None:
+        root = self._screens(tmp_path)
+        before = sorted(root.rglob("*"))
+        report = self._run(tmp_path, root, drawing=True)
+        found = {one.path.name: one for one in report.frames}
+        assert (found["red.png"].outcome, found["red.png"].world) == ("fitted", "day")
+        assert found["red.png"].fit is not None
+        assert found["red.png"].fit.found == read_lattice(RED)
+        assert (found["night.png"].outcome, found["night.png"].fit) == ("night", None)
+        # A frame no `worlds.tsv` names is read as a home village one.
+        assert (found["day.png"].outcome, found["day.png"].world) == ("fitted", None)
+        drawn = [one.drawn for one in report.frames if one.drawn is not None]
+        assert len(drawn) == 2
+        assert all(path.parent == tmp_path / "own" / "frames" for path in drawn)
+        assert sorted(root.rglob("*")) == before
+
+    def test_the_text_counts_each_outcome_and_gives_each_frame_its_numbers(
+        self, tmp_path: Path
+    ) -> None:
+        report = self._run(tmp_path, self._screens(tmp_path))
+        lines = commands.lattice_text(report).splitlines()
+        assert lines[0] == "讀了 3 張: fitted 2, night 1"
+        [red] = [line for line in lines if "red.png" in line]
+        lattice = read_lattice(RED)
+        assert isinstance(lattice, Lattice)
+        assert f"({lattice.map.left[0]:.0f}, {lattice.map.left[1]:.0f})" in red
+        assert f"{lattice.period:.3f}" in red
+
+    def test_paths_naming_no_frame_say_so(self, tmp_path: Path) -> None:
+        report = self._run(tmp_path, tmp_path / "missing")
+        assert (report.outcome, report.frames) == ("no_frames", [])
+        assert commands.lattice_text(report) == "給的路徑底下沒有任何 PNG"
+
+    def test_every_outcome_has_a_line_of_its_own(self) -> None:
+        assert set(commands.LATTICE_LINES) == set(get_args(LatticeFrameOutcome))
+        assert len(set(commands.LATTICE_LINES.values())) == len(commands.LATTICE_LINES)
+
+
 class TestDrawCli:
-    def _main(self, tmp_path: Path, *line: str) -> int:
+    def _main(self, tmp_path: Path, *line: str, command: str = "draw") -> int:
         with (
-            patch.object(sys, "argv", ["ai_coc", "draw", *line]),
+            patch.object(sys, "argv", ["ai_coc", command, *line]),
             patch.object(cli.RunLog, "open", return_value=cli.RunLog(directory=tmp_path)),
             patch.object(cli, "configure_logging"),
         ):
             return cli.main()
+
+    def test_lattice_writes_every_frame_into_result_json(self, tmp_path: Path) -> None:
+        frame = FRAMES / "battle_red_scenery.png"
+        assert self._main(tmp_path, str(frame), command="lattice") == 0
+        answer = json.loads((tmp_path / "result.json").read_text(encoding="utf-8"))
+        [one] = answer["frames"]
+        assert one["outcome"] == "fitted"
+        assert set(one["fit"]["found"]["buildable"]) == {"left", "top", "right", "bottom"}
+
+    def test_lattice_over_no_frame_is_not_exit_zero(self, tmp_path: Path) -> None:
+        assert self._main(tmp_path, str(tmp_path / "missing"), command="lattice") == 1
 
     def test_result_json_carries_the_lattices_numbers(self, tmp_path: Path) -> None:
         assert (

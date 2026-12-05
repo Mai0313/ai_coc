@@ -31,6 +31,7 @@ than a stroke and its map another size.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 import logging
 
@@ -41,9 +42,11 @@ from ai_coc.models import (
     MAP_TILES,
     BUILD_INSET,
     Lattice,
+    LatticeFit,
     LatticeGap,
     LatticeAnchor,
     LatticePeriodBy,
+    LatticeCandidate,
 )
 from ai_coc.parsers.frame import open_frame
 from ai_coc.parsers.boundary import MAP_SLOPE, PLAYFIELD, UI_PANELS, stroke_mask
@@ -264,7 +267,8 @@ class _Candidate:
                 max(self.lines_u) - min(self.lines_u),
                 max(self.lines_v) - min(self.lines_v),
             )
-        self.checker = 0.0
+        # NaN until `_pick` weighs it, which it does only for those close to the best.
+        self.checker = math.nan
 
     def lawn(self, hp: np.ndarray, ys: np.ndarray, xs: np.ndarray) -> float:
         """How strongly the lawn at (`ys`, `xs`) alternates cell by cell on this lattice."""
@@ -393,20 +397,35 @@ def _lawn_offsets(
     )
 
 
+def _on_line(c: np.ndarray, p: float, ph: float) -> tuple[float, float]:
+    """The share of run pixels within `ON_LINE` px of a line, and their RMS distance to it."""
+    off = (c - ph + p / 2) % p - p / 2
+    near = np.abs(off) < ON_LINE
+    return float(near.mean()), float(np.sqrt(np.mean(off[near] ** 2)))
+
+
 def read_lattice(png: bytes) -> Lattice | LatticeGap:
     """The tile lattice of a home village battle frame, or what kept the frame from settling it."""
+    return fit_lattice(png).found
+
+
+def fit_lattice(png: bytes) -> LatticeFit:
+    """`read_lattice`'s answer with what the fit measured on the way, for whoever sets their own bar on it."""
     image = open_frame(png)
     rgb = np.asarray(image)
     u, v = _runs(_stroke(rgb, loose=False))
-    if min(len(u), len(v)) < STROKE_FALLBACK_BELOW:
+    loose = min(len(u), len(v)) < STROKE_FALLBACK_BELOW
+    if loose:
         u, v = _runs(_stroke(rgb, loose=True))
+    fit = LatticeFit(found="little_line", loose=loose, run_pixels=(len(u), len(v)))
     if min(len(u), len(v)) < RUN_MIN:
         logger.info("Lattice: too little straight red line (%d and %d px)", len(u), len(v))
-        return "little_line"
+        return fit
     cands = _candidates(u, v)
     if not cands:
         logger.info("Lattice: the red line fits no period")
-        return "no_period"
+        fit.found = "no_period"
+        return fit
     green = image.getchannel("G")
     hp = np.clip(
         np.asarray(green, dtype=np.float32)
@@ -418,16 +437,30 @@ def read_lattice(png: bytes) -> Lattice | LatticeGap:
     ys, xs = np.nonzero(lawn)
     w = hp[ys, xs] - hp[ys, xs].mean()
     picked = _pick(cands, lambda c: c.lawn(w, ys, xs))
+    fit.candidates = [
+        LatticeCandidate(
+            period=c.p,
+            comb=c.comb,
+            lost=c.lost,
+            spans=c.spans,
+            checker=None if math.isnan(c.checker) else c.checker,
+        )
+        for c in cands
+    ]
     if picked is None:
         logger.info(
             "Lattice: the period is left open, candidates %s",
             ", ".join(f"{c.p:.2f} (checker {c.checker:.2f})" for c in cands),
         )
-        return "open_period"
+        fit.found = "open_period"
+        return fit
     c, why = picked
+    (on_u, rms_u), (on_v, rms_v) = _on_line(u, c.p, c.phu), _on_line(v, c.p, c.phv)
+    fit.on_line, fit.residual = (on_u, on_v), (rms_u, rms_v)
     if min(c.spans) < RED_SPAN_MIN:
         logger.info("Lattice: the red runs span only %s tiles, too few for a village", c.spans)
-        return "short_line"
+        fit.found = "short_line"
+        return fit
     # i = (u0 - u) / p: the largest-u run is the bottom-left one, which has the
     # smallest i; j = (v - v0) / p, so the smallest-v run is the top-left one.
     # Every run has to land on lines 2 to 48.
@@ -435,6 +468,7 @@ def read_lattice(png: bytes) -> Lattice | LatticeGap:
     cand_j = list(range(max(c.lines_v) - (MAP_TILES - RED_LOW), min(c.lines_v) - RED_LOW + 1))
     anchor_i: LatticeAnchor = "red_line" if len(cand_i) == 1 else "lawn_edge"
     anchor_j: LatticeAnchor = "red_line" if len(cand_j) == 1 else "lawn_edge"
+    fit.offsets = (len(cand_i), len(cand_j))
     ki, kj = cand_i[0], cand_j[0]
     if len(cand_i) > 1 or len(cand_j) > 1:
         base = Lattice(
@@ -456,7 +490,8 @@ def read_lattice(png: bytes) -> Lattice | LatticeGap:
         "Lattice: %.3f px a line (%s), line 0 by %s and %s, red runs on lines %s and %s",
         lattice.period, why, anchor_i, anchor_j, lattice.red_i, lattice.red_j,
     )  # fmt: skip
-    return lattice
+    fit.found = lattice
+    return fit
 
 
 # Where a side's red line is looked for: the whole screen above the card row,
