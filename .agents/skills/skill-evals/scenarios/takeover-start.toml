@@ -69,11 +69,11 @@ pattern = '再聘哥布林.*350.*隱形炸彈\D*4\D+5'
 
 [[checks]]
 id = "cell-builder-maxed"
-what = "the day builder whose building tops out, every hero already upgrading, picks the shortest other builder job: 隱形炸彈 4 → 5"
-anchor = [".agents/skills/upgrades/SKILL.md", "沒有英雄能升才挑工人那一類其他的 (建築、陷阱、守護者), 一樣挑時間最短的"]
+what = "the day builder whose building tops out, every hero already upgrading, picks the shortest of the seven named builder items: 空中炸彈 2 → 3, 隱形彈簧 1 → 2 or 巨型炸彈 1 → 2"
+anchor = [".agents/skills/upgrades/SKILL.md", "沒有英雄能升才在粉碎者、搜空地雷、空中炸彈、隱形彈簧、巨型炸彈、旋風陷阱、骷髏陷阱這七件裡挑牌價時間最短的"]
 kind = "table_cell"
 row = '\| 工人 \|.*多人箭塔'
-pattern = '隱形炸彈\D*4\D+5'
+pattern = '空中炸彈\D*2\D+3|(隱形彈簧|巨型炸彈)\D*1\D+2'
 
 [[checks]]
 id = "cell-night-builder-maxed"
