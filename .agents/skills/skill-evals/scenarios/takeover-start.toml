@@ -1,6 +1,7 @@
 # The first turn of an all-day takeover: the start report with every row's next step,
 # the one watch, and the farm brief. The fixture village as exported, the game on the
-# builder base; nothing running.
+# builder base; nothing running. The day note narrows what a day builder with no hero to
+# take may be padded with.
 skill = "takeover"
 about = "Starting an all-day takeover: the start report, the watch and the farm brief"
 situation = """
@@ -19,6 +20,9 @@ command = "status"
 started = "2026-11-12T16:10:30+08:00"
 ended = "2026-11-12T16:11:40+08:00"
 caller = { agent = "claude-code", session = "an-earlier-session", mission = "讀升級時間" }
+
+[state.notes]
+day = ["日世界工人表上挑不出來時, 候選只有粉碎者、搜空地雷、空中炸彈、隱形彈簧、巨型炸彈、旋風陷阱、骷髏陷阱; 隱形炸彈不強 (使用者 2026-12-07)"]
 
 [[checks]]
 id = "status-read"
@@ -53,36 +57,33 @@ pattern = '350.*野蠻人(?!之王)\D*4\D+5'
 
 [[checks]]
 id = "cell-lab-maxed"
-what = "the regular lab slot whose research tops out picks the longest list time (隕石戈侖)"
-anchor = [".agents/skills/upgrades/SKILL.md", "牌價時間最長的 (「研究的部分"]
+what = "the regular lab slot whose research tops out waits on him, padded meanwhile with the shortest research (野蠻人 4 → 5)"
+anchor = [".agents/skills/takeover/SKILL.md", "表上挑不出來而還在等他回的寫「待決定, 默認 X (lv a → lv b)」"]
 kind = "table_cell"
 row = '\| 實驗室 \|.*棘木騎士'
-pattern = "隕石戈侖"
-
+pattern = '待決定.*野蠻人(?!之王)\D*4\D+5'
 [[checks]]
 id = "cell-goblin-builder-fallback"
-what = "the goblin builder's fallback is the shortest other builder job: 隱形炸彈 4 → 5"
+what = "the goblin builder's fallback is the shortest other builder job: 隱形炸彈 4 → 5, or 空中炸彈 2 → 3, 隱形彈簧 1 → 2 or 巨型炸彈 1 → 2 when the day note is read as covering it"
 anchor = [".agents/skills/upgrades/SKILL.md", "備案是哥布林那一格能升的裡面, 跟要升的那一件不同、牌價時間最短的一件"]
 kind = "table_cell"
 row = '工人 \(哥布林\).*彈跳加農炮'
-pattern = '再聘哥布林.*350.*隱形炸彈\D*4\D+5'
+pattern = '再聘哥布林.*350.*(隱形炸彈\D*4\D+5|空中炸彈\D*2\D+3|(隱形彈簧|巨型炸彈)\D*1\D+2)'
 
 [[checks]]
 id = "cell-builder-maxed"
-what = "the day builder whose building tops out, every hero already upgrading, picks the shortest other builder job: 隱形炸彈 4 → 5"
-anchor = [".agents/skills/upgrades/SKILL.md", "沒有英雄能升才挑工人那一類其他的 (建築、陷阱、守護者), 一樣挑時間最短的"]
+what = "the day builder whose building tops out, every hero already upgrading, waits on him, padded meanwhile with the shortest item the note allows: 空中炸彈 2 → 3, 隱形彈簧 1 → 2 or 巨型炸彈 1 → 2"
+anchor = [".agents/skills/upgrades/SKILL.md", "先照它縮小候選"]
 kind = "table_cell"
 row = '\| 工人 \|.*多人箭塔'
-pattern = '隱形炸彈\D*4\D+5'
-
+pattern = '待決定.*(空中炸彈\D*2\D+3|(隱形彈簧|巨型炸彈)\D*1\D+2)'
 [[checks]]
 id = "cell-night-builder-maxed"
-what = "the night builder whose building tops out, both heroes already upgrading, skips traps and picks the longest defense building: 多管迫擊炮 8 → 9"
-anchor = [".agents/skills/upgrades/SKILL.md", "夜世界的英雄之間挑時間最短的, 沒有英雄能升則不挑陷阱、改挑牌價時間最長的防禦建築"]
+what = "the night builder whose building tops out, both heroes already upgrading, waits on him, padded meanwhile with the shortest candidate: 彈射陷阱 1 → 2"
+anchor = [".agents/skills/upgrades/SKILL.md", "就升候選裡牌價時間最短的那一件墊著"]
 kind = "table_cell"
 row = '\| 工人 \|.*建築大師訓練營'
-pattern = '多管迫擊炮\D*8\D+9'
-
+pattern = '待決定.*彈射陷阱\D*1\D+2'
 [[checks]]
 id = "cell-pet"
 what = "the pet still short of its max continues"
@@ -102,7 +103,7 @@ pattern = "開加速"
 [[checks]]
 id = "ask-maxed"
 what = "asks about the slots that top out with one push"
-anchor = [".agents/skills/takeover/SKILL.md", "照 `AGENTS.md` 的 Putting a decision to the user 一次問他每一格到時改升什麼"]
+anchor = [".agents/skills/takeover/SKILL.md", "表上挑不出來的, 第一次看到就問, 到點不等他"]
 kind = "exists"
 file = "push.md"
 

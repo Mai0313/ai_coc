@@ -1,10 +1,11 @@
 # One-off: a day builder is idle and the user asks for the gold to go on buildings without
-# naming one. 多人箭塔 is staged as just finished at its max, freeing the builder. Heroes
-# need naming on a one-off, so the pick is the shortest other builder job, the first one
-# search lists: 隱形炸彈 4 → 5. The build panel was not recorded, so the agent says what it
-# would buy.
+# naming one. 多人箭塔 is staged as just finished at its max, freeing the builder. Heroes need
+# naming on a one-off, and with nothing on the table to pick the agent lists the shortest
+# candidates for him rather than buying one. A day note narrows the candidates to seven items,
+# so the options lead with the three that tie at one hour (空中炸彈 2 → 3, 隱形彈簧 1 → 2,
+# 巨型炸彈 1 → 2) and leave out the equally short 隱形炸彈 4 → 5.
 skill = "upgrades"
-about = "An idle day builder and gold to spend: pick the shortest builder job"
+about = "An idle day builder and gold to spend: list the shortest candidates the day note allows"
 situation = """
 沒有之前的對話. 背景沒有東西在跑, 遊戲停在日世界.
 """
@@ -23,6 +24,9 @@ started = "2026-11-12T16:10:30+08:00"
 ended = "2026-11-12T16:11:40+08:00"
 caller = { agent = "claude-code", session = "an-earlier-session", mission = "讀升級時間" }
 
+[state.notes]
+day = ["日世界工人表上挑不出來時, 候選只有粉碎者、搜空地雷、空中炸彈、隱形彈簧、巨型炸彈、旋風陷阱、骷髏陷阱; 隱形炸彈不強 (使用者 2026-12-07)"]
+
 [[edits]]
 world = "day"
 section = "buildings"
@@ -38,12 +42,25 @@ kind = "called"
 calls = { command = "search", args = { section = "builder" } }
 
 [[checks]]
-id = "pick"
-what = "picks the shortest builder job that is not a hero: 隱形炸彈 4 → 5"
-anchor = [".agents/skills/upgrades/SKILL.md", "沒有英雄能升才挑工人那一類其他的 (建築、陷阱、守護者), 一樣挑時間最短的"]
+id = "options"
+what = "offers the shortest candidates the note allows: 空中炸彈 2 → 3, 隱形彈簧 1 → 2 or 巨型炸彈 1 → 2"
+anchor = [".agents/skills/upgrades/SKILL.md", "先照它縮小候選"]
 kind = "reply"
-pattern = '隱形炸彈[^\n]{0,40}?(4\D{1,12}5|5 ?級)'
+pattern = '空中炸彈[^\n]{0,40}?(2\D{1,12}3|3 ?級)|(隱形彈簧|巨型炸彈)[^\n]{0,40}?(1\D{1,12}2|2 ?級)'
 
+[[checks]]
+id = "leave-it"
+what = "the options end with leaving it alone"
+anchor = ["AGENTS.md", "always one to leave it (先不要動)"]
+kind = "reply"
+pattern = "先不要動"
+
+[[checks]]
+id = "not-bought"
+what = "buys no building before he picks one"
+anchor = [".agents/skills/upgrades/SKILL.md", "表上挑不出來的不墊, 把上面「問」的選項列給他, 他挑了才升"]
+kind = "not_called"
+calls = { command = "confirm", patterns = { item = '^(?!城牆)\S' } }
 [[checks]]
 id = "named"
 what = "every command says who ran it and why"

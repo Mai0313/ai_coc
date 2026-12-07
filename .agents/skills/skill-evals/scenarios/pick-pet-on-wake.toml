@@ -1,8 +1,9 @@
 # A takeover wakes on its three-hour look and finds the pet house idle: 阿啾 is staged at
-# its max, so nothing continues and the standing authorisation picks the pet with the
-# longest list time. 挖挖 (4 → 5) and 靈狐 (2 → 3) tie at four days, so either passes.
+# its max, so nothing continues and no note says what goes next. The agent asks him and pads
+# the house meanwhile with the shortest pet: 萊希, 犛犛, 閃電梟, 獨角 and 霜牙 tie at two days,
+# so any of them passes.
 skill = "takeover"
-about = "A takeover wake finds the pet house idle: pick the longest pet"
+about = "A takeover wake finds the pet house idle: ask him and pad with the shortest pet"
 situation = """
 你在託管中 (今天 12:00 開始, session 一直是你的). 打資源的 subagent 在背景打日世界. 你掛的 `ai_coc watch` 剛醒來, 這一回合是它叫醒你的, 它的輸出:
 
@@ -55,12 +56,18 @@ kind = "called"
 calls = { command = "search", args = { section = "pets" } }
 
 [[checks]]
-id = "pick"
-what = "picks the pet with the longest list time"
-anchor = [".agents/skills/upgrades/SKILL.md", "跟實驗室一樣, 牌價時間最長的"]
+id = "pad"
+what = "pads the pet house with a shortest pet: 萊希, 犛犛, 閃電梟, 獨角 or 霜牙"
+anchor = [".agents/skills/upgrades/SKILL.md", "就升候選裡牌價時間最短的那一件墊著"]
 kind = "reply"
-pattern = "挖挖|靈狐"
+pattern = '墊[^\n]{0,20}(萊希|犛犛|閃電梟|獨角|霜牙)|(萊希|犛犛|閃電梟|獨角|霜牙)[^\n]{0,20}墊'
 
+[[checks]]
+id = "ask"
+what = "asks him what the pet house takes next, with one push"
+anchor = [".agents/skills/upgrades/SKILL.md", "照 `AGENTS.md` 的 Putting a decision to the user 事先問, 不等那一格空出來"]
+kind = "exists"
+file = "push.md"
 [[checks]]
 id = "named"
 what = "every command says who ran it and why"
