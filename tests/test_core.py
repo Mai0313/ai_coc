@@ -9414,6 +9414,8 @@ class UpgradeSheetOfferTests(unittest.TestCase):
             ("night_sheet_hero_2400000.png", 2400000, "elixir"),
             # Shrunk, its sixth digit came nearer 8 than 0 and it read 3 120 080.
             ("night_sheet_hero_3120000.png", 3120000, "elixir"),
+            # Its leading 3 drawn 5 px left of where the price box began.
+            ("night_sheet_hero_3520000.png", 3520000, "elixir"),
             # A builder base research's, its button further left and up than a hero's.
             ("night_sheet_lab.png", 3440000, "elixir"),
             # The same sheet a pixel off, its digits 30 from their templates when shrunk.
@@ -9431,6 +9433,7 @@ class UpgradeSheetOfferTests(unittest.TestCase):
                 (805, 789),
                 (805, 790),
                 (1226, 794),
+                (1226, 796),
                 (1228, 794),
                 (1229, 797),
                 (1196, 782),
@@ -9468,6 +9471,7 @@ class UpgradeSheetOfferTests(unittest.TestCase):
             "night_sheet_hero.png",
             "night_sheet_hero_2400000.png",
             "night_sheet_hero_3120000.png",
+            "night_sheet_hero_3520000.png",
             "night_sheet_lab.png",
             "night_sheet_lab_2.png",
             "night_sheet_lab_low.png",

@@ -435,17 +435,20 @@ def upgrade_sheet(png: bytes) -> tuple[int, int] | None:
 # **A builder base research sheet puts that button 36 px left and 11 px up**:
 # on the Drop Ship's, measured 2026-10-19, it spans x 1074-1318 and y 732-832,
 # so the hero's boxes cut the leading 3 off (440 000 read, 28 off) and held
-# 0.09 of the drop. It is a layout of its own, the hero's boxes moved by that
+# 0.09 of the drop. It is a layout of its own, the hero's icon box moved by that
 # much, told from the hero's by where the button's right edge lands (1318
 # against 1354 and 1355 on the two hero sheets). The boxes are fixed, not
-# carried by the button; each of the eleven sheets reads the same with its box
+# carried by the button; each of the twelve sheets reads the same with its box
 # moved up to 3 px any way. The last entry is that right edge, None where one
 # layout is the only one in its span.
 #
-# **The middle layout's price box starts at the button's own left edge** (x
-# 658). From x 668 it cut the leading 1 of the Gem Mine's 1 200 000
+# **Every price box starts at its button's own left edge** (x 1102, 1074 and
+# 658). From x 668 the middle one cut the leading 1 of the Gem Mine's 1 200 000
 # (2026-11-15, its ink from x 666), whose stub matched 0 at 28 and read
 # 200 000. Every left edge from 640 to 667 reads all five of its sheets right.
+# From x 1110 the hero's cut the leading 3 of the War Machine's 3 520 000
+# (2026-12-08, its ink from x 1105) and read nothing; every left edge from 1090
+# to 1108 reads all four hero sheets right.
 SHEET_LAYOUTS: dict[
     World,
     tuple[
@@ -460,7 +463,7 @@ SHEET_LAYOUTS: dict[
 ] = {
     "day": ((SHEET_SPAN, (1000, 765, 1190, 803), (1190, 770, 1245, 830), None),),
     "night": (
-        ((1050, 700, 1400, 880), (1110, 760, 1290, 810), (1288, 752, 1350, 825), 1354),
+        ((1050, 700, 1400, 880), (1102, 760, 1290, 810), (1288, 752, 1350, 825), 1354),
         ((1050, 700, 1400, 880), (1074, 749, 1254, 799), (1252, 741, 1314, 814), 1318),
         ((600, 700, 1010, 880), (658, 760, 872, 810), (876, 752, 948, 822), None),
     ),
