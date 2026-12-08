@@ -335,6 +335,7 @@ def _check_columns(spec: GameTableSpec, header: list[str]) -> None:
             spec.resource,
             spec.boost,
             spec.speeds,
+            spec.upgradable,
             spec.upgrades,
         )
         if column
@@ -389,7 +390,7 @@ def _levels(
         time = _seconds(row, spec.time, header) if spec.time else None
         # A multiplier of 0, the Alchemist's and the Prospector's, speeds nothing.
         multiplier = (_number(row.get(spec.boost, "")) if spec.boost else None) or None
-        # A table without the column, and every level but a limited one, reads 0.
+        # Every level but a limited one reads 0 or blank.
         upgradable = (_number(row.get(spec.upgradable, "")) if spec.upgradable else None) or None
         read.setdefault(lvl, (needs, price, time, multiplier, upgradable))
     levels = []

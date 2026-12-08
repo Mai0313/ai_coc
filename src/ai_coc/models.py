@@ -3233,8 +3233,8 @@ class GameTableSpec(BaseModel):
     # the one naming the slot it speeds, written on an entity's first row.
     boost: str | None = None
     speeds: str | None = None
-    # The column holding how many copies the game lets reach a level, read
-    # where the table has it; 0 or blank is no limit.
+    # The column holding how many copies the game lets reach a level; 0 or
+    # blank is no limit.
     upgradable: str | None = None
     # For a table that prices nothing itself: the column, written on an
     # entity's first row, naming the group of `upgrade_data` that does.
