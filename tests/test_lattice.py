@@ -1,6 +1,6 @@
-"""The home village tile lattice the field model fits: on a battle frame, `ai_coc draw --only lattice` and `ai_coc lattice`.
+"""The home village tile lattice: the field model's, which battles and `ai_coc draw --only lattice` take, and the red-line fit, `ai_coc lattice`'s offline labeller.
 
-The two whole battle screens committed are the frames the lattice is pinned on: `battle_flat_reference.png`, whose 44-tile square the hub session checked against the lawn's edge on 2026-11-30, and `battle_red_scenery.png`, a village built to the edge whose red line sits on lines 2 and 48 both ways.
+The two whole battle screens committed are the frames both are pinned on: `battle_flat_reference.png`, whose 44-tile square the hub session checked against the lawn's edge on 2026-11-30, and `battle_red_scenery.png`, a village built to the edge whose red line sits on lines 2 and 48 both ways.
 """
 
 from __future__ import annotations
@@ -13,24 +13,64 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PIL import Image, ImageChops
+import numpy as np
 import pytest
 
 from ai_coc import cli, commands
-from ai_coc.models import Lattice, FrameLog, LatticeGap, DrawOptions, LatticeFrameOutcome
+from ai_coc.models import (
+    Lattice,
+    FrameLog,
+    LatticeGap,
+    RedLattice,
+    DrawOptions,
+    RedLatticeGap,
+    LatticeFrameOutcome,
+)
 from ai_coc.drawing import CARD_ROW_TOP, draw_lattice
+from ai_coc.parsers import lattice as fitter
 from ai_coc.parsers.frame import open_frame
 from ai_coc.parsers.ground import MIN_IOU
 from ai_coc.adapters.ground import fit_field
+from ai_coc.parsers.boundary import _stroke, stroke_mask
 
 FRAMES = Path(__file__).parent / "frames"
 DAY = (FRAMES / "battle_flat_reference.png").read_bytes()
 RED = (FRAMES / "battle_red_scenery.png").read_bytes()
 
+# The lattices both fits are pinned to: the flat reference's checked against its
+# lawn, and the red scenery's whose red line lies on lines 2 and 48.
+DAY_CORNERS = {
+    "left": (162.8, 503.8),
+    "top": (799.9, 25.9),
+    "right": (1437.0, 503.8),
+    "bottom": (799.9, 981.6),
+}
+RED_CORNERS = {
+    "left": (136.7, 438.1),
+    "top": (799.2, -58.7),
+    "right": (1461.6, 438.1),
+    "bottom": (799.2, 935.0),
+}
 # How far a corner may sit from where it was checked. One line further along i
-# or j moves a corner 16 px; the model's lattice lands 5.3 px from the
+# or j moves a corner 16 px. The model's lattice lands 5.3 px from the
 # lawn-checked one on the flat reference and within 1 px of the red line's on
 # the red scenery.
 CORNER_PX = 7
+# The red-line fit is pinned tighter: the next period the red line fits (0.4 px
+# off or more) moves the map's corners 13 px or more, so 4 px tells both apart
+# while leaving room for a change in how the phase is refined.
+RED_CORNER_PX = 4
+PERIOD_PX = 0.05
+# The committed frames the red-line fit reads a lattice on.
+# `home_builders_busy.png` is the home village itself, whose lawn and lattice
+# read as they do in battle.
+RED_FITTED = {
+    "battle_flat_reference.png",
+    "battle_in_progress.png",
+    "battle_red_scenery.png",
+    "cards_valkyrie_x44.png",
+    "home_builders_busy.png",
+}
 
 
 def _fitted(png: bytes) -> Lattice:
@@ -39,7 +79,15 @@ def _fitted(png: bytes) -> Lattice:
     return found
 
 
-def _assert_corners(lattice: Lattice, expected: dict[str, tuple[float, float]]) -> None:
+def _red(png: bytes) -> RedLattice:
+    found = fitter.fit_lattice(png).found
+    assert isinstance(found, RedLattice), found
+    return found
+
+
+def _assert_corners(
+    lattice: Lattice, expected: dict[str, tuple[float, float]], within: float
+) -> None:
     square = lattice.map
     corners = {
         "left": square.left,
@@ -49,32 +97,18 @@ def _assert_corners(lattice: Lattice, expected: dict[str, tuple[float, float]]) 
     }
     for name, (x, y) in expected.items():
         found = corners[name]
-        assert abs(found[0] - x) <= CORNER_PX, (name, found)
-        assert abs(found[1] - y) <= CORNER_PX, (name, found)
+        assert abs(found[0] - x) <= within, (name, found)
+        assert abs(found[1] - y) <= within, (name, found)
 
 
 class TestFit:
+    """The field model's lattice, the one every home battle and `draw` take."""
+
     def test_the_flat_reference_fits_the_lattice_checked_against_its_lawn(self) -> None:
-        _assert_corners(
-            _fitted(DAY),
-            {
-                "left": (162.8, 503.8),
-                "top": (799.9, 25.9),
-                "right": (1437.0, 503.8),
-                "bottom": (799.9, 981.6),
-            },
-        )
+        _assert_corners(_fitted(DAY), DAY_CORNERS, CORNER_PX)
 
     def test_a_village_built_to_the_edge_fits_its_red_line_on_lines_2_and_48(self) -> None:
-        _assert_corners(
-            _fitted(RED),
-            {
-                "left": (136.7, 438.1),
-                "top": (799.2, -58.7),
-                "right": (1461.6, 438.1),
-                "bottom": (799.2, 935.0),
-            },
-        )
+        _assert_corners(_fitted(RED), RED_CORNERS, CORNER_PX)
 
     def test_the_buildable_square_is_three_lines_inside_the_map(self) -> None:
         lattice = _fitted(RED)
@@ -98,6 +132,119 @@ class TestFit:
     def test_a_frame_with_no_map_on_it_gives_no_lattice(self) -> None:
         fit = fit_field((FRAMES / "battle_result.png").read_bytes())
         assert (fit.found, fit.iou) == ("no_edges", None)
+
+
+class TestRedFit:
+    """The red-line fit `ai_coc lattice` labels stored frames with."""
+
+    def test_the_flat_reference_fits_the_lattice_checked_against_its_lawn(self) -> None:
+        lattice = _red(DAY)
+        assert abs(lattice.period - 19.114) <= PERIOD_PX
+        _assert_corners(lattice, DAY_CORNERS, RED_CORNER_PX)
+        # Its red line reaches neither edge along i, so the lawn placed line 0 there.
+        assert lattice.anchor_i == "lawn_edge"
+
+    def test_a_village_built_to_the_edge_puts_its_red_line_on_lines_2_and_48(self) -> None:
+        lattice = _red(RED)
+        assert abs(lattice.period - 19.874) <= PERIOD_PX
+        assert (lattice.red_i, lattice.red_j) == ((2, 48), (2, 48))
+        assert (lattice.anchor_i, lattice.anchor_j) == ("red_line", "red_line")
+        _assert_corners(lattice, RED_CORNERS, RED_CORNER_PX)
+
+    @pytest.mark.parametrize("path", sorted(FRAMES.glob("*.png")), ids=lambda path: path.name)
+    def test_only_home_battle_frames_give_a_lattice(self, path: Path) -> None:
+        """Every committed frame: a village, a menu or a builder base battle names why it gave none."""
+        found = fitter.fit_lattice(path.read_bytes()).found
+        if path.name in RED_FITTED:
+            assert isinstance(found, RedLattice)
+        else:
+            assert found in get_args(RedLatticeGap)
+
+    def test_a_frame_with_no_red_line_gives_no_lattice(self) -> None:
+        assert (
+            fitter.fit_lattice((FRAMES / "battle_result.png").read_bytes()).found == "little_line"
+        )
+
+
+class _Option:
+    """A period candidate as `_pick` weighs it."""
+
+    def __init__(
+        self,
+        p: float,
+        *,
+        comb: float = 1.0,
+        checker: float = 0.0,
+        spans: tuple[int, int] = (40, 40),
+    ) -> None:
+        self.p, self.comb, self.lost, self.spans, self.checker = p, comb, 0.0, spans, checker
+
+
+class TestPeriodChoice:
+    """Where the red line fits several periods, nothing is guessed."""
+
+    def _pick(self, *options: _Option) -> tuple[float, str] | None:
+        picked = fitter._pick(list(options), lambda c: c.checker)  # ty: ignore[invalid-argument-type]
+        return None if picked is None else (picked[0].p, picked[1])
+
+    def test_a_checker_that_does_not_stand_out_leaves_the_period_open(self) -> None:
+        assert self._pick(_Option(19.5, checker=0.3), _Option(20.5, checker=0.25)) is None
+        assert self._pick(_Option(19.5, checker=0.3), _Option(20.5, checker=0.1)) == (
+            19.5,
+            "checker",
+        )
+        # The lawn has to agree before the checker decides, however far it leads.
+        assert self._pick(_Option(19.5, checker=0.17), _Option(20.5, checker=0.01)) is None
+
+    def test_one_candidate_the_line_fits_best_by_far_still_needs_the_lawn(self) -> None:
+        assert self._pick(_Option(19.5, checker=0.12), _Option(20.5, comb=0.8)) == (19.5, "alone")
+        assert self._pick(_Option(19.5, checker=0.03), _Option(20.5, comb=0.8)) is None
+
+    def test_an_exact_46_tile_span_settles_a_tie_only_when_one_has_it(self) -> None:
+        full = _Option(19.5, spans=(46, 46))
+        assert self._pick(full, _Option(20.5)) == (19.5, "span")
+        assert self._pick(full, _Option(20.5, spans=(46, 46))) is None
+
+
+def test_the_stroke_test_is_the_boundary_readers_own() -> None:
+    """The red-line fit and the boundary reader take the same pixels for the red line."""
+    image = open_frame(RED)
+    data = image.tobytes()
+    width = image.size[0]
+    mask = stroke_mask(np.asarray(image))
+    for y in range(300, 700, 7):
+        for x in range(0, width, 5):
+            assert mask[y, x] == _stroke(data, (y * width + x) * 3), (x, y)
+
+
+class TestFitMeasures:
+    """What the red-line fit measured on the way, beside the lattice it found."""
+
+    def test_a_fitted_frame_carries_its_candidates_and_how_close_its_runs_lie(self) -> None:
+        fit = fitter.fit_lattice(RED)
+        assert isinstance(fit.found, RedLattice)
+        assert fit.found.period in [one.period for one in fit.candidates]
+        taken = next(one for one in fit.candidates if one.period == fit.found.period)
+        assert taken.checker is not None
+        assert fit.on_line is not None
+        assert fit.residual is not None
+        assert all(0.5 < share <= 1 for share in fit.on_line)
+        assert all(0 < rms < fitter.ON_LINE for rms in fit.residual)
+        # Its red line reaches lines 2 and 48 both ways, which leaves line 0 one place.
+        assert fit.offsets == (1, 1)
+
+    def test_a_line_0_left_to_the_lawn_had_several_places_to_go(self) -> None:
+        fit = fitter.fit_lattice(DAY)
+        # Its red runs span lines 10 to 45 along i and 2 to 46 along j, and every
+        # run has to land on lines 2 to 48: 12 places for line 0 one way, 3 the other.
+        assert isinstance(fit.found, RedLattice)
+        assert (fit.found.red_i, fit.found.red_j) == ((10, 45), (2, 46))
+        assert fit.offsets == (12, 3)
+
+    def test_a_frame_with_no_red_line_measured_nothing_past_its_runs(self) -> None:
+        fit = fitter.fit_lattice((FRAMES / "battle_result.png").read_bytes())
+        assert fit.found == "little_line"
+        assert (fit.candidates, fit.on_line, fit.offsets) == ([], None, None)
 
 
 class TestPicture:
@@ -192,7 +339,7 @@ class TestLatticeCommand:
         found = {one.path.name: one for one in report.frames}
         assert (found["red.png"].outcome, found["red.png"].world) == ("fitted", "day")
         assert found["red.png"].fit is not None
-        assert found["red.png"].fit.found == fit_field(RED).found
+        assert found["red.png"].fit.found == _red(RED)
         assert (found["night.png"].outcome, found["night.png"].fit) == ("night", None)
         # A frame no `worlds.tsv` names is read as a home village one.
         assert (found["day.png"].outcome, found["day.png"].world) == ("fitted", None)
@@ -208,7 +355,7 @@ class TestLatticeCommand:
         lines = commands.lattice_text(report).splitlines()
         assert lines[0] == "讀了 3 張: fitted 2, night 1"
         [red] = [line for line in lines if "red.png" in line]
-        lattice = _fitted(RED)
+        lattice = _red(RED)
         assert f"({lattice.map.left[0]:.0f}, {lattice.map.left[1]:.0f})" in red
         assert f"{lattice.period:.3f}" in red
 
@@ -251,6 +398,7 @@ class TestDrawCli:
         answer = json.loads((tmp_path / "result.json").read_text(encoding="utf-8"))
         [one] = answer["frames"]
         assert one["outcome"] == "fitted"
+        assert one["fit"]["found"]["red_i"] == [2, 48]
         assert set(one["fit"]["found"]["buildable"]) == {"left", "top", "right", "bottom"}
 
     def test_lattice_over_no_frame_is_not_exit_zero(self, tmp_path: Path) -> None:

@@ -4213,19 +4213,80 @@ class FieldLabels(BaseModel):
     image_size: tuple[int, int]
 
 
+# The red-line fit (`parsers.lattice`), `ai_coc lattice`'s offline labeller.
+# How it chose the period: the red line alone, where no other period fits it
+# nearly as well and the lawn agrees; the lawn checker among several the line
+# fits as well; or the one of those whose runs span exactly the 46 tiles a
+# village built to the edge gives.
+LatticePeriodBy = Literal["alone", "checker", "span"]
+# How line 0 was placed along one direction: the red runs reaching lines 2 and
+# 48 fix it, otherwise the lawn's change across lines 3 and 47 decides, which
+# can be a tile or two out where the scenery draws no buildable square.
+LatticeAnchor = Literal["red_line", "lawn_edge"]
+# Why a frame gave no lattice: too little straight red line, no period the
+# line fits, several periods it fits with nothing on the frame to choose, or
+# runs spanning too few tiles to be a village's.
+RedLatticeGap = Literal["little_line", "no_period", "open_period", "short_line"]
+
+
+class RedLattice(Lattice):
+    """A lattice the red-line fit settled (`parsers.lattice.fit_lattice`), and how it settled each part."""
+
+    period_by: LatticePeriodBy
+    anchor_i: LatticeAnchor
+    anchor_j: LatticeAnchor
+    # The outermost lines the red line's straight runs lie on, each way.
+    red_i: tuple[int, int]
+    red_j: tuple[int, int]
+
+
+class LatticeCandidate(BaseModel):
+    """One period the red line fits, as the red-line fit weighed it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    period: float
+    # How sharply the run pixels pile up at multiples of the period, both directions added, 0 to 2.
+    comb: float
+    # The share of run pixels outside the 46-tile window holding most of them, the worse direction.
+    lost: float
+    # How many lines the runs kept span along u (i) and along v (j).
+    spans: tuple[int, int]
+    # How strongly the lawn alternates cell by cell on it; None for a candidate
+    # too far below the best comb, or losing too many pixels, to be weighed.
+    checker: float | None
+
+
+class RedLatticeFit(BaseModel):
+    """The red-line fit on one frame: what it found, and what it measured on the way (`parsers.lattice.fit_lattice`)."""
+
+    found: RedLattice | RedLatticeGap
+    # The looser stroke test took the colour test's place.
+    loose: bool
+    # Stroke pixels on a straight run along u and along v.
+    run_pixels: tuple[int, int]
+    candidates: list[LatticeCandidate] = []
+    # For the period taken, along u and along v: the share of every run pixel
+    # within 1.5 px of a line, and those pixels' RMS distance to it in px.
+    on_line: tuple[float, float] | None = None
+    residual: tuple[float, float] | None = None
+    # How many places for line 0 the red runs left along i and along j; one is `red_line`.
+    offsets: tuple[int, int] | None = None
+
+
 # `night`: a frame its folder's `worlds.tsv` files under the builder base, not
 # read; `unreadable`: a file that does not open as a 1600x900 picture.
-LatticeFrameOutcome = Literal["fitted", "night", "unreadable", LatticeGap]
+LatticeFrameOutcome = Literal["fitted", "night", "unreadable", RedLatticeGap]
 
 
 class LatticeFrame(BaseModel):
-    """One frame `ai_coc lattice` was given, and what fitting the lattice on it found."""
+    """One frame `ai_coc lattice` was given, and what the red-line fit found on it."""
 
     path: Path
     outcome: LatticeFrameOutcome
     # The village its folder's `worlds.tsv` names; None where none does, read as a home village frame.
     world: World | None = None
-    fit: LatticeFit | None = None
+    fit: RedLatticeFit | None = None
     # The lattice drawn on the frame, with `--draw`, in this run's own `frames/`.
     drawn: Path | None = None
 

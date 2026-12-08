@@ -86,6 +86,7 @@ from ai_coc.models import (
     NoteReport,
     PlanChoice,
     PlateCount,
+    RedLattice,
     RoundEvent,
     SearchNext,
     SheetOffer,
@@ -170,6 +171,7 @@ from ai_coc.models import (
     LaunchOutcome,
     PanelWallMenu,
     PlannedTactic,
+    RedLatticeGap,
     SearchOptions,
     SearchOutcome,
     SearchSection,
@@ -294,6 +296,7 @@ from ai_coc.parsers.world import current_world
 from ai_coc.adapters.config import ConfigStore, gemini_key
 from ai_coc.adapters.detect import MODEL_FILE, LABELS_FILE, VillageModel
 from ai_coc.adapters.ground import fit_field
+from ai_coc.parsers.lattice import fit_lattice
 from ai_coc.parsers.village import (
     ROLES,
     SPEED_UPS,
@@ -7974,11 +7977,17 @@ def draw(asked: DrawOptions, frames: FrameLog) -> DrawReport:
     return report
 
 
+RED_GAP_LINES: dict[RedLatticeGap, str] = {
+    "little_line": "紅線的直線段太少, 量不出格子",
+    "no_period": "紅線對不上任何一種格子大小",
+    "open_period": "紅線對得上好幾種格子大小, 草地的棋盤格又淡到分不出是哪一種",
+    "short_line": "找到的紅線只跨幾格, 不像村莊的紅線",
+}
 LATTICE_LINES: dict[LatticeFrameOutcome, str] = {
     "fitted": "定出格線",
     "night": "worlds.tsv 記成夜世界, 沒有讀",
     "unreadable": "讀不成 1600x900 的圖 (檔案不完整或大小不對), 沒有量",
-    **LATTICE_GAP_LINES,
+    **RED_GAP_LINES,
 }
 
 
@@ -8007,9 +8016,10 @@ def _lattice_frames(paths: list[Path]) -> list[Path]:
 
 
 def lattice(paths: list[Path], frames: FrameLog, *, drawing: bool) -> LatticeReport:
-    """Fit the home village's tile lattice on every frame the paths name, off the disk alone.
+    """Fit the home village's tile lattice off its red line on every frame the paths name, off the disk alone.
 
-    No emulator and no claim. A frame its folder's `worlds.tsv` files under the
+    The red-line fit is coc-vision's labeller, independent of the field model
+    the battles read; nothing but this command runs it. No emulator and no claim. A frame its folder's `worlds.tsv` files under the
     builder base is left unread, and any other is read as a home village frame.
     `drawing` keeps each lattice found drawn on its frame in this run's own
     `frames/`; nothing is written beside the frames read.
@@ -8033,8 +8043,8 @@ def lattice(paths: list[Path], frames: FrameLog, *, drawing: bool) -> LatticeRep
                 one.outcome = "unreadable"
                 report.frames.append(one)
                 continue
-            one.fit = fit_field(png)
-            if isinstance(one.fit.found, Lattice):
+            one.fit = fit_lattice(png)
+            if isinstance(one.fit.found, RedLattice):
                 one.outcome = "fitted"
                 if drawing:
                     one.drawn = frames.write(
@@ -8052,10 +8062,16 @@ def _lattice_line(one: LatticeFrame) -> str:
     head = f"{one.path} {one.outcome}"
     if (fit := one.fit) is None:
         return f"{head}: {LATTICE_LINES[one.outcome]}"
-    measured = [f"地圖露出 {fit.edges} 條邊"]
-    if fit.iou is not None:
-        measured.append(f"跟模型認的地圖重疊 {fit.iou:.3f}")
-    if not isinstance(found := fit.found, Lattice):
+    measured = [
+        f"紅線段 u {fit.run_pixels[0]} v {fit.run_pixels[1]} px{' (寬鬆判斷)' if fit.loose else ''}",
+        f"候選格距 {len(fit.candidates)} 個",
+    ]
+    if fit.on_line is not None and fit.residual is not None:
+        measured.append(
+            f"在線上 u {fit.on_line[0]:.0%} v {fit.on_line[1]:.0%}, "
+            f"均方根 u {fit.residual[0]:.2f} v {fit.residual[1]:.2f} px"
+        )
+    if not isinstance(found := fit.found, RedLattice):
         return f"{head}: {LATTICE_LINES[one.outcome]}; {', '.join(measured)}"
     corners = [
         f"{name} "
@@ -8065,7 +8081,12 @@ def _lattice_line(one: LatticeFrame) -> str:
         )
         for name, d in (("地圖", found.map), ("可建區", found.buildable))
     ]
-    return f"{head}: 格距 {found.period:.3f} px; {', '.join(measured)}; {'; '.join(corners)}"
+    return (
+        f"{head}: 格距 {found.period:.3f} px ({found.period_by}), "
+        f"第 0 條線 i {found.anchor_i} j {found.anchor_j}, "
+        f"紅線 i {found.red_i[0]}-{found.red_i[1]} j {found.red_j[0]}-{found.red_j[1]}; "
+        f"{', '.join(measured)}; {'; '.join(corners)}"
+    )
 
 
 def lattice_text(report: LatticeReport) -> str:
