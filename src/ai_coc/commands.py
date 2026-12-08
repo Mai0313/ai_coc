@@ -4074,7 +4074,9 @@ class _BoundarySurvey(AttackRunner):
             )
             if reach is None:
                 self.survey.unread.append(degrees)
-                logger.info("Ray %.0f: the model read no refused ground", degrees)
+                logger.info(
+                    "Ray %.0f: the model read no refused ground it saw the end of", degrees
+                )
                 continue
             radius = math.hypot(reach[0] - VILLAGE_CENTRE[0], reach[1] - VILLAGE_CENTRE[1])
             dx, dy = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
@@ -7949,7 +7951,7 @@ def draw(asked: DrawOptions, frames: FrameLog) -> DrawReport:
         only=asked.only,
         on=asked.on.resolve() if asked.on else None,
     )
-    if asked.only in (None, "grid"):
+    if asked.only in (None, "grid") and asked.world != "night":
         report.grid = read_grid(png)
     against: list[PlannedDrop] = []
     if asked.only in (None, "plan"):

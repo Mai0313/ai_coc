@@ -228,12 +228,18 @@ def fit_lattice(playable: np.ndarray) -> LatticeFit:
     return fit
 
 
-def _refused(no_deploy: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """Which of these screen points the model reads as refused ground; one it cannot read (off the frame, the card row, a button) is not."""
-    h, w = no_deploy.shape
+def _readable(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Which of these screen points the model can read: on the frame, above the card row and off the buttons."""
     read = (x >= 0) & (x < SCREEN[0]) & (y >= 0) & (y < CARD_ROW_TOP)
     for left, top, right, bottom in HUD_BUTTONS:
         read &= ~((x >= left) & (x <= right) & (y >= top) & (y <= bottom))
+    return read
+
+
+def _refused(no_deploy: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Which of these screen points the model reads as refused ground; one it cannot read (off the frame, the card row, a button) is not."""
+    h, w = no_deploy.shape
+    read = _readable(x, y)
     col, row = np.floor(x * w / SCREEN[0]).astype(int), np.floor(y * h / SCREEN[1]).astype(int)
     refused = np.zeros(read.shape, dtype=bool)
     refused[read] = no_deploy[row[read], col[read]] >= SURE
@@ -309,10 +315,12 @@ def base_grid(no_deploy: np.ndarray, lattice: Lattice) -> BaseGrid | None:
 def refused_reach(
     no_deploy: np.ndarray, degrees: float, centre: tuple[int, int]
 ) -> tuple[int, int] | None:
-    """The outermost refused ground the model reads along one ray out of `centre`, or None where the ray meets none.
+    """The outermost refused ground the model reads along one ray out of `centre`, or None where the ray meets none or its end is out of sight.
 
     Outermost because the base has gaps in it: only the last refused ground on
-    a ray bounds the ground a drop is taken on.
+    a ray bounds the ground a drop is taken on. Refused ground that runs on off
+    the frame, under the card row or behind a button ends somewhere the model
+    cannot see, so that ray answers nothing rather than the edge of the view.
     """
     step = np.arange(1, math.hypot(*SCREEN))
     x = centre[0] + step * math.cos(math.radians(degrees))
@@ -321,4 +329,6 @@ def refused_reach(
     if not refused.any():
         return None
     last = int(np.nonzero(refused)[0][-1])
+    if last + 1 == len(step) or not _readable(x[last + 1 : last + 2], y[last + 1 : last + 2])[0]:
+        return None
     return round(float(x[last])), round(float(y[last]))

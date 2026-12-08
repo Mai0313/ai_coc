@@ -5416,6 +5416,18 @@ class SurveyRunnerTests(unittest.TestCase):
         plane[240, :] = 1.0
         assert refused_reach(plane, 90, (800, 400)) is None
 
+    def test_refused_ground_that_runs_out_of_sight_leaves_its_ray_unread(self) -> None:
+        """Ending at the card row is the edge of the view, not of the base."""
+        plane = np.zeros((288, 512))
+        # A strip about screen x 800 from y 500 to 625, then on to the card row.
+        plane[160:200, 255:258] = 1.0
+        assert refused_reach(plane, 90, (800, 400)) == (800, 624)
+        plane[160:288, 255:258] = 1.0
+        assert refused_reach(plane, 90, (800, 400)) is None
+        # And off the top of the frame.
+        plane[0:100, 255:258] = 1.0
+        assert refused_reach(plane, 270, (800, 400)) is None
+
     def test_a_battle_that_never_opened_surveys_nothing(self) -> None:
         runner = self._boundary()
         with (

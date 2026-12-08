@@ -114,7 +114,7 @@ class TestPointingGrid:
         assert base_grid(np.zeros((288, 512)), lattice) is None
 
     def test_a_frame_with_no_lattice_draws_no_grid(self) -> None:
-        """A village, the attack menu, and the builder base, which the model does not read."""
+        """A village, the attack menu, and builder base frames the model fits no lattice on."""
         for name in (
             "hud_day",
             "hud_night",
@@ -498,6 +498,14 @@ class TestDrawCommand:
         written = tmp_path / "mine.json"
         written.write_text(plans.default_night().model_dump_json(), encoding="utf-8")
         assert self._draw(tmp_path, png=frame, plan=str(written)).world == "night"
+
+    def test_the_builder_base_gets_no_grid_even_where_the_model_fits_one(
+        self, tmp_path: Path
+    ) -> None:
+        """A builder base second stage passes the model's fit, but the model was not trained on it."""
+        frame = FRAMES / "night_stage2_cards.png"
+        assert read_grid(frame.read_bytes()) is not None
+        assert self._draw(tmp_path, png=frame, world="night", only="grid").grid is None
 
     def test_the_grid_or_the_plan_can_be_drawn_alone(self, tmp_path: Path) -> None:
         frame = FRAMES / "battle_flat_reference.png"

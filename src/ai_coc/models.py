@@ -4389,8 +4389,8 @@ class DrawReport(BaseModel):
     against: str | None = None
     # What was asked for alone (`--only`); None is both the plan and the grid.
     only: Literal["plan", "grid", "lattice"] | None = None
-    # None with a grid asked for is a frame the field model fits no lattice on
-    # (the builder base included) or reads no refused ground on.
+    # None with a grid asked for is the builder base, which the field model does
+    # not read, or a frame it fits no lattice on or reads no refused ground on.
     grid: BaseGrid | None = None
     tactic: PlannedTactic | None = None
     # A plan naming tiles is drawn on the lattice the field model fitted, in
