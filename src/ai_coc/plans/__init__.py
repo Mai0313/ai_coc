@@ -47,19 +47,18 @@ _EITHER: TypeAdapter[AttackPlan | NightPlan] = TypeAdapter(
 
 
 # The tile lattice of the median battle opening, before the attack loop drags
-# the camera, so tiles turn into screen points the loop carries by its drag like
-# any other: the median of 18 home openings of 2026-11-30 and 12-01, each with
-# the drag its run logged taken off (`opening.png` is kept after the drag).
-# Single battles stood up to 1.7 tiles off it (period 19.02 to 20.82, u0 281 to
-# 360, v0 455 to 574), which the red-line fit absorbs for the troops and the
-# spells take as it comes; Wei chose that over fitting each battle's lattice,
-# which failed on 4 of 33 battles (2026-12-01).
+# the camera, which a battle whose own lattice the field model cannot fit plays
+# a tile plan on, carried by the drag like any screen point: the median of 18
+# home openings of 2026-11-30 and 12-01, each with the drag its run logged taken
+# off (`opening.png` is kept after the drag). Measured 2026-12-09 against the
+# field model's lattice on 389 openings, it put the queen's tile of
+# `valkyrie_haste_top_right` a median 1.4 tiles off, 4.2 at the 95th percentile.
 REFERENCE_PERIOD = 20.15
 REFERENCE_U0 = 336.42
 REFERENCE_V0 = 529.54
-# A troop line named on the map's edge goes one line in, outside the red line
-# that sits on line 48 (or 2) on most villages; the loop's red-line fit then
-# moves it onto the village's own.
+# A troop line named on the map's edge goes one line in on the reference
+# camera, outside the refused ground that starts on line 48 (or 2) on most
+# villages.
 TROOP_INSET = 1.0
 
 
@@ -82,7 +81,7 @@ def _inward(point: TilePoint) -> TilePoint:
 
 
 def on_screen(plan: AttackPlan) -> AttackPlan:
-    """A plan written in tiles as the screen points every battle plays; a screen-point plan as it is."""
+    """A plan written in tiles as screen points on the reference camera; a screen-point plan as it is."""
     if not plan.tiled:
         return plan
     steps = [
@@ -102,13 +101,12 @@ def on_screen(plan: AttackPlan) -> AttackPlan:
 
 
 def load(path: Path) -> AttackPlan:
-    return on_screen(AttackPlan.model_validate_json(path.read_text(encoding="utf-8")))
+    return AttackPlan.model_validate_json(path.read_text(encoding="utf-8"))
 
 
 def load_any(path: Path) -> AttackPlan | NightPlan:
-    """A written plan for whichever village it was written for, a home plan in screen points."""
-    plan = _EITHER.validate_json(path.read_text(encoding="utf-8"))
-    return on_screen(plan) if isinstance(plan, AttackPlan) else plan
+    """A written plan for whichever village it was written for."""
+    return _EITHER.validate_json(path.read_text(encoding="utf-8"))
 
 
 def resolve(value: str) -> AttackPlan | NightPlan:
@@ -144,11 +142,6 @@ def default_night() -> NightPlan:
 def default(world: World) -> AttackPlan | NightPlan:
     """The shipped default of one village."""
     return default_day() if world == "day" else default_night()
-
-
-def no_lattice() -> AttackPlan:
-    """What a battle plays when a plan names tiles and its lattice will not fit: written in screen points."""
-    return load(PLAN_DIR / "day_flat.json")
 
 
 def load_night(path: Path) -> NightPlan:

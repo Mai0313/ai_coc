@@ -293,7 +293,7 @@ from ai_coc.parsers.scout import (
 from ai_coc.parsers.world import current_world
 from ai_coc.adapters.config import ConfigStore, gemini_key
 from ai_coc.adapters.detect import MODEL_FILE, LABELS_FILE, VillageModel
-from ai_coc.parsers.lattice import fit_lattice, read_lattice
+from ai_coc.adapters.ground import fit_field
 from ai_coc.parsers.village import (
     ROLES,
     SPEED_UPS,
@@ -7698,13 +7698,13 @@ DRAW_LINES: dict[DrawOutcome, str] = {
     "drawn": "圖畫好了",
     "no_frame": "找不到下兵前的畫面: 給的圖不存在, 或那次執行沒有打過一場、畫面已經清掉",
     "no_lattice": "這張圖定不出格線, 什麼都沒畫",
-    "on_night": "夜世界還不支援格線 (格子比較小、紅線是一片淡色、地圖大小也不同), 什麼都沒畫",
+    "on_night": "夜世界沒有格線 (格線模型只認得家鄉村莊), 什麼都沒畫",
 }
 LATTICE_GAP_LINES: dict[LatticeGap, str] = {
-    "little_line": "紅線的直線段太少, 量不出格子",
-    "no_period": "紅線對不上任何一種格子大小",
-    "open_period": "紅線對得上好幾種格子大小, 草地的棋盤格又淡到分不出是哪一種",
-    "short_line": "找到的紅線只跨幾格, 不像村莊的紅線",
+    "no_model": "找不到格線模型 (套件裡的 weights/field_v3.onnx)",
+    "no_edges": "地圖的邊在畫面上露出不到三條, 定不出格子",
+    "off_scale": "定出來的格子大小不像戰鬥畫面的縮放",
+    "poor_fit": "定出來的地圖跟模型認的地圖對不太上",
 }
 
 
@@ -7795,13 +7795,9 @@ def _draw_notes(report: DrawReport) -> list[str]:
             notes.append(
                 f"白色虛線 (標「{GHOST}」) 是 {os.path.basename(report.against)} 跟這一份不一樣的落點"
             )
-        notes += _tile_notes(tactic)
-        if tactic.tiles is None:
-            notes.append(
-                "部隊的線照這張圖的紅線往外貼過"
-                if tactic.fitted
-                else "這張圖讀不到貼部隊線的紅線, 部隊的線是計畫寫的位置"
-            )
+        notes += _tile_notes(tactic, drawn=report.on_lattice)
+        if tactic.lattice is None and tactic.lattice_gap is None:
+            notes.append("部隊的線是計畫寫的位置")
         if tactic.drag:
             notes.append(
                 f"迴圈在這張圖上會先把鏡頭往{'下' if tactic.drag > 0 else '上'}拖約 {abs(tactic.drag)} px 才下兵, "
@@ -7811,7 +7807,7 @@ def _draw_notes(report: DrawReport) -> list[str]:
             "畫的是點下去的位置跟計畫自己的秒數: 遊戲拒絕或挪動的落點、每一步實際晚多少, 這張圖看不出來"
         )
     if report.grid is None:
-        if report.only != "plan" and not (tactic and (tactic.tiles or tactic.lattice)):
+        if report.only != "plan" and not report.on_lattice:
             notes.append("這張圖讀不到紅線, 沒有畫格線")
     else:
         notes.append(
@@ -7829,30 +7825,32 @@ def _draw_notes(report: DrawReport) -> list[str]:
 SIDE_NAMES: dict[MapSide, str] = {"A": "左上邊", "B": "右上邊", "C": "左下邊", "D": "右下邊"}
 
 
-def _tile_notes(tactic: PlannedTactic) -> list[str]:
-    """How a plan naming tiles was placed on this frame: on its lattice, or `plans.no_lattice` where none fit."""
+def _tile_notes(tactic: PlannedTactic, *, drawn: bool) -> list[str]:
+    """How a home village plan was placed on this frame, on the lattice the field model fitted or on the reference camera where none fit; `drawn` is a picture of that lattice."""
     if tactic.lattice_gap is not None:
         return [
-            f"計畫寫的是格子, 這張圖定不出格線 ({LATTICE_GAP_LINES[tactic.lattice_gap]}): "
-            "迴圈這時改打照螢幕位置寫的 day_flat, 圖上畫的就是它"
+            f"這張圖定不出格線 ({LATTICE_GAP_LINES[tactic.lattice_gap]}): "
+            "迴圈這時把計畫放在固定的參考鏡頭上打, 部隊線不貼村莊, 圖上畫的就是它"
         ]
     if tactic.lattice is None:
         return []
-    notes = ["計畫寫的是格子, 畫在這張圖定出來的格線上 (格線圖的說明在下面)"]
+    notes = (
+        ["計畫寫的是格子, 畫在格線模型從這張圖定的格線上 (格線圖的說明在下面)"] if drawn else []
+    )
     if (tiles := tactic.tiles) is not None:
         span, along = tiles.span, "j" if tiles.span.side in ("B", "C") else "i"
         notes.append(
             f"部隊照格子排成一直線: {span.side} {SIDE_NAMES[span.side]} {along}{span.start:g} 到 {along}{span.end:g}, "
-            f"那一段紅線最外圈離地圖邊 {tiles.red} 格, 線放在離邊 {tiles.depth:g} 格; "
-            "綠色帶是地圖邊到紅線之間, 下得了兵的地方"
+            f"那一段不能下兵的地方最外圈離地圖邊 {tiles.refused:g} 格, 線放在離邊 {tiles.depth:g} 格"
+            + ("; 綠色帶是地圖邊到不能下兵的地方之間, 下得了兵的地方" if drawn else "")
         )
     else:
-        notes.append("計畫那一段讀不到紅線 (或整段在介面底下), 部隊改走計畫的預設邊線")
-    return [*notes, *lattice_notes(tactic.lattice)]
+        notes.append("計畫那一段讀不到不能下兵的地方 (或整段在介面底下), 部隊改走計畫的預設邊線")
+    return [*notes, *lattice_notes(tactic.lattice)] if drawn else notes
 
 
 def lattice_notes(lattice: Lattice) -> list[str]:
-    """What a lattice picture shows as numbers, how each part was settled, and how to name a spot on it."""
+    """What a lattice picture shows as numbers, and how to name a spot on it."""
     square = lattice.buildable
     whole = lattice.map
     point = lambda at: f"({at[0]:.0f}, {at[1]:.0f})"  # noqa: E731
@@ -7864,18 +7862,7 @@ def lattice_notes(lattice: Lattice) -> list[str]:
         f"右角 {point(square.right)}, 下角 {point(square.bottom)}",
         "格子叫 (i, j): i 從左下邊 (0) 數到右上邊 (50), 標在左上邊; j 從左上邊 (0) 數到右下邊 (50), 標在右上邊; "
         "(0, 0) 是左角, (50, 0) 上角, (50, 50) 右角, (0, 50) 下角",
-        f"紅線最外圈在 i 第 {lattice.red_i[0]} 到 {lattice.red_i[1]} 條線, j 第 {lattice.red_j[0]} 到 {lattice.red_j[1]} 條線",
     ]
-    lawn = [
-        name
-        for name, anchor in (("i", lattice.anchor_i), ("j", lattice.anchor_j))
-        if anchor == "lawn_edge"
-    ]
-    if lawn:
-        notes.append(
-            f"{' 跟 '.join(lawn)} 的第 0 條線是看草地邊緣定的 (紅線沒碰到第 2、48 條線), "
-            "場景看不出可建區時可能差一兩格; 格線本身的大小跟角度不受影響"
-        )
     return notes
 
 
@@ -7914,7 +7901,7 @@ def _draw_lattice(
     if asked.world == "night":
         report.outcome = "on_night"
     else:
-        fitted = read_lattice(png)
+        fitted = fit_field(png).found
         if isinstance(fitted, Lattice):
             report.lattice = fitted
             report.image = frames.write("drawn", draw_lattice(canvas, fitted))
@@ -7966,6 +7953,9 @@ def draw(asked: DrawOptions, frames: FrameLog) -> DrawReport:
         report.plan, plan = _drawn_plan(asked.plan, asked.world)
         report.world = _PLAN_WORLD[type(plan)]
         report.tactic = planned_drops(plan, png, camera)
+        report.on_lattice = (
+            isinstance(plan, AttackPlan) and plan.tiled and report.tactic.lattice is not None
+        )
         if asked.against is not None:
             report.against = asked.against
             against = planned_drops(plans.resolve(asked.against), png, camera).steps
@@ -7974,7 +7964,7 @@ def draw(asked: DrawOptions, frames: FrameLog) -> DrawReport:
         return _draw_lattice(asked, report, png, canvas, frames)
     tactic = report.tactic
     # A plan naming tiles is drawn on its lattice, which takes the grid's place.
-    tiles = (tactic.tiles or tactic.lattice) if tactic else None
+    tiles = (tactic.tiles or tactic.lattice) if tactic and report.on_lattice else None
     if tiles is not None:
         report.grid = None
     report.image = frames.write(
@@ -8043,7 +8033,7 @@ def lattice(paths: list[Path], frames: FrameLog, *, drawing: bool) -> LatticeRep
                 one.outcome = "unreadable"
                 report.frames.append(one)
                 continue
-            one.fit = fit_lattice(png)
+            one.fit = fit_field(png)
             if isinstance(one.fit.found, Lattice):
                 one.outcome = "fitted"
                 if drawing:
@@ -8062,15 +8052,9 @@ def _lattice_line(one: LatticeFrame) -> str:
     head = f"{one.path} {one.outcome}"
     if (fit := one.fit) is None:
         return f"{head}: {LATTICE_LINES[one.outcome]}"
-    measured = [
-        f"紅線段 u {fit.run_pixels[0]} v {fit.run_pixels[1]} px{' (寬鬆判斷)' if fit.loose else ''}",
-        f"候選格距 {len(fit.candidates)} 個",
-    ]
-    if fit.on_line is not None and fit.residual is not None:
-        measured.append(
-            f"在線上 u {fit.on_line[0]:.0%} v {fit.on_line[1]:.0%}, "
-            f"均方根 u {fit.residual[0]:.2f} v {fit.residual[1]:.2f} px"
-        )
+    measured = [f"地圖露出 {fit.edges} 條邊"]
+    if fit.iou is not None:
+        measured.append(f"跟模型認的地圖重疊 {fit.iou:.3f}")
     if not isinstance(found := fit.found, Lattice):
         return f"{head}: {LATTICE_LINES[one.outcome]}; {', '.join(measured)}"
     corners = [
@@ -8081,12 +8065,7 @@ def _lattice_line(one: LatticeFrame) -> str:
         )
         for name, d in (("地圖", found.map), ("可建區", found.buildable))
     ]
-    return (
-        f"{head}: 格距 {found.period:.3f} px ({found.period_by}), "
-        f"第 0 條線 i {found.anchor_i} j {found.anchor_j}, "
-        f"紅線 i {found.red_i[0]}-{found.red_i[1]} j {found.red_j[0]}-{found.red_j[1]}; "
-        f"{', '.join(measured)}; {'; '.join(corners)}"
-    )
+    return f"{head}: 格距 {found.period:.3f} px; {', '.join(measured)}; {'; '.join(corners)}"
 
 
 def lattice_text(report: LatticeReport) -> str:

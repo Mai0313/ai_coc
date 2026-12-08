@@ -84,6 +84,7 @@ jobs:
             --version-file version_info.txt `
             --add-data "src/${{ github.event.repository.name }}/prompts;${{ github.event.repository.name }}/prompts" `
             --add-data "src/${{ github.event.repository.name }}/plans;${{ github.event.repository.name }}/plans" `
+            --add-data "src/${{ github.event.repository.name }}/weights;${{ github.event.repository.name }}/weights" `
             --copy-metadata ${{ github.event.repository.name }}
 
       - name: Create .zip

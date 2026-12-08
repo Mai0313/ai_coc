@@ -57,6 +57,7 @@ from ai_coc.ui.attack import (
     AttackRunner,
     onto_line,
     deploy_line,
+    deploy_candidates,
 )
 from ai_coc.ui.runner import GameRunner, ScreenRunner, SessionTakenError
 from ai_coc.ui.upkeep import UpkeepRunner
@@ -1590,19 +1591,16 @@ class DeploymentTests(unittest.TestCase):
             runner._deploy(b"")
         played.assert_not_called()
 
-    def test_the_flank_is_the_preset_bent_onto_the_boundary_where_it_reads(self) -> None:
+    def test_a_battle_with_no_lattice_plays_the_preset_flank_unbent(self) -> None:
         runner = self._runner()
-        bent = ((600, 120), (400, 260), (230, 390))
         with (
             patch.object(runner, "_clear_flank", side_effect=lambda frame, preset: frame),
-            patch.object(attack, "fitted_line", return_value=bent),
+            patch.object(runner, "_keep_opening"),
+            patch.object(attack, "read_field", return_value="no_model"),
         ):
-            assert runner._flank(b"battle", None)[0] == bent
-        with (
-            patch.object(runner, "_clear_flank", side_effect=lambda frame, preset: frame),
-            patch.object(attack, "fitted_line", return_value=None),
-        ):
-            assert runner._flank(b"battle", None)[0] == DEPLOY_LINES["top_left"]
+            flank, played = runner._flank(b"battle", plans.default_day())
+        assert flank == runner._preset == deploy_candidates(plans.default_day())[0]
+        assert played == plans.default_day()
 
     def _two_passes(
         self, runner: AttackRunner, anchors: tuple[tuple[int, int], ...]
@@ -1639,11 +1637,7 @@ class DeploymentTests(unittest.TestCase):
         """
         runner = self._runner()
         bent = ((300, 208), (24, 297), (42, 438))
-        with (
-            patch.object(runner, "_clear_flank", side_effect=lambda frame, preset: frame),
-            patch.object(attack, "fitted_line", return_value=bent),
-        ):
-            assert runner._flank(b"battle", None)[0] == bent
+        runner._preset = DEPLOY_LINES["top_left"]
         used, drops = self._two_passes(runner, bent)
         preset = deploy_line(LINE_POINTS, *attack.push_line(DEPLOY_LINES["top_left"], 0))
         assert used == preset

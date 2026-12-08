@@ -798,7 +798,7 @@ class ScreenPoint(BaseModel):
 # The home village map in tiles, and how far in from its edge the buildable
 # square starts: the default lawn's smooth checker begins on line 3 and ends on
 # line 47 of the fitted lattice on every frame of it looked at, and Wei's dark
-# floor's border runs along line 50 (`parsers.lattice` has the measurements).
+# floor's border runs along line 50.
 MAP_TILES = 50
 BUILD_INSET = 3
 # The map's four edges as `attack-plans` names them: A the top-left (j 0), B the
@@ -1244,20 +1244,18 @@ class PlannedTactic(BaseModel):
     # The card row the steps were worked out for; None on a frame with no row,
     # where nothing says how many cards or bottles a step would have.
     row: CardRow | None
-    # Whether the troops' flank was bent onto the red line read off this frame.
-    fitted: bool
     # How far the loop would drag the camera before its first drop were this
     # frame the battle's opening, down being positive; None where the village
     # will not measure, or the camera had already been dragged.
     drag: int | None
     steps: list[PlannedDrop]
-    # For a plan naming tiles: the lattice they were placed on, or why the
-    # frame gave none, in which case the steps are `plans.no_lattice`'s, as the
-    # loop plays it then.
+    # For a home village plan: the lattice the field model fitted on the frame,
+    # or why it gave none, in which case the steps are the plan's on the
+    # reference camera (`plans.on_screen`), as the loop plays it then.
     lattice: Lattice | None = None
     lattice_gap: LatticeGap | None = None
-    # The troop line laid by tile, None where the plan names none or the red
-    # line on its stretch would not read and the preset flank stands in.
+    # The troop line laid by tile, None where no lattice fitted, or no refused
+    # ground read on the plan's stretch and the preset flank stands in.
     tiles: TileFlank | None = None
 
 
@@ -4123,19 +4121,10 @@ class DonateOptions(BaseModel):
     rounds: int = 0
 
 
-# How the period was chosen: the red line alone, where no other period fits it
-# nearly as well and the lawn agrees; the lawn checker among several the line
-# fits as well; or the one of those whose runs span exactly the 46 tiles a
-# village built to the edge gives.
-LatticePeriodBy = Literal["alone", "checker", "span"]
-# How line 0 was placed along one direction: the red runs reaching lines 2 and
-# 48 fix it, otherwise the lawn's change across lines 3 and 47 decides, which
-# can be a tile or two out where the scenery draws no buildable square.
-LatticeAnchor = Literal["red_line", "lawn_edge"]
-# Why a frame gave no lattice: too little straight red line, no period the
-# line fits, several periods it fits with nothing on the frame to choose, or
-# runs spanning too few tiles to be a village's.
-LatticeGap = Literal["little_line", "no_period", "open_period", "short_line"]
+# Why a frame gave no lattice: the field model is not installed, the map shows
+# fewer than three of its edges (a whole pair among them), the fitted period is
+# off the far zoom, or the fitted map overlaps the model's poorly.
+LatticeGap = Literal["no_model", "no_edges", "off_scale", "poor_fit"]
 
 
 class MapDiamond(BaseModel):
@@ -4150,7 +4139,7 @@ class MapDiamond(BaseModel):
 
 
 class Lattice(BaseModel):
-    """The home village's tile lattice fitted on one battle frame (`parsers.lattice.read_lattice`).
+    """The home village's tile lattice fitted on one battle frame (`parsers.ground.fit_lattice`).
 
     Lines run along `u = y - 0.75x` and `v = y + 0.75x`. Tile corner (i, j)
     sits at `u = u0 - i * period`, `v = v0 + j * period`: i counts from the
@@ -4164,12 +4153,6 @@ class Lattice(BaseModel):
     period: float
     u0: float
     v0: float
-    period_by: LatticePeriodBy
-    anchor_i: LatticeAnchor
-    anchor_j: LatticeAnchor
-    # The outermost lines the red line's straight runs lie on, each way.
-    red_i: tuple[int, int]
-    red_j: tuple[int, int]
 
     def at(self, i: float, j: float) -> tuple[float, float]:
         """Tile corner (i, j) on screen; fractions land inside a tile."""
@@ -4209,38 +4192,25 @@ class Lattice(BaseModel):
         return self.diamond(BUILD_INSET, MAP_TILES - BUILD_INSET)
 
 
-class LatticeCandidate(BaseModel):
-    """One period the red line fits, as the lattice fit weighed it."""
-
-    model_config = ConfigDict(frozen=True)
-
-    period: float
-    # How sharply the run pixels pile up at multiples of the period, both directions added, 0 to 2.
-    comb: float
-    # The share of run pixels outside the 46-tile window holding most of them, the worse direction.
-    lost: float
-    # How many lines the runs kept span along u (i) and along v (j).
-    spans: tuple[int, int]
-    # How strongly the lawn alternates cell by cell on it; None for a candidate
-    # too far below the best comb, or losing too many pixels, to be weighed.
-    checker: float | None
-
-
 class LatticeFit(BaseModel):
-    """Fitting the lattice on one frame: what it found, and what it measured on the way (`parsers.lattice.fit_lattice`)."""
+    """Fitting the lattice on one frame: what it found, and what it measured on the way (`parsers.ground.fit_lattice`)."""
 
     found: Lattice | LatticeGap
-    # The looser stroke test took the colour test's place.
-    loose: bool
-    # Stroke pixels on a straight run along u and along v.
-    run_pixels: tuple[int, int]
-    candidates: list[LatticeCandidate] = []
-    # For the period taken, along u and along v: the share of every run pixel
-    # within 1.5 px of a line, and those pixels' RMS distance to it in px.
-    on_line: tuple[float, float] | None = None
-    residual: tuple[float, float] | None = None
-    # How many places for line 0 the red runs left along i and along j; one is `red_line`.
-    offsets: tuple[int, int] | None = None
+    # How many of the map's four edges the model's map showed.
+    edges: int = 0
+    # How well the fitted map overlaps the model's, 0 to 1; None where no map was fitted.
+    iou: float | None = None
+
+
+class FieldLabels(BaseModel):
+    """What coc-vision wrote beside the field model: the planes it answers, by name, and the picture it takes."""
+
+    model_config = TOLERANT
+
+    task: str
+    channels: list[str]
+    # Height and width.
+    image_size: tuple[int, int]
 
 
 # `night`: a frame its folder's `worlds.tsv` files under the builder base, not
@@ -4268,18 +4238,19 @@ class LatticeReport(BaseModel):
 
 
 class TileFlank(BaseModel):
-    """A tile plan's troop line on one battle: straight along its edge, just outside the red line read there.
+    """A plan's troop line on one battle: straight along its edge, just outside the ground the game refuses there.
 
-    Depths count tiles in from the map's edge on that side: `red` is the
-    outermost red line on the plan's stretch, `depth` the line the troops go
-    on. Between the map's edge and the red line is ground a drop is taken on.
+    Depths count tiles in from the map's edge on that side: `refused` is the
+    outermost refused ground the field model read on the plan's stretch,
+    `depth` the line the troops go on. Between the map's edge and the refused
+    ground is ground a drop is taken on.
     """
 
     model_config = ConfigDict(frozen=True)
 
     lattice: Lattice
     span: TileSpan
-    red: int
+    refused: float
     depth: float
 
     def at(self, depth: float, along: float) -> tuple[float, float]:
@@ -4287,13 +4258,13 @@ class TileFlank(BaseModel):
         return self.lattice.at(*side_tile(self.span.side, depth, along))
 
     def band(self) -> list[tuple[float, float]]:
-        """The ground between the map's edge and the red line over the plan's stretch, as four corners on screen."""
+        """The ground between the map's edge and the refused ground over the plan's stretch, as four corners on screen."""
         start, end = self.span.start, self.span.end
         return [
             self.at(0, start),
             self.at(0, end),
-            self.at(self.red, end),
-            self.at(self.red, start),
+            self.at(self.refused, end),
+            self.at(self.refused, start),
         ]
 
 
@@ -4348,6 +4319,9 @@ class DrawReport(BaseModel):
     # None with a grid asked for is a frame whose red line would not read.
     grid: BaseGrid | None = None
     tactic: PlannedTactic | None = None
+    # A plan naming tiles is drawn on the lattice the field model fitted, in
+    # the grid's place; a plan in screen points keeps the grid it is named on.
+    on_lattice: bool = False
     lattice: Lattice | None = None
     lattice_gap: LatticeGap | None = None
 

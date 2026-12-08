@@ -22,10 +22,12 @@ from pydantic import Field, PrivateAttr
 
 from ai_coc import plans
 from ai_coc.models import (
+    MAP_TILES,
     World,
     CardRow,
     Lattice,
     IdleRole,
+    TileSpan,
     BattleRow,
     LootOffer,
     NightPlan,
@@ -83,19 +85,16 @@ from ai_coc.parsers.scout import (
     searching_opponent,
 )
 from ai_coc.parsers.world import current_world
-from ai_coc.parsers.lattice import read_lattice, outermost_red
-from ai_coc.parsers.boundary import (
-    PLAYFIELD,
-    DEPLOY_BOUND,
-    VILLAGE_CENTRE,
-    fitted_line,
-    village_box,
-)
+from ai_coc.parsers.ground import refused_depth
+from ai_coc.adapters.ground import read_field
+from ai_coc.parsers.boundary import PLAYFIELD, DEPLOY_BOUND, VILLAGE_CENTRE, village_box
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from ai_coc.models import LatticeGap
+    import numpy as np
+
+    from ai_coc.models import MapSide, LatticeGap
 
 logger = logging.getLogger(__name__)
 
@@ -844,9 +843,9 @@ def deploy_candidates(
     return ([line] if line else []) + [DEPLOY_LINES[side] for side in sides]
 
 
-# The furthest out a tile plan's troop line goes: half a tile in from the map's
-# edge, so a line pushed out, or one beside a red line on the edge's own next
-# line, still lies on the map rather than on its border.
+# The furthest out a troop line laid by tile goes: half a tile in from the map's
+# edge, so a line pushed out, or one beside refused ground on the edge's own
+# next line, still lies on the map rather than on its border.
 EDGE_INSET = 0.5
 # How finely a tile line is walked when it is cut to the part of it clear of the UI.
 TILE_SAMPLE = 0.25
@@ -868,14 +867,15 @@ def plan_point(
     return x + panned[0], y + panned[1]
 
 
-def read_tiles(frame: bytes, plan: AttackPlan | NightPlan | None) -> Lattice | LatticeGap | None:
-    """The lattice a plan naming tiles is placed on, or why this frame gives none; None for a plan naming no tile."""
-    if not isinstance(plan, AttackPlan) or not plan.tiled:
-        return None
-    fitted = read_lattice(frame)
-    if not isinstance(fitted, Lattice):
-        logger.warning("The plan names tiles and this battle's lattice will not fit (%s)", fitted)
-    return fitted
+def screen_span(line: tuple[tuple[int, int], ...], lattice: Lattice) -> TileSpan:
+    """The stretch of the map's edge a line drawn on screen runs beside: the edge nearest its middle, between its two ends."""
+    ends = [lattice.tile_of(*point) for point in (line[0], line[-1])]
+    i = (ends[0][0] + ends[1][0]) / 2
+    j = (ends[0][1] + ends[1][1]) / 2
+    gaps: dict[MapSide, float] = {"A": j, "B": MAP_TILES - i, "C": i, "D": MAP_TILES - j}
+    side = min(gaps, key=gaps.__getitem__)
+    along = [min(max(end[0] if side in "AD" else end[1], 0), MAP_TILES) for end in ends]
+    return TileSpan(side=side, start=round(along[0], 2), end=round(along[1], 2))
 
 
 def tile_line(tiles: TileFlank, pushed: int = 0) -> tuple[tuple[int, int], tuple[int, int]] | None:
@@ -900,34 +900,34 @@ def tile_line(tiles: TileFlank, pushed: int = 0) -> tuple[tuple[int, int], tuple
     return (best[0], best[-1]) if len(best) >= 2 else None
 
 
-def troop_tiles(frame: bytes, lattice: Lattice, plan: AttackPlan) -> TileFlank | None:
-    """A tile plan's troop line on this frame: straight along its edge, on the line just outside the red line on its stretch.
+def troop_tiles(no_deploy: np.ndarray, lattice: Lattice, span: TileSpan) -> TileFlank | None:
+    """The troop line on this battle: straight along a stretch of the map's edge, one line outside the ground the game refuses there.
 
-    The red line's outermost line there is read off the frame; the troops go
-    one line further out, never past `EDGE_INSET` from the map's edge. None
-    where the plan names its line in screen points, or the red line on the
-    stretch will not read and the plan's preset flank has to stand in.
+    The outermost refused ground on the stretch is the field model's
+    (`parsers.ground.refused_depth`); the troops go on the whole line outside
+    it, never past `EDGE_INSET` from the map's edge. None where no refused
+    ground reads on the stretch or the stretch lies under the UI, and the
+    plan's preset flank stands in.
     """
-    if (span := plan.tile_span) is None:
-        return None
-    red = outermost_red(frame, lattice, span)
-    if red is None:
+    refused = refused_depth(no_deploy, lattice, span)
+    if refused is None:
         logger.warning(
-            "No red line reads along side %s from %s to %s; the troops take the %s flank",
-            span.side, span.start, span.end, plan.deploy_from,
+            "No refused ground reads along side %s from %s to %s; the troops take the preset flank",
+            span.side, span.start, span.end,
         )  # fmt: skip
         return None
-    tiles = TileFlank(lattice=lattice, span=span, red=red, depth=max(red - 1, EDGE_INSET))
+    depth = max(round(refused) - 1, EDGE_INSET)
+    tiles = TileFlank(lattice=lattice, span=span, refused=refused, depth=depth)
     if (ends := tile_line(tiles)) is None:
         logger.warning(
-            "Side %s from %s to %s lies under the UI; the troops take the %s flank",
-            span.side, span.start, span.end, plan.deploy_from,
+            "Side %s from %s to %s lies under the UI; the troops take the preset flank",
+            span.side, span.start, span.end,
         )  # fmt: skip
         return None
     logger.info(
-        "Troops along side %s from %s to %s: the red line reaches %d tile(s) in from the edge, "
-        "the line goes %s in, at %s to %s",
-        span.side, span.start, span.end, red, tiles.depth, *ends,
+        "Troops along side %s from %s to %s: the refused ground starts %s tile(s) in from the "
+        "edge, the line goes %s in, at %s to %s",
+        span.side, span.start, span.end, refused, tiles.depth, *ends,
     )  # fmt: skip
     return tiles
 
@@ -1189,37 +1189,38 @@ def planned_drops(
     before it took.
     """
     centre = (SCREEN_CENTRE[0] + panned[0], SCREEN_CENTRE[1] + panned[1])
-    preset = deploy_candidates(plan)[0]
-    lattice = read_tiles(frame, plan)
-    if isinstance(lattice, str):
-        plan = plans.no_lattice()
-    tiles = (
-        troop_tiles(frame, lattice, plan)
-        if isinstance(lattice, Lattice) and isinstance(plan, AttackPlan)
-        else None
+    screen = plans.on_screen(plan) if isinstance(plan, AttackPlan) else plan
+    preset = deploy_candidates(screen)[0]
+    anchors = flank = _shifted(preset, panned)
+    lattice: Lattice | None = None
+    gap: LatticeGap | None = None
+    tiles: TileFlank | None = None
+    if isinstance(plan, AttackPlan):
+        field = read_field(frame)
+        if isinstance(field, str):
+            gap, plan = field, screen
+        else:
+            lattice, no_deploy = field
+            tiles = troop_tiles(no_deploy, lattice, plan.tile_span or screen_span(flank, lattice))
+            if tiles is not None:
+                anchors = tile_line(tiles) or flank
+    line = (
+        deploy_line(LINE_POINTS, *anchors)
+        if tiles is not None
+        else deploy_line(LINE_POINTS, *push_line(anchors, 0, centre))
     )
-    flank = _shifted(deploy_candidates(plan)[0], panned)
-    if tiles is not None and (ends := tile_line(tiles)) is not None:
-        anchors: tuple[tuple[int, int], ...] = ends
-        line = deploy_line(LINE_POINTS, *anchors)
-    else:
-        anchors = fitted_line(frame, flank[0], flank[1], centre=centre) or flank
-        line = deploy_line(LINE_POINTS, *push_line(anchors, 0, centre))
     box = village_box(frame)
     below = sum(y for _, y in preset) / len(preset) > SCREEN_CENTRE[1]
     row, steps = (
         _night_steps(plan, frame, anchors, line, panned)
         if isinstance(plan, NightPlan)
-        else _day_steps(
-            plan, frame, line, panned, lattice if isinstance(lattice, Lattice) else None
-        )
+        else _day_steps(plan, frame, line, panned, lattice)
     )
     return PlannedTactic(
         row=row,
-        lattice=lattice if isinstance(lattice, Lattice) else None,
-        lattice_gap=lattice if isinstance(lattice, str) else None,
+        lattice=lattice,
+        lattice_gap=gap,
         tiles=tiles,
-        fitted=tiles is None and anchors is not flank,
         # `_clear_flank`'s own arithmetic, which a camera already dragged has had.
         drag=None
         if box is None or panned != (0, 0)
@@ -1603,8 +1604,8 @@ class AttackRunner(ScreenRunner):
     # The flank `_line` was drawn along, which those two move to `_preset`, so a
     # later reading in the same battle starts from where an earlier one ended.
     _anchors: tuple[tuple[int, int], ...] = PrivateAttr(default=())
-    # This battle's tile lattice, for a plan naming tiles, and the troop line
-    # laid by tile, which `_troop_line` pushes out a tile at a time.
+    # This battle's tile lattice off the field model, and the troop line laid
+    # by tile, which `_troop_line` pushes out a tile at a time.
     _lattice: Lattice | None = PrivateAttr(default=None)
     _tiles: TileFlank | None = PrivateAttr(default=None)
     # What this village's storages hold when full, read off their own tooltips
@@ -2341,15 +2342,19 @@ class AttackRunner(ScreenRunner):
     def _flank[Plan: (AttackPlan, NightPlan)](
         self, battle: bytes, plan: Plan
     ) -> tuple[tuple[tuple[int, int], ...], Plan | AttackPlan]:
-        """The line to deploy along, and the plan to play along it: what the plan drew, bent onto the boundary.
+        """The line to deploy along, and the plan to play along it.
 
-        **A plan naming tiles is placed on this battle's own lattice**, read off
-        the frame the camera stands on for the first drop, and its troops go on
-        the straight line `troop_tiles` lays outside the red line, which nothing
-        bends. A frame that fits no lattice plays `plans.no_lattice` instead,
-        written in screen points, and one whose red line will not read on the
-        plan's stretch lays the troops along the plan's preset flank, bent as
-        below; both say why in the log.
+        **A home village plan is laid on this battle's own lattice.** The field
+        model reads the frame the camera stands on for the first drop: its
+        lattice places every tile the plan names, and its refused ground places
+        the troops, on the straight line `troop_tiles` lays one line outside it
+        along the plan's stretch of the map's edge, which is the plan's
+        `tile_span`, or for a plan drawn in screen points the edge its line runs
+        beside (`screen_span`). A frame that gives no lattice plays the plan on
+        the reference camera (`plans.on_screen`), and a stretch where no refused
+        ground reads lays the troops along the plan's preset flank; both say why
+        in the log. The builder base, which the model does not read, plays its
+        preset flank.
 
         **Nothing is probed first, and that is deliberate.** This used to drop
         three troops at the ends and middle of a candidate line and ask whether
@@ -2358,36 +2363,36 @@ class AttackRunner(ScreenRunner):
         defences, before the army that was meant to cover them exists — and it
         was paid on every battle, whether or not the line was ever in doubt.
 
-        What is left is the two things that cost nothing: the camera is dragged
-        clear of the card row when the flank needs the room, and the line is bent
-        onto the deployment boundary the game itself draws. Where that boundary
-        cannot be read the preset stands as it is. A line the village has grown
-        over is then answered by `_spread_troops`, which pushes it out when a
-        whole pass drains nothing — the same backstop that was always underneath
-        the probing, now carrying it alone — and a bent line that takes nothing,
-        or refuses the heroes, goes back to this preset first.
+        What is left costs nothing: the camera is dragged clear of the card row
+        when the flank needs the room. A line the village has grown over is then
+        answered by `_spread_troops`, which pushes it out when a whole pass
+        drains nothing — the same backstop that was always underneath the
+        probing, now carrying it alone.
         """
-        preset = deploy_candidates(plan)[0]
-        battle = self._clear_flank(battle, preset)
+        screen = plans.on_screen(plan) if isinstance(plan, AttackPlan) else plan
+        battle = self._clear_flank(battle, deploy_candidates(screen)[0])
         self._keep_opening(battle)
-        played: Plan | AttackPlan = plan
         self._lattice = self._tiles = None
-        fitted = read_tiles(battle, plan)
-        if isinstance(fitted, str):
-            logger.info("Playing the screen-point plan instead")
-            played = self._played = plans.no_lattice()
-            preset = deploy_candidates(played)[0]
-        elif fitted is not None and isinstance(played, AttackPlan):
-            self._lattice = fitted
-            self._tiles = troop_tiles(battle, fitted, played)
-        flank = self._onscreen(preset)
-        self._preset = flank
+        flank = self._preset = self._onscreen(deploy_candidates(screen)[0])
+        if not isinstance(plan, AttackPlan):
+            return flank, plan
+        field = read_field(battle)
+        if isinstance(field, str):
+            logger.warning(
+                "No lattice off this battle (%s); the plan plays on the reference camera", field
+            )
+            self._played = screen
+            return flank, screen
+        self._lattice, no_deploy = field
+        self._tiles = troop_tiles(
+            no_deploy, self._lattice, plan.tile_span or screen_span(flank, self._lattice)
+        )
         if self._tiles is not None and (ends := tile_line(self._tiles)) is not None:
             # Its own preset, so a line that takes nothing is pushed a tile out
-            # rather than sent back to a flank (`_spread_troops`).
+            # (`_troop_line`).
             self._preset = ends
-            return ends, played
-        return fitted_line(battle, flank[0], flank[1], centre=self._middle) or flank, played
+            return ends, plan
+        return flank, plan
 
     def _keep_opening(self, frame: bytes) -> None:
         """Keep the frame the first drop follows, recorded or not, and say how far the camera stood off.
@@ -2980,9 +2985,9 @@ class AttackRunner(ScreenRunner):
         # rest of the 30 s every round, 14 s when the plan came back in 12. This
         # used to say nothing could be placed then, from a run with no key.
         battle = self._look("battle")
-        # `_flank` bends the plan's own line onto the boundary the game draws,
-        # or lays a tile plan's on the lattice, and hands back the plan to play
-        # along it: `plans.no_lattice` where the lattice would not fit.
+        # `_flank` lays the troop line on this battle's lattice and hands back
+        # the plan to play along it: the plan on the reference camera where the
+        # lattice would not fit.
         anchors, plan = self._flank(battle, plan)
         # **Which one-off card holds the siege machine is the plan's own answer,
         # and it used to be arithmetic.** Nothing on the row separates a machine

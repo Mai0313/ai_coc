@@ -1,11 +1,13 @@
-"""Plans that name tiles: the plan file, the red line along one side, the troop line laid by tile, and the UI a drop is kept off."""
+"""Home village plans on each battle's own lattice: the plan file, the refused ground along one side, the troop line laid by tile, and the UI a drop is kept off."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
+import functools
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 from pydantic import ValidationError
 
@@ -13,9 +15,11 @@ from ai_coc import plans, commands
 from ai_coc.ui import attack
 from ai_coc.models import (
     Lattice,
+    MapSide,
     FrameLog,
     TileSpan,
     AppConfig,
+    NightPlan,
     TileFlank,
     TilePoint,
     AttackPlan,
@@ -26,7 +30,9 @@ from ai_coc.models import (
     AttackOptions,
     DisplayTarget,
     LootThresholds,
+    side_tile,
 )
+from ai_coc.adapters import ground
 from ai_coc.ui.attack import (
     EDGE_INSET,
     LOOT_PANEL,
@@ -36,32 +42,36 @@ from ai_coc.ui.attack import (
     AttackRunner,
     tile_line,
     deploy_line,
+    screen_span,
     troop_tiles,
     planned_drops,
     clear_of_controls,
+    deploy_candidates,
 )
 from ai_coc.adapters.adb import AdbController
-from ai_coc.parsers.lattice import read_lattice, outermost_red
+from ai_coc.parsers.ground import HUD_BUTTONS, CARD_ROW_TOP, refused_depth
 
 FRAMES = Path(__file__).parent / "frames"
-# A village built to the edge, its red line on lines 2 and 48 both ways.
+# A village built to the edge: the ground the game refuses starts two tiles in on every side.
 RED = (FRAMES / "battle_red_scenery.png").read_bytes()
 DAY = (FRAMES / "battle_flat_reference.png").read_bytes()
 NIGHT = (FRAMES / "night_flat_reference.png").read_bytes()
 DAY_CAMERA = (0, 102)
+BOOST_ARMY = HUD_BUTTONS[1]
 
 
 def _written(name: str) -> AttackPlan:
-    """A shipped plan as its file names it, tiles and all, before `plans.on_screen`."""
+    """A shipped plan as its file names it."""
     return AttackPlan.model_validate_json((plans.PLAN_DIR / f"{name}.json").read_text("utf-8"))
 
 
 TOP_RIGHT = _written("dragon_balloon_top_right")
 
 
-def _lattice(png: bytes) -> Lattice:
-    found = read_lattice(png)
-    assert isinstance(found, Lattice), found
+@functools.cache
+def _field(png: bytes) -> tuple[Lattice, np.ndarray]:
+    found = ground.read_field(png)
+    assert not isinstance(found, str), found
     return found
 
 
@@ -96,18 +106,21 @@ class TestPlanFile:
             ("ability", 3), ("rage", 3), ("freeze", 11), ("rage", 12),
         ]  # fmt: skip
 
-    def test_a_plan_read_in_tiles_plays_in_screen_points_at_the_reference_camera(self) -> None:
-        """No battle fits a lattice any more; tiles turn into screen points as the plan is read (the user, 2026-12-01)."""
+    def test_a_plan_read_in_tiles_keeps_them_and_the_reference_camera_turns_them_into_points(
+        self,
+    ) -> None:
         plan = plans.resolve("valkyrie_haste_top_right")
+        assert plan == _written("valkyrie_haste_top_right")
         assert isinstance(plan, AttackPlan)
-        assert not plan.tiled
-        written = _written("valkyrie_haste_top_right")
-        assert len(plan.steps) == len(written.steps)
+        assert plan.tiled
+        screen = plans.on_screen(plan)
+        assert not screen.tiled
+        assert len(screen.steps) == len(plan.steps)
         # The troop line goes one tile in from the edge it names, B (50, 10) to (50, 30).
-        line = plan.acts("troops")[0].at
+        line = screen.acts("troops")[0].at
         assert [p.pixels() for p in line if isinstance(p, ScreenPoint)] == [(921, 40), (1190, 242)]
         # The siege's top corner is above the screen until the loop drags the camera down.
-        siege = plan.acts("siege")[0].at[0]
+        siege = screen.acts("siege")[0].at[0]
         assert isinstance(siege, ScreenPoint)
         assert siege.y_pct < 0
 
@@ -122,15 +135,14 @@ class TestPlanFile:
         # The third row follows the second by 3 s (the user, 2026-12-01: a little sooner than 5).
         assert [at for act, at in _clock(plan) if act == "haste"] == [0, 5, 8]
 
-    def test_a_shipped_name_is_a_file_and_the_screen_plan_names_no_tile(self) -> None:
-        """No name stands for another file; a battle with no lattice needs a plan in screen points."""
+    def test_a_shipped_name_is_a_file_and_the_default_plan_names_no_tile(self) -> None:
         assert "flat" not in plans.NAMES
         assert {"day_flat", "dragon_balloon_top_right", "night_flat"} <= set(plans.NAMES)
-        assert plans.default_day() == plans.no_lattice() == plans.resolve("day_flat.json")
+        assert plans.default_day() == plans.resolve("day_flat.json")
         assert plans.default_night() == plans.resolve("night_flat")
         assert plans.default_day() != TOP_RIGHT
-        assert not plans.no_lattice().tiled
-        assert plans.no_lattice().tile_span is None
+        assert not plans.default_day().tiled
+        assert plans.default_day().tile_span is None
 
     @pytest.mark.parametrize(
         "at",
@@ -170,7 +182,7 @@ class TestPlanFile:
         chosen = commands._chosen_plans(
             AttackOptions(plan="dragon_balloon_top_right"), AppConfig()
         )
-        assert (chosen.plan, chosen.world) == (plans.on_screen(TOP_RIGHT), "day")
+        assert (chosen.plan, chosen.world) == (TOP_RIGHT, "day")
 
     def test_a_name_is_read_with_or_without_json_and_a_path_when_no_name_fits(
         self, tmp_path: Path
@@ -178,7 +190,7 @@ class TestPlanFile:
         assert plans.resolve("night_flat") == plans.resolve("night_flat.json")
         written = tmp_path / "mine.json"
         written.write_text(TOP_RIGHT.model_dump_json(), encoding="utf-8")
-        assert plans.resolve(str(written)) == plans.on_screen(TOP_RIGHT)
+        assert plans.resolve(str(written)) == TOP_RIGHT
         with pytest.raises(FileNotFoundError, match="night_flat"):
             plans.resolve("nothing_here")
         assert plans.is_ai("ai")
@@ -186,27 +198,50 @@ class TestPlanFile:
         assert not plans.is_ai("night_flat")
 
 
-class TestSideRed:
-    def test_a_village_built_to_the_edge_reads_its_red_line_two_tiles_in(self) -> None:
-        lattice = _lattice(RED)
+class TestRefusedGround:
+    def test_a_village_built_to_the_edge_is_refused_from_two_tiles_in(self) -> None:
+        lattice, no_deploy = _field(RED)
         for side in ("A", "B"):
-            assert outermost_red(RED, lattice, TileSpan(side=side, start=4, end=20)) == 2
+            assert refused_depth(no_deploy, lattice, TileSpan(side=side, start=4, end=20)) == 2
 
-    def test_no_red_line_on_the_stretch_says_so(self) -> None:
-        result = (FRAMES / "battle_result.png").read_bytes()
-        assert outermost_red(result, _lattice(RED), TileSpan(side="B", start=4, end=20)) is None
+    def test_a_stretch_with_no_refused_ground_says_so(self) -> None:
+        lattice, no_deploy = _field(RED)
+        empty = np.zeros_like(no_deploy)
+        assert refused_depth(empty, lattice, TileSpan(side="B", start=4, end=20)) is None
+
+    @pytest.mark.parametrize(
+        ("hidden", "side"),
+        [((0, CARD_ROW_TOP, 1600, 900), "D"), (BOOST_ARMY, "C")],
+        ids=["card_row", "boost_button"],
+    )
+    def test_refused_ground_the_ui_hides_counts_for_nothing(
+        self, hidden: tuple[int, int, int, int], side: MapSide
+    ) -> None:
+        """The model leaves the buttons out of its refused ground while they are drawn, so ground under them is not read either way."""
+        lattice, no_deploy = _field(RED)
+        h, w = no_deploy.shape
+        left, top, right, bottom = hidden
+        refused = np.zeros_like(no_deploy)
+        refused[
+            int(np.ceil(top * h / 900)) : int(bottom * h / 900),
+            int(np.ceil(left * w / 1600)) : int(right * w / 1600),
+        ] = 1
+        walked = (lattice.at(*side_tile(side, d, a)) for d in range(26) for a in range(10, 41))
+        assert any(left < x < right and top < y < bottom for x, y in walked)
+        assert refused_depth(refused, lattice, TileSpan(side=side, start=10, end=40)) is None
 
 
 class TestTroopLine:
     def _tiles(self) -> TileFlank:
-        assert isinstance(TOP_RIGHT, AttackPlan)
-        tiles = troop_tiles(RED, _lattice(RED), TOP_RIGHT)
+        lattice, no_deploy = _field(RED)
+        assert TOP_RIGHT.tile_span is not None
+        tiles = troop_tiles(no_deploy, lattice, TOP_RIGHT.tile_span)
         assert tiles is not None
         return tiles
 
-    def test_the_line_lies_straight_on_the_line_just_outside_the_red_line(self) -> None:
+    def test_the_line_lies_straight_one_line_outside_the_refused_ground(self) -> None:
         tiles = self._tiles()
-        assert (tiles.red, tiles.depth) == (2, 1)
+        assert (tiles.refused, tiles.depth) == (2, 1)
         ends = tile_line(tiles)
         assert ends is not None
         for x, y in deploy_line(LINE_POINTS, *ends):
@@ -215,7 +250,7 @@ class TestTroopLine:
             assert 4 - 0.1 <= j <= 20 + 0.1
 
     def test_the_end_above_the_screen_is_cut_off_not_pulled_in(self) -> None:
-        """This camera puts the map's top corner 58 px above the screen, so j4 on line 49 is off it."""
+        """This camera puts the map's top corner about 60 px above the screen, so j4 on line 49 is off it."""
         tiles = self._tiles()
         ends = tile_line(tiles)
         assert ends is not None
@@ -233,11 +268,18 @@ class TestTroopLine:
                 i, _ = tiles.lattice.tile_of(*end)
                 assert i <= 50 - EDGE_INSET + 0.1
 
-    def test_the_band_runs_from_the_map_edge_to_the_red_line(self) -> None:
+    def test_the_band_runs_from_the_map_edge_to_the_refused_ground(self) -> None:
         tiles = self._tiles()
         corners = [tiles.lattice.tile_of(*corner) for corner in tiles.band()]
         assert [round(i) for i, _ in corners] == [50, 50, 48, 48]
         assert [round(j) for _, j in corners] == [4, 20, 20, 4]
+
+    def test_a_line_drawn_on_screen_runs_beside_the_edge_nearest_its_middle(self) -> None:
+        lattice = Lattice(period=20, u0=336, v0=530)
+        ends = tuple((round(x), round(y)) for x, y in (lattice.at(10, 1.5), lattice.at(30, 2.5)))
+        span = screen_span(ends, lattice)
+        assert span.side == "A"
+        assert (span.start, span.end) == pytest.approx((10, 30), abs=0.1)
 
 
 class TestDropField:
@@ -255,57 +297,64 @@ class TestDropField:
         assert clear_of_controls((800, 680)) == (800, 680)
 
 
-def _runner() -> AttackRunner:
+def _runner(plan: AttackPlan | NightPlan = TOP_RIGHT) -> AttackRunner:
     return AttackRunner(
         adb=AdbController(endpoint=AdbEndpoint(port=16384)),
         display=DisplayTarget(logical_id="1", physical_id="2"),
-        world="day",
+        world="night" if isinstance(plan, NightPlan) else "day",
         thresholds=LootThresholds(),
-        plan=TOP_RIGHT,
+        plan=plan,
     )
 
 
-class TestFallbacks:
-    def _flank(
-        self, frame: bytes, panned: tuple[int, int] = (0, 0)
-    ) -> tuple[AttackRunner, tuple[tuple[tuple[int, int], ...], AttackPlan]]:
-        runner = _runner()
-        runner._panned = panned
-        with (
-            patch.object(AttackRunner, "_clear_flank", lambda _self, shot, _preset: shot),
-            patch.object(AttackRunner, "_keep_opening"),
-        ):
-            return runner, runner._flank(frame, TOP_RIGHT)
+def _flank[Plan: (AttackPlan, NightPlan)](
+    frame: bytes, plan: Plan, panned: tuple[int, int] = (0, 0)
+) -> tuple[AttackRunner, tuple[tuple[tuple[int, int], ...], Plan | AttackPlan]]:
+    runner = _runner(plan)
+    runner._panned = panned
+    with (
+        patch.object(AttackRunner, "_clear_flank", lambda _self, shot, _preset: shot),
+        patch.object(AttackRunner, "_keep_opening"),
+    ):
+        return runner, runner._flank(frame, plan)
 
-    def test_a_frame_with_no_lattice_plays_and_draws_the_flat_plan(self) -> None:
-        assert not isinstance(read_lattice(NIGHT), Lattice)
-        runner, (_, played) = self._flank(NIGHT)
-        assert played == plans.no_lattice()
-        assert runner.played == plans.no_lattice()
+
+class TestFlank:
+    def test_a_frame_with_no_lattice_plays_and_draws_the_plan_on_the_reference_camera(
+        self,
+    ) -> None:
+        assert ground.read_field(NIGHT) == "off_scale"
+        runner, (anchors, played) = _flank(NIGHT, TOP_RIGHT)
+        assert played == runner.played == plans.on_screen(TOP_RIGHT)
+        assert anchors == runner._preset == deploy_candidates(played)[0]
+        assert (runner._lattice, runner._tiles) == (None, None)
         tactic = planned_drops(TOP_RIGHT, NIGHT)
-        assert tactic.lattice_gap is not None
-        assert tactic.steps == planned_drops(plans.no_lattice(), NIGHT).steps
+        assert tactic.lattice_gap == "off_scale"
+        assert tactic.steps == planned_drops(plans.on_screen(TOP_RIGHT), NIGHT).steps
 
-    def test_a_stretch_whose_red_line_will_not_read_takes_the_plans_preset_flank(self) -> None:
-        """Bent onto the red line as any preset is, while the spells still land by tile."""
-        preset = AttackPlan(
-            deploy_from="top_right",
-            steps=[AttackStep(act="troops", who="unknown", at=[], seconds=0)],
-        )
-        with patch.object(attack, "outermost_red", return_value=None):
+    def test_without_the_model_installed_every_frame_says_so(self, tmp_path: Path) -> None:
+        assert ground.GroundModel.load(tmp_path) is None
+        with patch.object(ground, "ground_model", return_value=None):
+            assert ground.read_field(DAY) == "no_model"
+            assert ground.fit_field(DAY).found == "no_model"
+            assert planned_drops(TOP_RIGHT, DAY, DAY_CAMERA).lattice_gap == "no_model"
+
+    def test_a_stretch_where_no_refused_ground_reads_takes_the_plans_preset_flank(self) -> None:
+        """The plan's own line on the reference camera, unbent, while the spells still land by tile."""
+        with patch.object(attack, "refused_depth", return_value=None):
             tactic = planned_drops(TOP_RIGHT, DAY, DAY_CAMERA)
-            runner, (_, played) = self._flank(DAY, DAY_CAMERA)
+            expected = planned_drops(plans.on_screen(TOP_RIGHT), DAY, DAY_CAMERA)
+            runner, (anchors, played) = _flank(DAY, TOP_RIGHT, DAY_CAMERA)
         assert (tactic.lattice is not None, tactic.tiles) == (True, None)
         troops = next(step for step in tactic.steps if step.act == "troops")
-        expected = next(step for step in planned_drops(preset, DAY, DAY_CAMERA).steps)
-        assert troops.lines == expected.lines
+        assert troops.lines == next(step for step in expected.steps if step.act == "troops").lines
         assert played == TOP_RIGHT
         assert (runner._tiles, runner._lattice) == (None, tactic.lattice)
-        start, end = attack.DEPLOY_LINES["top_right"]
-        assert runner._preset == ((start[0], start[1] + 102), (end[0], end[1] + 102))
+        preset = deploy_candidates(plans.on_screen(TOP_RIGHT))[0]
+        assert anchors == runner._preset == tuple((x, y + 102) for x, y in preset)
 
     def test_a_tile_line_that_takes_nothing_is_pushed_a_tile_out(self) -> None:
-        runner, (anchors, _) = self._flank(RED)
+        runner, (anchors, _) = _flank(RED, TOP_RIGHT)
         assert runner._tiles is not None
         assert anchors == runner._preset
         lattice = runner._tiles.lattice
@@ -314,20 +363,45 @@ class TestFallbacks:
         assert all(i == pytest.approx(49, abs=0.1) for i in first)
         assert all(i == pytest.approx(50 - EDGE_INSET, abs=0.1) for i in pushed)
 
+    def test_a_screen_point_plan_lays_its_troops_beside_the_edge_its_line_runs_along(self) -> None:
+        flat = plans.default_day()
+        runner, (anchors, played) = _flank(DAY, flat, DAY_CAMERA)
+        assert played == flat
+        assert runner._tiles is not None
+        assert runner._tiles.span.side == "A"
+        assert anchors == runner._preset == tile_line(runner._tiles)
+
+    def test_the_builder_base_plays_its_preset_flank_without_reading_the_frame(self) -> None:
+        night = plans.default_night()
+        with patch.object(attack, "read_field", side_effect=AssertionError("read")):
+            runner, (anchors, played) = _flank(NIGHT, night)
+        assert played == night
+        assert anchors == runner._preset == deploy_candidates(night)[0]
+
 
 class TestPicture:
-    def test_a_tile_plan_is_drawn_as_the_screen_points_a_battle_plays(
-        self, tmp_path: Path
-    ) -> None:
-        """What `draw` shows is what runs: the plan's screen points, not a fit of this frame's lattice."""
+    def test_a_tile_plan_is_drawn_on_this_frames_lattice(self, tmp_path: Path) -> None:
         report = commands.draw(
             DrawOptions(png=FRAMES / "battle_red_scenery.png", plan="dragon_balloon_top_right"),
             FrameLog(directory=tmp_path / "own" / "frames"),
         )
         assert report.tactic is not None
-        assert report.tactic.tiles is None
-        assert report.tactic.lattice is None
-        assert "day_flat" not in commands.draw_text(report)
+        assert report.tactic.tiles is not None
+        assert (report.on_lattice, report.grid) == (True, None)
+        assert "綠色帶" in commands.draw_text(report)
+
+    def test_a_screen_point_plan_keeps_the_grid_it_is_named_on(self, tmp_path: Path) -> None:
+        report = commands.draw(
+            DrawOptions(
+                png=FRAMES / "battle_flat_reference.png", camera=DAY_CAMERA, plan="day_flat"
+            ),
+            FrameLog(directory=tmp_path / "own" / "frames"),
+        )
+        assert report.tactic is not None
+        assert report.tactic.tiles is not None
+        assert not report.on_lattice
+        assert report.grid is not None
+        assert "綠色帶" not in commands.draw_text(report)
 
 
 class TestHaste:
