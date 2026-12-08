@@ -34,8 +34,10 @@ repos:
         # already over the limit before this line existed: the hook only sees
         # files that are staged when it runs, so anyone running it before
         # `git add` slipped one through without noticing. An exclusion that says
-        # so beats a rule everyone quietly steps over.
-        exclude: poetry.lock|uv.lock|^tests/frames/
+        # so beats a rule everyone quietly steps over. `src/ai_coc/weights/`
+        # is coc-vision's field model, committed so it versions with the code
+        # that reads its output.
+        exclude: poetry.lock|uv.lock|^tests/frames/|^src/ai_coc/weights/
       - id: check-ast
       - id: check-yaml
         exclude: mkdocs.yml

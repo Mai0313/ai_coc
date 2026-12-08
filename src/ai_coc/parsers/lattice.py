@@ -24,9 +24,15 @@ lawn's change across lines 3 and 47 decides. The 44-in-50 layout is the game's
 dark floor's border runs along line 50); the game's own data states the slope
 (0.7508 in `background_gamearea.sc`) but not the tile count.
 
-A frame that leaves the period open names why (`LatticeGap`) rather than guess. The
+A frame that leaves the period open names why (`RedLatticeGap`) rather than guess. The
 builder base is not read: its tiles are smaller, its red zone a wash rather
 than a stroke and its map another size.
+
+**This fit is an offline labeller and nothing else.** `ai_coc lattice` runs it
+over stored frames for coc-vision, because a retrain after a game update needs
+labels that do not come from the field model itself. No loop reads it: battles
+and `draw` take the field model's lattice (`parsers.ground`), and wiring this
+back into one would put the red line's misreads back into the attack.
 """
 
 from __future__ import annotations
@@ -41,10 +47,9 @@ import numpy as np
 from ai_coc.models import (
     MAP_TILES,
     BUILD_INSET,
-    Lattice,
-    LatticeFit,
-    LatticeGap,
+    RedLattice,
     LatticeAnchor,
+    RedLatticeFit,
     LatticePeriodBy,
     LatticeCandidate,
 )
@@ -53,8 +58,6 @@ from ai_coc.parsers.boundary import MAP_SLOPE, PLAYFIELD, UI_PANELS, stroke_mask
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    from ai_coc.models import TileSpan
 
 logger = logging.getLogger(__name__)
 
@@ -163,21 +166,17 @@ def _shift(m: np.ndarray, dx: int, dy: int) -> np.ndarray:
 
 
 def _playfield(
-    shape: tuple[int, int],
-    panels: tuple[tuple[int, int, int, int], ...],
-    field: tuple[int, int, int, int] = PLAYFIELD,
+    shape: tuple[int, int], panels: tuple[tuple[int, int, int, int], ...]
 ) -> np.ndarray:
     m = np.zeros(shape, dtype=bool)
-    x0, y0, x1, y1 = field
+    x0, y0, x1, y1 = PLAYFIELD
     m[y0 : y1 + 1, x0 : x1 + 1] = True
     for x0, y0, x1, y1 in panels:
         m[y0 : y1 + 1, x0 : x1 + 1] = False
     return m
 
 
-def _stroke(
-    rgb: np.ndarray, *, loose: bool, field: tuple[int, int, int, int] = PLAYFIELD
-) -> np.ndarray:
+def _stroke(rgb: np.ndarray, *, loose: bool) -> np.ndarray:
     a = rgb.astype(np.float32)
     if loose:
         rg = a[..., 0] - a[..., 1]
@@ -189,7 +188,7 @@ def _stroke(
     else:
         score = a[..., 0] - np.maximum(a[..., 1], a[..., 2])
         m = stroke_mask(rgb) & (score - _box_mean(score, 4) >= STROKE_THIN)
-    return m & _playfield(m.shape, UI_PANELS, field)
+    return m & _playfield(m.shape, UI_PANELS)
 
 
 def _run_masks(m: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -315,7 +314,7 @@ def _pick(
 
 
 def _smooth_cells(
-    gray: Image.Image, mask: np.ndarray, lat: Lattice, low: int, high: int
+    gray: Image.Image, mask: np.ndarray, lat: RedLattice, low: int, high: int
 ) -> np.ndarray:
     """Whether each cell from line `low` to `high` reads as smooth lawn: 1, 0, or NaN where too little of it shows."""
     a = np.asarray(gray, dtype=np.float32)
@@ -378,7 +377,7 @@ def _edge_step(sm: np.ndarray, low: int, shift: tuple[int, int]) -> float:
 
 
 def _lawn_offsets(
-    gray: Image.Image, mask: np.ndarray, base: Lattice, cand_i: list[int], cand_j: list[int]
+    gray: Image.Image, mask: np.ndarray, base: RedLattice, cand_i: list[int], cand_j: list[int]
 ) -> tuple[int, int]:
     """Which of the offsets the red line leaves puts the lawn's sharpest change on lines 3 and 47.
 
@@ -404,20 +403,15 @@ def _on_line(c: np.ndarray, p: float, ph: float) -> tuple[float, float]:
     return float(near.mean()), float(np.sqrt(np.mean(off[near] ** 2)))
 
 
-def read_lattice(png: bytes) -> Lattice | LatticeGap:
-    """The tile lattice of a home village battle frame, or what kept the frame from settling it."""
-    return fit_lattice(png).found
-
-
-def fit_lattice(png: bytes) -> LatticeFit:
-    """`read_lattice`'s answer with what the fit measured on the way, for whoever sets their own bar on it."""
+def fit_lattice(png: bytes) -> RedLatticeFit:
+    """The lattice off the frame's red line, or why it settled none, with what the fit measured on the way."""
     image = open_frame(png)
     rgb = np.asarray(image)
     u, v = _runs(_stroke(rgb, loose=False))
     loose = min(len(u), len(v)) < STROKE_FALLBACK_BELOW
     if loose:
         u, v = _runs(_stroke(rgb, loose=True))
-    fit = LatticeFit(found="little_line", loose=loose, run_pixels=(len(u), len(v)))
+    fit = RedLatticeFit(found="little_line", loose=loose, run_pixels=(len(u), len(v)))
     if min(len(u), len(v)) < RUN_MIN:
         logger.info("Lattice: too little straight red line (%d and %d px)", len(u), len(v))
         return fit
@@ -471,12 +465,12 @@ def fit_lattice(png: bytes) -> LatticeFit:
     fit.offsets = (len(cand_i), len(cand_j))
     ki, kj = cand_i[0], cand_j[0]
     if len(cand_i) > 1 or len(cand_j) > 1:
-        base = Lattice(
+        base = RedLattice(
             period=c.p, u0=c.phu + ki * c.p, v0=c.phv + kj * c.p, period_by=why,
             anchor_i=anchor_i, anchor_j=anchor_j, red_i=(0, 0), red_j=(0, 0),
         )  # fmt: skip
         ki, kj = _lawn_offsets(image.convert("L"), lawn, base, cand_i, cand_j)
-    lattice = Lattice(
+    lattice = RedLattice(
         period=c.p,
         u0=c.phu + ki * c.p,
         v0=c.phv + kj * c.p,
@@ -492,39 +486,3 @@ def fit_lattice(png: bytes) -> LatticeFit:
     )  # fmt: skip
     fit.found = lattice
     return fit
-
-
-# Where a side's red line is looked for: the whole screen above the card row,
-# the UI's own red blanked. The playfield's top (y 105) is the ray search's
-# range, and the red line near the map's top corner runs above it.
-SIDE_FIELD = (0, 0, 1599, PLAYFIELD[3])
-
-
-def outermost_red(png: bytes, lattice: Lattice, span: TileSpan) -> int | None:
-    """The red line's outermost line along a stretch of one side, as tiles in from that edge; None where none shows.
-
-    Read off the stroke's straight runs whose tile falls on the stretch, so a
-    red roof inside the village counts for nothing: only the outermost matters.
-    Red beyond the map's edge is scenery and left out. Red between the edge and
-    the line only moves the answer outwards, which is still ground a drop is
-    taken on.
-    """
-    rgb = np.asarray(open_frame(png))
-    low, high = sorted((span.start, span.end))
-    for loose in (False, True):
-        ys, xs = np.nonzero(
-            np.logical_or(*_run_masks(_stroke(rgb, loose=loose, field=SIDE_FIELD)))
-        )
-        i = (lattice.u0 - (ys - MAP_SLOPE * xs)) / lattice.period
-        j = ((ys + MAP_SLOPE * xs) - lattice.v0) / lattice.period
-        depth, along = {
-            "A": (j, i),
-            "B": (MAP_TILES - i, j),
-            "C": (i, j),
-            "D": (MAP_TILES - j, i),
-        }[span.side]
-        on = (along >= low) & (along <= high) & (depth >= 0)
-        if on.sum() >= RUN_PIXELS:
-            return round(float(depth[on].min()))
-    logger.info("Lattice: no red line along side %s from %s to %s", span.side, low, high)
-    return None

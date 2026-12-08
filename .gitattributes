@@ -2,6 +2,7 @@
 # Without this, a Windows checkout lands CRLF and pre-commit's
 # mixed-line-ending hook rewrites every file it touches.
 * text=auto eol=lf
+*.onnx binary
 
 # *.md linguist-detectable=false
 # *.sh linguist-detectable=false

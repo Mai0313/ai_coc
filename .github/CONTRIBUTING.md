@@ -225,6 +225,7 @@ These are documented in `pyproject.toml` comments and are not oversights:
 - **`test.yml`'s matrix is Windows-only for a harder reason**: `adapters/emulator.py` imports `winreg` at module scope, so on Linux `test_core.py` cannot be imported and its tests are silently skipped. That went unnoticed because `uv run pytest | tee` reported `tee`'s exit code rather than pytest's, so the job passed either way. Keep `set -o pipefail` in that step
 - Every other workflow still runs on Linux, and can: none of them imports `ai_coc`. ruff and ty read the source, and `gen_docs.py` parses it with `ast` while mkdocstrings goes through griffe. A new job that needs to *import* the package belongs on Windows
 - The CodeQL and dependency-review jobs are gated on the repository being public, because on a private one both need GitHub Advanced Security
+- `src/ai_coc/weights/` holds the field model the attack loop reads, committed so it versions with the code and ships in the wheel; `.pre-commit-config.yaml` exempts it from the large-file check
 
 UI strings, prompts and user-facing messages are Traditional Chinese; code, comments, commit messages and anything published to GitHub are English.
 
@@ -248,7 +249,7 @@ Pushing a `v*` tag runs `build_release.yml`, which derives the version from git,
 
 That build is `--onedir` by default: the zip holds the executable next to an `_internal/` folder. Measured here, onefile takes 6.6-7.0 s to reach the first log line against onedir's 1.4-3.1 s, because it unpacks the whole bundle into a temp directory on every launch. Running the workflow by hand offers a `package_mode` choice if you want the single `.exe` anyway.
 
-The PyInstaller step needs `--copy-metadata` for that version lookup and one `--add-data` line each for `prompts/` and `plans/`. Dropping a data line leaves a build that raises the first time it loads what is missing, which for `prompts/` is every AI call in the app.
+The PyInstaller step needs `--copy-metadata` for that version lookup and one `--add-data` line each for `prompts/`, `plans/` and `weights/`. Dropping `prompts/` or `plans/` leaves a build that raises the first time it loads what is missing, which for `prompts/` is every AI call in the app; dropping `weights/` leaves one that plays every home battle on its plan's preset flank.
 
 ## Optional task runner (Poe the Poet)
 

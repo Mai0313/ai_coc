@@ -132,7 +132,7 @@ def test_without_screens_nothing_is_written_and_opening_is_unchanged(tmp_path: P
         patch.object(runner, "_plan", return_value=plans.default_day()),
         patch.object(runner, "_frame", return_value=b"battle"),
         patch.object(runner, "_clear_flank", return_value=b"flanked"),
-        patch.object(attack, "fitted_line", return_value=None),
+        patch.object(attack, "read_field", return_value="no_model"),
         patch.object(runner, "_play_tactic"),
     ):
         runner._deploy(b"raw")
@@ -156,7 +156,7 @@ def test_day_deploy_keeps_settled_camera_frame_writes_tsv_and_journal(tmp_path: 
             patch.object(runner, "_plan", return_value=plans.default_day()),
             patch.object(runner, "_frame", return_value=b"day-battle"),
             patch.object(runner, "_clear_flank", return_value=b"day-after-flank"),
-            patch.object(attack, "fitted_line", return_value=None),
+            patch.object(attack, "read_field", return_value="no_model"),
             patch.object(runner, "_play_tactic"),
         ):
             runner._deploy(b"day-raw")

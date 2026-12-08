@@ -1,0 +1,13 @@
+{
+  "task": "field",
+  "channels": [
+    "playable",
+    "no_deploy",
+    "wall"
+  ],
+  "image_size": [
+    576,
+    1024
+  ],
+  "out_stride": 2
+}
