@@ -124,7 +124,7 @@ from ai_coc.ui.runner import ScreenRunner
 from ai_coc.adapters.adb import PNG_MAGIC, AdbController, AdbControlError
 from ai_coc.parsers.home import PANEL_CLOSE, CLOCK_TOWER_BELOW
 from ai_coc.parsers.scout import TOPUP_CLOSE, EVENT_NOTICE_CLOSE
-from ai_coc.parsers.village import SECTIONS, merge
+from ai_coc.parsers.village import SECTIONS, UNLOCKED_FROM, merge
 from ai_coc.parsers.building import army_list
 from ai_coc.parsers.gamedata import READING, GameDataError
 
@@ -6189,10 +6189,81 @@ class SearchTests(unittest.TestCase):
         text = commands.search_text(_search("地獄飛龍"))
         assert "  村莊裡沒有\n" in text
         # Tables an older reading built name the laboratory there, so they unlock nothing.
-        older = self.TABLES.model_copy(update={"reading": READING - 1})
+        older = self.TABLES.model_copy(update={"reading": UNLOCKED_FROM - 1})
         kept = gamedata.GAME_DATA_DIR / "1.2.3" / "entities.json"
         kept.write_text(older.model_dump_json(), encoding="utf-8")
         assert _search("飛豬騎士").hits[0].unlock == []
+
+
+class SearchUpgradableTests(unittest.TestCase):
+    """`search` against a level the game lets only so many copies reach, as it does the wall's 20th."""
+
+    TABLES = GameEntities(
+        game_version="1.2.3",
+        reading=READING,
+        halls={"town_hall": 1000001},
+        entities=[
+            GameEntity(
+                data_id=1000010,
+                zh="城牆",
+                en="Wall",
+                world="day",
+                table="buildings",
+                max_lvl=3,
+                levels=[
+                    GameLevel(lvl=1, cost={"gold": 100}),
+                    GameLevel(lvl=2, cost={"gold": 200}),
+                    GameLevel(lvl=3, cost={"gold": 300}, upgradable=2),
+                ],
+            )
+        ],
+    )
+
+    def _walls(self, *rows: dict[str, int]) -> SearchReport:
+        folder = gamedata.GAME_DATA_DIR / "1.2.3"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "entities.json").write_text(self.TABLES.model_dump_json(), encoding="utf-8")
+        document = VillageDocument.model_validate({"tag": "#TEST", "buildings": list(rows)})
+        path = commands.ACCOUNT_JSON_DIR / "#TEST_2026-11-01.json"
+        path.write_text(
+            merge(document, self.TABLES, 1793534400).model_dump_json(), encoding="utf-8"
+        )
+        return _search("城牆")
+
+    def test_no_more_copies_can_start_a_level_than_the_game_still_lets_reach_it(self) -> None:
+        # One already at 3 leaves room for one of the three at 2; the one
+        # buying 2 would lead to 3 too, and finds no room left.
+        report = self._walls(
+            {"data": 1000010, "lvl": 3},
+            {"data": 1000010, "lvl": 2, "cnt": 3},
+            {"data": 1000010, "lvl": 1, "timer": 60},
+        )
+        [walls] = report.hits
+        assert [
+            (one.lvl, one.ready, one.waiting, one.upgradable, one.room) for one in walls.next
+        ] == [(3, 1, 0, 2, 1)]
+        text = commands.search_text(report)
+        assert (
+            "  下一次 3 級 300 金幣, 現在能升 1 個, 遊戲只開放 2 個升到這一級, 還剩 1 個\n" in text
+        )
+        assert [(one.start, one.cap) for one in walls.to_cap] == [(3, 3)]
+
+    def test_a_level_the_game_lets_no_more_copies_reach_is_open_to_none(self) -> None:
+        # A copy upgrading into 3 takes the last room there as one at 3 does.
+        for taken in ({"data": 1000010, "lvl": 3}, {"data": 1000010, "lvl": 2, "timer": 60}):
+            report = self._walls(
+                {"data": 1000010, "lvl": 3}, taken, {"data": 1000010, "lvl": 2, "cnt": 3}
+            )
+            [walls] = report.hits
+            assert [(one.lvl, one.ready, one.waiting, one.room) for one in walls.next] == [
+                (3, 0, 0, 0)
+            ], taken
+            text = commands.search_text(report)
+            assert "  下一次 3 級 300 金幣, 遊戲只開放 2 個升到這一級, 還剩 0 個\n" in text, taken
+            # Nor does it add up levels no copy can reach.
+            assert walls.to_cap == [], taken
+            assert "升到滿級" not in text, taken
+            assert "升到上限" not in text, taken
 
 
 class SearchToCapTests(unittest.TestCase):

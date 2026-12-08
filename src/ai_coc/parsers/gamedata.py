@@ -74,6 +74,7 @@ TABLES = (
         time="BuildTime",
         buys_own_level=True,
         needs={"TownHallLevel": "town_hall"},
+        upgradable="AmountCanBeUpgraded",
     ),
     GameTableSpec(
         table="traps",
@@ -235,7 +236,7 @@ SPEEDS: dict[str, UpgradeRole] = {"BUILDER": "builder", "RESEARCHER": "lab"}
 # another is read again from the emulator rather than used, so raise this with
 # any change to what `build` writes from the same tables, a value as much as
 # the shape.
-READING = 4
+READING = 5
 # A table with no `GlobalID` numbers its entities from its class times this.
 CLASS_SIZE = 1_000_000
 # What `card_icons` reads: the tables whose rows a battle card shows, the
@@ -334,6 +335,7 @@ def _check_columns(spec: GameTableSpec, header: list[str]) -> None:
             spec.resource,
             spec.boost,
             spec.speeds,
+            spec.upgradable,
             spec.upgrades,
         )
         if column
@@ -359,11 +361,14 @@ def _levels(
     buys the next level, level L takes the price and time of the row at level
     L-1 and keeps its own requirements. A level written twice keeps its first
     row. In a table with an `unlock` column, the first row's requirement is
-    what unlocks it (`_unlock`) in place of its own. A helper's multiplier
-    stays on its own row's level, being no price.
+    what unlocks it (`_unlock`) in place of its own. A helper's multiplier and
+    how many copies may reach a level stay on their own row's level, being no
+    price.
     """
     carried: Row = {}
-    read: dict[int, tuple[dict[Hall, int], dict[str, int], int | None, int | None]] = {}
+    read: dict[
+        int, tuple[dict[Hall, int], dict[str, int], int | None, int | None, int | None]
+    ] = {}
     lvl = 0
     for row in rows:
         for column in (spec.resource, *spec.needs):
@@ -385,12 +390,23 @@ def _levels(
         time = _seconds(row, spec.time, header) if spec.time else None
         # A multiplier of 0, the Alchemist's and the Prospector's, speeds nothing.
         multiplier = (_number(row.get(spec.boost, "")) if spec.boost else None) or None
-        read.setdefault(lvl, (needs, price, time, multiplier))
+        # Every level but a limited one reads 0 or blank.
+        upgradable = (_number(row.get(spec.upgradable, "")) if spec.upgradable else None) or None
+        read.setdefault(lvl, (needs, price, time, multiplier, upgradable))
     levels = []
-    for lvl, (needs, _, _, multiplier) in sorted(read.items()):
+    for lvl, (needs, _, _, multiplier, upgradable) in sorted(read.items()):
         bought = read[lvl] if spec.buys_own_level else read.get(lvl - 1)
         cost, time = (bought[1], bought[2]) if bought else ({}, None)
-        levels.append(GameLevel(lvl=lvl, needs=needs, cost=cost, time=time, multiplier=multiplier))
+        levels.append(
+            GameLevel(
+                lvl=lvl,
+                needs=needs,
+                cost=cost,
+                time=time,
+                multiplier=multiplier,
+                upgradable=upgradable,
+            )
+        )
     return levels
 
 

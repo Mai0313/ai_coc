@@ -22,7 +22,7 @@ from ai_coc.models import (
     VillageDocument,
 )
 
-from .gamedata import TABLES, READING
+from .gamedata import TABLES
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -132,6 +132,9 @@ SLOT_BUILDINGS: dict[PlateRole, tuple[int, ...]] = {
 # already has (a duplicate of an equipment it owns asks blacksmith 1) or never
 # will (a retired trap asks town hall 9999).
 UNLOCKED = frozenset(spec.table for spec in TABLES if spec.unlock)
+# The first `READING` that gives a troop's first level what unlocks it; tables
+# from before it give that level the laboratory.
+UNLOCKED_FROM = 2
 
 
 def parse_village(path: str | Path) -> VillageDocument:
@@ -468,9 +471,9 @@ def search(
     row. One held under its last level by a hall stays. A troop or
     spell the export does not hold carries what its first level needs, against the
     levels the export's rows stand at, which an export saved with older
-    tables lacks in its own `halls`. Tables an older `READING` built carry
-    none: they give a troop's first level the laboratory rather than what
-    unlocks it.
+    tables lacks in its own `halls`. Tables a `READING` before
+    `UNLOCKED_FROM` built carry none: they give a troop's first level the
+    laboratory rather than what unlocks it.
     """
     return sorted(
         (hit for hit in _candidates(tables, export, asked) if _named(hit, asked.query)), key=_order
@@ -520,7 +523,7 @@ def _candidates(
     for where, name, row in export.rows() if export else ():
         owned.setdefault(row.data, []).append((where, name, row))
     ids = [*known, *(i for i in owned if i not in known)] if asked.query else list(owned)
-    current = tables is not None and tables.reading == READING
+    current = tables is not None and tables.reading >= UNLOCKED_FROM
     halls = tables.halls if tables else {}
     village = _hall_levels([row for _, _, row in export.rows()], tables) if export else {}
     for i in ids:
@@ -611,7 +614,7 @@ def _hit(
         if row.next is not None:
             nexts[row.next.lvl] = row.next
             (idle if row.timer is None else waiting)[row.next.lvl] += row.cnt or 1
-    return SearchHit(
+    hit = SearchHit(
         data_id=data_id,
         zh=named.zh,
         en=named.en,
@@ -633,20 +636,41 @@ def _hit(
             ),
             key=lambda one: one.done_at or "",
         ),
-        next=[
+        ready_at=min((row.ready_at for _, _, row in rows if row.ready_at), default=None),
+        rows=shown,
+    )
+    for lvl, one in sorted(nexts.items()):
+        upgradable, room = _room(hit, lvl)
+        ready = idle[lvl] if limited is None or lvl <= limited else 0
+        ready = ready if room is None else min(ready, room)
+        later = waiting[lvl] if limited is None or lvl <= limited else 0
+        later = later if room is None else min(later, room - ready)
+        hit.next.append(
             SearchNext(
                 lvl=lvl,
                 cost=one.cost,
                 time=one.time,
-                ready=idle[lvl] if allowed else 0,
-                waiting=waiting[lvl] if allowed else 0,
+                ready=ready,
+                waiting=later,
+                upgradable=upgradable,
+                room=room,
             )
-            for lvl, one in sorted(nexts.items())
-            for allowed in [limited is None or lvl <= limited]
-        ],
-        ready_at=min((row.ready_at for _, _, row in rows if row.ready_at), default=None),
-        rows=shown,
-    )
+        )
+    return hit
+
+
+def _room(hit: SearchHit, lvl: int) -> tuple[int | None, int | None]:
+    """How many copies the game lets reach a level, and how many more it lets; None and None for no limit.
+
+    The copies it has let are those at or above the level and those upgrading
+    into it, which stand one below it.
+    """
+    upgradable = next((one.upgradable for one in hit.levels if one.lvl == lvl), None)
+    if upgradable is None:
+        return None, None
+    reached = sum(n for at, n in hit.owned.items() if at >= lvl)
+    reached += sum(1 for one in hit.upgrading if one.lvl == lvl - 1)
+    return upgradable, max(upgradable - reached, 0)
 
 
 def _to_cap(hit: SearchHit, halls: dict[Hall, int] | None) -> list[LevelsTotal]:
@@ -657,6 +681,7 @@ def _to_cap(hit: SearchHit, halls: dict[Hall, int] | None) -> list[LevelsTotal]:
     one it lacks counts from its first level, up to the first level `halls`
     do not allow, or to the last where no export gave any; a troop whose
     unlock they do not allow gets none, whatever the laboratory allows after.
+    Either stops below a level the game lets no more copies reach.
     """
     if hit.max_lvl is None or not hit.levels:
         return []
@@ -670,9 +695,12 @@ def _to_cap(hit: SearchHit, halls: dict[Hall, int] | None) -> list[LevelsTotal]:
                 if not all(halls.get(hall, 0) >= need for hall, need in level.needs.items()):
                     break
                 limited = level.lvl
-    cap = hit.max_lvl if limited is None else min(limited, hit.max_lvl)
+    top = hit.max_lvl if limited is None else min(limited, hit.max_lvl)
     totals = []
     for start in starts:
+        # A level the game lets no more copies reach ends the way there.
+        shut = [lvl for lvl in range(start, top + 1) if _room(hit, lvl)[1] == 0]
+        cap = shut[0] - 1 if shut else top
         if start > cap:
             continue
         counted = [level for level in hit.levels if start <= level.lvl <= cap]

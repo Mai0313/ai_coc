@@ -6358,10 +6358,12 @@ def _buying(lvl: int | None) -> str:
 
 
 def _open_to(upgrade: SearchNext) -> str:
-    """How many copies can start a next upgrade now, and how many once their running one is done."""
+    """How many copies can start a next upgrade now, how many once their running one is done, and how many the game lets reach it."""
     parts = [f"現在能升 {upgrade.ready} 個"] if upgrade.ready else []
     if upgrade.waiting:
         parts.append(f"{upgrade.waiting} 個要等手上的升級做完")
+    if upgrade.upgradable is not None:
+        parts.append(f"遊戲只開放 {upgrade.upgradable} 個升到這一級, 還剩 {upgrade.room} 個")
     return "".join(f", {part}" for part in parts)
 
 
