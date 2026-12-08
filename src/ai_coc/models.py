@@ -3233,6 +3233,9 @@ class GameTableSpec(BaseModel):
     # the one naming the slot it speeds, written on an entity's first row.
     boost: str | None = None
     speeds: str | None = None
+    # The column holding how many copies the game lets reach a level, read
+    # where the table has it; 0 or blank is no limit.
+    upgradable: str | None = None
     # For a table that prices nothing itself: the column, written on an
     # entity's first row, naming the group of `upgrade_data` that does.
     upgrades: str | None = None
@@ -3251,6 +3254,8 @@ class GameLevel(BaseModel):
     `shiny_ore`, `glowy_ore` and `starry_ore`; one the game adds later keeps the
     game's own name. `multiplier`, on a helper that speeds a slot, is the
     extra seconds of work per second this level adds to the job it works on.
+    `upgradable` is how many copies of the entity the game lets reach this
+    level, None for no limit (on 19.32.18 only the wall's level 20, at 150).
     """
 
     model_config = ConfigDict(frozen=True)
@@ -3260,6 +3265,7 @@ class GameLevel(BaseModel):
     cost: dict[str, int] = Field(default_factory=dict)
     time: int | None = None
     multiplier: int | None = Field(default=None, exclude_if=_absent)
+    upgradable: int | None = Field(default=None, exclude_if=_absent)
 
 
 class GameEntity(BaseModel):
@@ -3711,16 +3717,22 @@ class SearchNext(NextUpgrade):
     `ready` is how many can start it now: one level below it, nothing running
     on them. `waiting` is how many get there once the upgrade running on them
     is done. Both are 0 where the village's halls do not allow it yet.
+    `upgradable` is how many copies the game lets reach the level, None for no
+    limit, and `room` how many more it lets, past those at or above it and
+    those upgrading into it; `ready` and then `waiting` never exceed `room`.
     """
 
     ready: int = 0
     waiting: int = 0
+    upgradable: int | None = None
+    room: int | None = None
 
 
 class LevelsTotal(BaseModel):
     """Every level from `start` to `cap` bought one after another on one copy, at list price.
 
-    `cap` is the hall's `limited_lvl` where `held`, else `max_lvl`. `time` is
+    `cap` is `max_lvl` unless `held`: then the hall's `limited_lvl`, or the
+    level below one the game lets no more copies reach. `time` is
     the levels' times added up, serial time on one slot with no speed-up, and
     None where a priced level has none (hero equipment).
     """

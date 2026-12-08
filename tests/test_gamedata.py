@@ -395,6 +395,23 @@ class BuildTests(unittest.TestCase):
                 characters=_table("characters", "Hut Troop,4000999,1,,1,,,Elixir,,Hut,1"),
             )
 
+    def test_how_many_copies_may_reach_a_level_is_read_where_the_table_says(self) -> None:
+        header = COLUMNS["buildings"] + ",AmountCanBeUpgraded"
+        tables = _build(
+            buildings=_table(
+                "buildings",
+                TOWN_HALL + ",0",
+                "Wall,1000010,1,,,,,,Gold,50,1,0",
+                ",,2,,,,,,,1000,2,",
+                ",,3,,,,,,,9000,3,150",
+                header=header,
+            ),
+            traps=_table("traps", "Bomb,12000000,1,,Gold,,,,400,3"),
+        )
+        # 0 and blank are no limit, and a table without the column has none.
+        assert [level.upgradable for level in _entity(tables, 1000010).levels] == [None, None, 150]
+        assert _entity(tables, 12000000).levels[0].upgradable is None
+
     def test_a_renamed_column_is_refused_rather_than_read_as_blank(self) -> None:
         renamed = COLUMNS["buildings"].replace("BuildCost", "BuildPrice")
         with pytest.raises(GameDataError, match="BuildCost"):
