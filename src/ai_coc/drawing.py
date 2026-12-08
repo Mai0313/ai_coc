@@ -1,7 +1,7 @@
 """Draw a plan's steps and a pointing grid on a battle frame, what `ai_coc detect` found on a frame, and the card icons on one sheet, for a person to look at.
 
 Pure: a frame and what to mark go in, a PNG comes out. Where a plan lands is
-`ui.attack.planned_drops`'s and where the grid sits `parsers.boundary`'s; this
+`ui.attack.planned_drops`'s and where the grid sits `parsers.ground`'s; this
 only paints them, with labels in Traditional Chinese since the picture is for
 the user. Nothing of a plan is painted over the card row, which its picture
 is read against, and the picture carries no prose: a step's mark has its number and

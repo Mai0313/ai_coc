@@ -341,7 +341,7 @@ class TestFlank:
         assert ground.read_field(NIGHT) == "off_scale"
         runner, (anchors, played) = _flank(NIGHT, TOP_RIGHT)
         assert played == runner.played == plans.on_screen(TOP_RIGHT)
-        assert anchors == runner._preset == deploy_candidates(played)[0]
+        assert anchors == deploy_candidates(played)[0]
         assert (runner._lattice, runner._tiles) == (None, None)
         tactic = planned_drops(TOP_RIGHT, NIGHT)
         assert tactic.lattice_gap == "off_scale"
@@ -366,12 +366,12 @@ class TestFlank:
         assert played == TOP_RIGHT
         assert (runner._tiles, runner._lattice) == (None, tactic.lattice)
         preset = deploy_candidates(plans.on_screen(TOP_RIGHT))[0]
-        assert anchors == runner._preset == tuple((x, y + 102) for x, y in preset)
+        assert anchors == tuple((x, y + 102) for x, y in preset)
 
     def test_a_tile_line_that_takes_nothing_is_pushed_a_tile_out(self) -> None:
         runner, (anchors, _) = _flank(RED, TOP_RIGHT)
         assert runner._tiles is not None
-        assert anchors == runner._preset
+        assert anchors == tile_line(runner._tiles)
         lattice = runner._tiles.lattice
         first = [lattice.tile_of(*point)[0] for point in runner._troop_line(anchors, 0)]
         pushed = [lattice.tile_of(*point)[0] for point in runner._troop_line(anchors, 1)]
@@ -384,14 +384,14 @@ class TestFlank:
         assert played == flat
         assert runner._tiles is not None
         assert runner._tiles.span.side == "A"
-        assert anchors == runner._preset == tile_line(runner._tiles)
+        assert anchors == tile_line(runner._tiles)
 
     def test_the_builder_base_plays_its_preset_flank_without_reading_the_frame(self) -> None:
         night = plans.default_night()
         with patch.object(attack, "read_field", side_effect=AssertionError("read")):
-            runner, (anchors, played) = _flank(NIGHT, night)
+            _, (anchors, played) = _flank(NIGHT, night)
         assert played == night
-        assert anchors == runner._preset == deploy_candidates(night)[0]
+        assert anchors == deploy_candidates(night)[0]
 
 
 class TestPicture:

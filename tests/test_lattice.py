@@ -31,7 +31,7 @@ from ai_coc.parsers import lattice as fitter
 from ai_coc.parsers.frame import open_frame
 from ai_coc.parsers.ground import MIN_IOU
 from ai_coc.adapters.ground import fit_field
-from ai_coc.parsers.boundary import _stroke, stroke_mask
+from ai_coc.parsers.boundary import stroke_mask, _stroke_mask
 
 FRAMES = Path(__file__).parent / "frames"
 DAY = (FRAMES / "battle_flat_reference.png").read_bytes()
@@ -206,15 +206,13 @@ class TestPeriodChoice:
         assert self._pick(full, _Option(20.5, spans=(46, 46))) is None
 
 
-def test_the_stroke_test_is_the_boundary_readers_own() -> None:
-    """The red-line fit and the boundary reader take the same pixels for the red line."""
+def test_the_stroke_test_is_village_boxs_own() -> None:
+    """The red-line fit and `village_box` take the same pixels for the red line, on rows no UI blanks."""
     image = open_frame(RED)
-    data = image.tobytes()
-    width = image.size[0]
-    mask = stroke_mask(np.asarray(image))
-    for y in range(300, 700, 7):
-        for x in range(0, width, 5):
-            assert mask[y, x] == _stroke(data, (y * width + x) * 3), (x, y)
+    mine = stroke_mask(np.asarray(image))[300:600]
+    theirs = np.asarray(_stroke_mask(image))[300:600] > 0
+    assert theirs.any()
+    assert np.array_equal(mine, theirs)
 
 
 class TestFitMeasures:

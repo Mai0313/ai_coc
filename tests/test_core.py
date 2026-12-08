@@ -209,7 +209,7 @@ from ai_coc.parsers.village import (
     helper_cooldowns,
     parse_village_text,
 )
-from ai_coc.parsers.boundary import DEPLOY_BOUND, fitted_line, village_box, boundary_reach
+from ai_coc.parsers.boundary import DEPLOY_BOUND, village_box
 from ai_coc.parsers.building import (
     PRICE_ROWS,
     PRICE_TOLERANCE,
@@ -4145,50 +4145,11 @@ class MapFrameTests(unittest.TestCase):
 
 
 class BoundaryTests(unittest.TestCase):
-    """The red stroke the game draws around a village it will not accept drops inside.
+    """The red stroke the game draws around a village it will not accept drops inside, as `village_box` reads it.
 
-    The two frames are live battles masked down to the rays the tests walk, one
-    per village theme, because the theme changes the ground under the stroke.
+    The two frames are live battles masked down to the stroke, one per village
+    theme, because the theme changes the ground under the stroke.
     """
-
-    def _painted(self, marks: list[tuple[int, tuple[int, int, int]]]) -> Image.Image:
-        """A blank battle frame with vertical marks at the given x, for one ray east."""
-        image = Image.new("RGB", (1600, 900), (60, 120, 40))
-        pixels = image.load()
-        for x, colour in marks:
-            for offset in range(2):
-                pixels[x + offset, 400] = colour
-        return image
-
-    def test_the_stroke_is_found_where_it_was_painted(self) -> None:
-        found = boundary_reach(self._painted([(1200, (170, 70, 26))]), 0)
-        assert found == (1201, 400)
-
-    def test_the_outer_crossing_is_the_one_that_bounds_the_drop(self) -> None:
-        """A ray leaving the middle crosses a stair-step boundary more than once."""
-        marks = [(1000, (170, 70, 26)), (1300, (170, 70, 26))]
-        assert boundary_reach(self._painted(marks), 0) == (1301, 400)
-
-    def test_a_wall_highlight_is_too_bright_to_be_the_stroke(self) -> None:
-        """Measured, a wall reads (255, 71, 0) and a fire (255, 140, 24)."""
-        assert boundary_reach(self._painted([(1200, (255, 71, 0))]), 0) is None
-        assert boundary_reach(self._painted([(1200, (255, 140, 24))]), 0) is None
-
-    def test_a_frame_of_another_resolution_is_rejected(self) -> None:
-        with pytest.raises(ValueError, match="1600x900"):
-            boundary_reach(Image.new("RGB", (1280, 720)), 0)
-
-    def test_a_flank_is_fitted_onto_the_village_own_boundary(self) -> None:
-        """A preset flank is drawn for a village that does not exist; this moves it."""
-        png = (FRAMES / "battle_boundary_grass.png").read_bytes()
-        # Ends on the 150 and 210 degree rays, so their midpoint lands on 180 —
-        # all three kept in this frame, and the midpoint is fitted too.
-        preset = ((540, 550), (540, 250))
-        fitted = fitted_line(png, *preset)
-        assert fitted is not None
-        assert len(fitted) == 3
-        for point in fitted:
-            assert math.hypot(point[0] - 800, point[1] - 400) > 200
 
     def test_a_bent_line_walks_through_every_anchor(self) -> None:
         """A chord across a diamond cuts back inside it, so the middle gets its own anchor."""
@@ -4197,73 +4158,6 @@ class BoundaryTests(unittest.TestCase):
         assert bent[-1] == (700, 550)
         # The corner is an anchor, so a point lands on it rather than cutting it off.
         assert (700, 300) in bent
-
-    def test_a_crossing_too_far_in_reads_as_nothing(self) -> None:
-        """A ray that stops at the playfield edge never met a boundary lying beyond it.
-
-        Whatever red it grazed on the way is then its answer, and two live
-        surveys measured that landing at 0.45 of the distance travelled or less
-        while every crossing that matched the game sat at 0.62 or more.
-        """
-        near = self._painted([(860, (170, 70, 26))])
-        # 60 px out of the 770 this ray can travel: a building, not the boundary.
-        assert boundary_reach(near, 0) is None
-        far = self._painted([(1500, (170, 70, 26))])
-        assert boundary_reach(far, 0) is not None
-
-    def test_the_ui_the_game_paints_in_red_is_not_the_boundary(self) -> None:
-        """摧毀率 and 結束戰鬥 sit in the corners a lower flank's rays run into.
-
-        The outermost crossing is the answer, so a panel painted in the game's
-        own red beats the real stroke every time. Measured on a recorded battle,
-        the midpoint ray of the bottom-left flank answered (95, 665) — the 放棄
-        button, 753 px out against a boundary sitting around 350 — and the
-        bottom-right one answered (1556, 685).
-        """
-        image = Image.new("RGB", (1600, 900), (60, 120, 40))
-        pixels = image.load()
-        for step in (500, 691):
-            # 691 steps out along this ray lands at (1449, 636), inside 摧毀率.
-            pixels[self._along(20, step)] = (170, 70, 26)
-        assert boundary_reach(image, 20) == self._along(20, 500)
-
-    def test_a_ray_is_judged_on_the_distance_it_could_read(self) -> None:
-        """The blanked corner is not ground the ray was ever able to look at.
-
-        This ray meets 放棄 at 613 steps and the playfield edge at 825, so a
-        crossing 400 out is 0.65 of what was readable and 0.48 of what was
-        walked — under `MIN_REACH_RATIO` and thrown away, which is the same
-        correct reading the blanking above exists to expose.
-        """
-        image = Image.new("RGB", (1600, 900), (60, 120, 40))
-        pixels = image.load()
-        pixels[self._along(159, 400)] = (170, 70, 26)
-        assert boundary_reach(image, 159) == self._along(159, 400)
-
-    def _along(self, degrees: float, step: int) -> tuple[int, int]:
-        """The point a ray of `boundary_reach`'s own walks at this step."""
-        return (
-            round(800 + math.cos(math.radians(degrees)) * step),
-            round(400 + math.sin(math.radians(degrees)) * step),
-        )
-
-    def test_a_flank_whose_anchors_disagree_is_thrown_away(self) -> None:
-        """One ray matching a wall inside the village puts an anchor where drops are refused.
-
-        `ai_coc probe` measured this on four of twelve rays: the reader put the
-        line well inside the boundary the game was actually enforcing. These
-        three rays read 585, 381 and 182 from the middle, which no single flank's
-        boundary does, so the fit is dropped and the caller probes as before.
-        """
-        png = (FRAMES / "battle_boundary_grass.png").read_bytes()
-        assert fitted_line(png, (500, 400), (650, 140)) is None
-
-    def test_a_flank_with_no_boundary_under_it_is_left_alone(self) -> None:
-        """Both ends have to read, or the caller keeps its preset and probes."""
-        blank = Image.new("RGB", (1600, 900), (60, 120, 40))
-        buffer = io.BytesIO()
-        blank.save(buffer, format="PNG")
-        assert fitted_line(buffer.getvalue(), (600, 110), (230, 380)) is None
 
     def test_the_village_is_found_in_the_middle_of_the_screen(self) -> None:
         """Both themes, so nothing downstream has to take the camera on trust."""
@@ -4275,17 +4169,6 @@ class BoundaryTests(unittest.TestCase):
 
     def test_a_screen_with_no_boundary_on_it_has_no_village_box(self) -> None:
         assert village_box((FRAMES / "attack_menu.png").read_bytes()) is None
-
-    def test_the_boundary_is_read_over_two_village_themes(self) -> None:
-        """The theme repaints the ground under the stroke, not the stroke itself."""
-        rays = [angle * 30 for angle in range(12)]
-        for name in ("battle_boundary_grass.png", "battle_boundary_ice.png"):
-            frame = (FRAMES / name).read_bytes()
-            points = [reach for angle in rays if (reach := boundary_reach(frame, angle))]
-            radii = sorted(math.hypot(x - 800, y - 400) for x, y in points)
-            assert len(points) >= 6, name
-            # One closed curve, so the readings sit well out from the middle.
-            assert radii[len(radii) // 2] > 200, (name, radii)
 
 
 class FieldTests(unittest.TestCase):
@@ -5016,9 +4899,9 @@ class AttackTests(unittest.TestCase):
         assert acts == ["siege", "troops", "hero", "settle", "rage", "hero", "settle"]
 
     def test_a_drop_after_the_reading_goes_on_the_line_the_troops_ended_up_on(self) -> None:
-        """The reading can move the troops off a bent flank that refused them.
+        """The reading can push the troops' line out, and what follows goes on that line.
 
-        The next reading starts from that flank too, rather than the bent one.
+        The next reading still starts from the flank the tactic opened on.
         """
         runner = self._runner()
         moved = deploy_line(LINE_POINTS, *DEPLOY_LINES["bottom_right"])
@@ -5028,7 +4911,7 @@ class AttackTests(unittest.TestCase):
         def settle(_troops: object, _line: object, anchors: object) -> None:
             flanks.append(anchors)
             runner._sending = {}
-            runner._line, runner._anchors = moved, DEPLOY_LINES["bottom_right"]
+            runner._line = moved
 
         def act(
             step: AttackStep, row: BattleRow, line: list[tuple[int, int]], **_: object
@@ -5047,7 +4930,7 @@ class AttackTests(unittest.TestCase):
             runner._play_tactic(plan, DEPLOY_LINES["top_left"], self._row())
         assert lines[0] != moved
         assert lines[1] == moved
-        assert flanks == [DEPLOY_LINES["top_left"], DEPLOY_LINES["bottom_right"]]
+        assert flanks == [DEPLOY_LINES["top_left"], DEPLOY_LINES["top_left"]]
 
     def test_a_pause_is_counted_from_the_move_before_it_finishing(self) -> None:
         """Which is what makes the whole tactic immune to how slowly it got here.

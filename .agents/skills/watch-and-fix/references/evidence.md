@@ -33,7 +33,7 @@ uv run --no-sync ai_coc capture --count 30 --gap 1.5 --label <這次在測什麼
 ## 花一場戰鬥去量
 
 ```bash
-uv run --no-sync ai_coc probe --debug          # 實測出兵邊界, 對照判讀器的說法
+uv run --no-sync ai_coc probe --debug          # 實測出兵邊界, 對照格線模型讀到的不能下兵區域
 uv run --no-sync ai_coc bounds --debug         # 實測地圖邊緣, 回推村莊範圍
 ```
 

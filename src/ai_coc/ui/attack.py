@@ -360,18 +360,6 @@ SPOT_APART = 20
 # each cost a retry of about three seconds before a push out landed. The one rung
 # further away, 52 px out, took all five cards the first time.
 REFUSED_NEAR = 40
-# How many one-off cards the burst has to leave behind on a bent flank before
-# the bend is taken for refused ground and the preset flank takes over. One is
-# the siege machine with nobody in it, which the game refuses wherever it goes.
-# Measured over the home battles of 2026-11-17 to 11-27: of 1,154 on a bent
-# flank, 74 bursts left one card, 32 of them refused at every retry (21 a
-# machine read at x 620, between two cards, which `CARD_SPACING` has since
-# fixed), and 57 left two or more; outside the 26 whose whole
-# army stayed home, the bent line's retry ladder put those cards down within two
-# rungs on 8 of 31, needed three to five on 13 and lost one to three cards on 10.
-# Of 554 on the preset flank, 17 bursts left two or more and every one-off but
-# one empty machine landed on the first or second rung.
-MISREAD_REFUSALS = 2
 # How far inside the troops' line a siege machine or hero has to be aimed before
 # `onto_line` moves it onto the line. Over eleven recorded rounds the spots 1 to
 # 9 px inside all landed and refusals began at 13. The line is not the boundary,
@@ -447,9 +435,9 @@ CAMERA_DRAG_MS = 350
 CAMERA_SETTLE = 1.5
 
 # How much clear ground a flank needs between the village's own red line and the
-# edge of the playfield. `fitted_line` already sits 30 px outside the stroke and
-# a refusal is answered by pushing 70 px further, so this is the line plus one
-# push and nothing spare.
+# edge of the playfield. The red-line fit it was set for sat 30 px outside the
+# stroke and a refusal is answered by pushing 70 px further, so this is the line
+# plus one push and nothing spare.
 #
 # It is why the camera has to move at all. The card row takes the bottom of the
 # screen, which leaves the playfield 595 px tall, and a village fills nearly all
@@ -963,9 +951,9 @@ def onto_line(
     """A one-off drop moved out onto the troops' line when the planner aimed it inside.
 
     The planner places the siege machine and the heroes along the line it drew,
-    which is the prompt's base line copied; the troops go down along that line
-    bent onto the game's own boundary by `_flank`, which on a large village
-    sits well outside it. Over eleven recorded rounds 23 of those spots were
+    which is the prompt's base line copied; the troops go down along the line
+    `_flank` lays outside the village's refused ground, which on a large
+    village sits well outside it. Over eleven recorded rounds 23 of those spots were
     refused, the siege machine's on five rounds; 21 of them sat square across
     from the troops' line, 13 to 108 px inside it, and the other two just past
     its end. A refused card is retried from the shared ladder,
@@ -1597,13 +1585,6 @@ class AttackRunner(ScreenRunner):
     # taking anyway on a second question: is anything still sitting in a card.
     _last: bytes = PrivateAttr(default=b"")
     _line: list[tuple[int, int]] = PrivateAttr(default_factory=list)
-    # The flank `_flank` started from, before `fitted_line` bent it, which is
-    # where `_settle_drops` and `_spread_troops` go back to when the bent one
-    # refuses what was sent along it.
-    _preset: tuple[tuple[int, int], ...] = PrivateAttr(default=())
-    # The flank `_line` was drawn along, which those two move to `_preset`, so a
-    # later reading in the same battle starts from where an earlier one ended.
-    _anchors: tuple[tuple[int, int], ...] = PrivateAttr(default=())
     # This battle's tile lattice off the field model, and the troop line laid
     # by tile, which `_troop_line` pushes out a tile at a time.
     _lattice: Lattice | None = PrivateAttr(default=None)
@@ -2373,7 +2354,7 @@ class AttackRunner(ScreenRunner):
         battle = self._clear_flank(battle, deploy_candidates(screen)[0])
         self._keep_opening(battle)
         self._lattice = self._tiles = None
-        flank = self._preset = self._onscreen(deploy_candidates(screen)[0])
+        flank = self._onscreen(deploy_candidates(screen)[0])
         if not isinstance(plan, AttackPlan):
             return flank, plan
         field = read_field(battle)
@@ -2388,9 +2369,6 @@ class AttackRunner(ScreenRunner):
             no_deploy, self._lattice, plan.tile_span or screen_span(flank, self._lattice)
         )
         if self._tiles is not None and (ends := tile_line(self._tiles)) is not None:
-            # Its own preset, so a line that takes nothing is pushed a tile out
-            # (`_troop_line`).
-            self._preset = ends
             return ends, plan
         return flank, plan
 
@@ -2496,9 +2474,7 @@ class AttackRunner(ScreenRunner):
         the ground around it is not convex and a line whose ends are both clear
         can still cut through it. A pass that empties nothing at all is a line
         the village has grown over, so the flank is pushed out for the passes
-        that follow. A line `fitted_line` bent is the exception: one that takes
-        nothing was bent past the ground the game accepts, and goes back to the
-        preset instead.
+        that follow.
 
         A pass is judged on the cards, not on the screen. The red warning was
         what drove this before, and it pushed the flank out twice in every one
@@ -2550,22 +2526,7 @@ class AttackRunner(ScreenRunner):
             before, shot = shot, self._battle_frame("pass")
             drained = card_drained(before, shot, remaining)
             self._deployed |= bool(drained)
-            # **A bent line that takes nothing goes back to the preset, not
-            # further out.** `boundary_reach` takes the outermost thin red on a
-            # ray, and on a scenery with red railings past the map's edge that
-            # is the railing: the flank lands on ground the game refuses, and
-            # pushing it out only clamps it against `DEPLOY_BOUND` there.
-            # Measured over the farming runs of 2026-11-17 to 11-25, 1,577 home
-            # rounds: 26 bent lines took nothing and pushing rescued none of
-            # them, each battle lost whole, while 517 rounds whose boundary would
-            # not read played their line unbent and every one landed, the 6 a
-            # pass refused after a single push.
-            if not drained and self._preset and anchors != self._preset:
-                anchors, pushed = self._preset, 0
-                self._anchors = anchors
-                logger.info("The whole pass landed nothing; back to the preset flank %s", anchors)
-                line = deploy_line(LINE_POINTS, *push_line(anchors, pushed, self._middle))
-            elif not drained and pushed + 1 < DEPLOY_ATTEMPTS:
+            if not drained and pushed + 1 < DEPLOY_ATTEMPTS:
                 pushed += 1
                 logger.info("The whole pass landed nothing; flank pushed out to %d", pushed)
                 line = self._troop_line(anchors, pushed)
@@ -2582,7 +2543,7 @@ class AttackRunner(ScreenRunner):
 
         A tile line stays straight and on the map, stopping `EDGE_INSET` short of its edge.
         """
-        if self._tiles is not None and anchors == self._preset:
+        if self._tiles is not None:
             return deploy_line(LINE_POINTS, *(tile_line(self._tiles, pushed) or anchors))
         return deploy_line(LINE_POINTS, *push_line(anchors, pushed, self._middle))
 
@@ -2980,7 +2941,7 @@ class AttackRunner(ScreenRunner):
         # **The countdown is not waited out**: a drop during it starts the battle
         # there and then, and the boundary is already drawn. Measured 2026-09-26,
         # a siege machine put down with 8 秒 left had the battle clock at
-        # 2分鐘59秒 1.8 s later, and `fitted_line` answered the same line off the
+        # 2分鐘59秒 1.8 s later, and the red line read the same off the
         # last countdown frame as off the first battle frame. Waiting cost the
         # rest of the 30 s every round, 14 s when the plan came back in 12. This
         # used to say nothing could be placed then, from a run with no key.
@@ -3056,8 +3017,7 @@ class AttackRunner(ScreenRunner):
         added to it: the pause is the only idle time in a battle, and a check
         that fits inside it is free.
         """
-        line = self._troop_line(anchors, 0)
-        self._line, self._anchors = line, anchors
+        line = self._line = self._troop_line(anchors, 0)
         steps = merged(plan.steps)
         self._sending, self._unsent, self._onfield = {}, list(row.heroes), []
         self._named, self._spent, self._owed = {}, {}, []
@@ -3080,7 +3040,7 @@ class AttackRunner(ScreenRunner):
                         # and the row still owes its reading until it is.
                         self._settle_drops([] if left["troops"] else row.troops, line, anchors)
                         settled = not left["troops"]
-                        line, anchors = self._line, self._anchors
+                        line = self._line
                     elif self._battle_ended("playing"):
                         logger.info("The battle ended with %d step(s) still to play", len(steps))
                         return
@@ -3250,11 +3210,8 @@ class AttackRunner(ScreenRunner):
         checked deployment took, once instead of six times.
 
         A whole row of troops still holding something is the line rather than
-        the taps: `_spread_troops` answers that by moving the flank, back to the
-        preset where `fitted_line` bent it and further out otherwise, which is
-        the backstop that was always underneath the probing. `MISREAD_REFUSALS`
-        one-off cards refused on a bent line take the troops and the retries
-        back to the preset before any pass.
+        the taps: `_spread_troops` answers that by pushing the flank out, which
+        is the backstop that was always underneath the probing.
 
         **The bars are given `HERO_SETTLE` from the last drop before anything
         reads them.** This used to capture the moment the pause began, which on
@@ -3294,22 +3251,6 @@ class AttackRunner(ScreenRunner):
             len(sent),
             len(holding),
         )
-        # **One-off cards refused on a bent line send everything still to go
-        # back to the preset.** They went down along the line, so two refused
-        # there (one alone is the empty siege machine) is the line bent onto
-        # scenery past the map's edge (see `_spread_troops`), even where some of
-        # its points take troops and no pass drains nothing: on 2026-11-27 at
-        # 02:22 the troop passes stayed on it and the heroes climbed its retry
-        # ladder, every rung refused.
-        if len(missing) >= MISREAD_REFUSALS and self._preset and anchors != self._preset:
-            anchors = self._anchors = self._preset
-            line = deploy_line(LINE_POINTS, *push_line(anchors, 0, self._middle))
-            self._line = line
-            logger.info(
-                "%d one-off card(s) refused on the bent flank; back to the preset flank %s",
-                len(missing),
-                anchors,
-            )
         if holding:
             # The cards still to send, and the leftovers the battle poll pours,
             # follow the troops to whichever line ended up taking them.
@@ -3737,7 +3678,7 @@ class AttackRunner(ScreenRunner):
         the whole stage.
 
         Everything here is the home village's own machinery — the camera, the
-        boundary fit, the passes — with the two things the builder
+        preset flank, the passes — with the two things the builder
         base does not have taken out. There are no spells to hold back and no
         ability moment to schedule, so what is left after the drops is the
         clock-free part of an attack: the army goes down and the machine is

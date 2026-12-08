@@ -18,12 +18,14 @@ import itertools
 from unittest.mock import patch
 
 from PIL import Image, ImageDraw, ImageChops
+import numpy as np
 import pytest
 
 from ai_coc import cli, plans, drawing, commands, logging_setup
 from ai_coc.ui import attack
 from ai_coc.models import (
     CardRow,
+    Lattice,
     BaseGrid,
     FrameLog,
     NightPlan,
@@ -40,7 +42,8 @@ from ai_coc.models import (
 from ai_coc.drawing import CARD_ROW_TOP, legend, row_line, draw_plan
 from ai_coc.ui.attack import CARD_ROW_Y, AttackRunner, planned_drops
 from ai_coc.adapters.adb import AdbController
-from ai_coc.parsers.boundary import boundary_diamond
+from ai_coc.parsers.ground import base_grid
+from ai_coc.adapters.ground import read_grid
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -66,10 +69,10 @@ def _near(point: tuple[int, int], line: list[tuple[int, int]]) -> float:
     return best
 
 
-class TestBoundaryDiamond:
+class TestPointingGrid:
     def test_the_home_reference_fits_the_diamond_its_grid_was_approved_on(self) -> None:
-        """The corners the user looked at on 2026-11-21, found by hand then: within two pixels."""
-        grid = boundary_diamond(DAY)
+        """The corners the user looked at on 2026-11-21, found by hand then off the red line: within two pixels."""
+        grid = read_grid(DAY)
         assert grid is not None
         approved = {
             "top": (761, 93),
@@ -83,27 +86,43 @@ class TestBoundaryDiamond:
             assert abs(found[1] - y) <= 2, corner
         assert grid.empty == []
 
-    def test_a_base_that_is_not_square_says_which_corner_is_bare_ground(self) -> None:
-        """The builder base reference: its line stops 146 px short of the diamond's right corner.
-
-        Its upper left edge is the shortest outermost edge measured, 51 px, so
-        this is also what holds `DIAMOND_RUN` from above.
-        """
-        grid = boundary_diamond(NIGHT)
-        assert grid == BaseGrid(
-            top=(896, 184), right=(1281, 472), bottom=(831, 810), left=(447, 521), empty=["right"]
-        )
-
-    def test_red_scenery_beside_the_village_is_not_an_edge(self) -> None:
-        """A red pier ran 47 to 49 px along the map's own direction and put the left corner at x 3."""
-        grid = boundary_diamond((FRAMES / "battle_red_scenery.png").read_bytes())
+    def test_red_scenery_beside_the_village_is_not_refused_ground(self) -> None:
+        """A red pier ran along the map's own direction and once put the red line's left corner at x 3."""
+        grid = read_grid((FRAMES / "battle_red_scenery.png").read_bytes())
         assert grid is not None
-        assert (grid.left, grid.right) == ((189, 438), (1409, 438))
+        for found, red in zip((grid.left, grid.right), ((189, 438), (1409, 438)), strict=True):
+            assert abs(found[0] - red[0]) <= 3
+            assert abs(found[1] - red[1]) <= 3
 
-    def test_a_frame_with_no_outline_draws_no_grid(self) -> None:
-        """A village, and a battle far enough along that the line has gone to pieces."""
-        for name in ("hud_day", "hud_night", "battle_in_progress", "night_battle", "attack_menu"):
-            assert boundary_diamond((FRAMES / f"{name}.png").read_bytes()) is None, name
+    def test_a_base_that_is_not_square_says_which_corner_is_bare_ground(self) -> None:
+        """Refused ground from line 10 to 40 both ways, short of the right corner by ten tiles."""
+        lattice = Lattice(
+            period=plans.REFERENCE_PERIOD, u0=plans.REFERENCE_U0, v0=plans.REFERENCE_V0
+        )
+        x, y = np.meshgrid((np.arange(512) + 0.5) * 1600 / 512, (np.arange(288) + 0.5) * 900 / 288)
+        i, j = lattice.tile_of(x, y)  # ty: ignore[invalid-argument-type]
+        base = (i >= 10) & (i <= 40) & (j >= 10) & (j <= 40) & ((i <= 30) | (j <= 30))
+        grid = base_grid(base.astype(float), lattice)
+        assert grid is not None
+        assert grid.empty == ["right"]
+        assert grid.right == tuple(round(v) for v in lattice.at(40, 40))
+
+    def test_no_refused_ground_draws_no_grid(self) -> None:
+        lattice = Lattice(
+            period=plans.REFERENCE_PERIOD, u0=plans.REFERENCE_U0, v0=plans.REFERENCE_V0
+        )
+        assert base_grid(np.zeros((288, 512)), lattice) is None
+
+    def test_a_frame_with_no_lattice_draws_no_grid(self) -> None:
+        """A village, the attack menu, and builder base frames the model fits no lattice on."""
+        for name in (
+            "hud_day",
+            "hud_night",
+            "night_battle",
+            "attack_menu",
+            "night_flat_reference",
+        ):
+            assert read_grid((FRAMES / f"{name}.png").read_bytes()) is None, name
 
     def test_the_grid_is_cut_along_the_diamond_from_its_top_corner(self) -> None:
         grid = BaseGrid(top=(800, 100), right=(1200, 400), bottom=(800, 700), left=(400, 400))
@@ -342,7 +361,7 @@ class TestPlannedDrops:
 class TestPicture:
     def _picture(self, *, against: bool = False) -> Image.Image:
         tactic = planned_drops(plans.default_day(), DAY, DAY_CAMERA)
-        png = draw_plan(DAY, boundary_diamond(DAY), tactic.steps, tactic.steps if against else [])
+        png = draw_plan(DAY, read_grid(DAY), tactic.steps, tactic.steps if against else [])
         return Image.open(io.BytesIO(png)).convert("RGB")
 
     def test_nothing_is_drawn_over_the_card_row(self) -> None:
@@ -463,7 +482,7 @@ class TestDrawCommand:
         assert Image.open(report.image).size[0] == 1600
         assert (report.plan, report.world, report.camera) == (SCREEN, "day", DAY_CAMERA)
         assert report.tactic == planned_drops(plans.default_day(), DAY, DAY_CAMERA)
-        assert report.grid == boundary_diamond(DAY)
+        assert report.grid == read_grid(DAY)
         text = commands.draw_text(report)
         assert text.splitlines()[0] == str(report.image)
         # The middle of the diamond at (819, 471), 102 px higher on a centred village, as a plan writes a point.
@@ -480,6 +499,14 @@ class TestDrawCommand:
         written.write_text(plans.default_night().model_dump_json(), encoding="utf-8")
         assert self._draw(tmp_path, png=frame, plan=str(written)).world == "night"
 
+    def test_the_builder_base_gets_no_grid_even_where_the_model_fits_one(
+        self, tmp_path: Path
+    ) -> None:
+        """A builder base second stage passes the model's fit, but the model was not trained on it."""
+        frame = FRAMES / "night_stage2_cards.png"
+        assert read_grid(frame.read_bytes()) is not None
+        assert self._draw(tmp_path, png=frame, world="night", only="grid").grid is None
+
     def test_the_grid_or_the_plan_can_be_drawn_alone(self, tmp_path: Path) -> None:
         frame = FRAMES / "battle_flat_reference.png"
         grid = self._draw(tmp_path, png=frame, only="grid")
@@ -489,10 +516,10 @@ class TestDrawCommand:
         assert plan.grid is None
         assert plan.tactic is not None
         # Leaving the grid out is not the same as failing to read it.
-        assert "讀不到紅線" not in commands.draw_text(plan)
+        assert "定不出格線" not in commands.draw_text(plan)
         unread = self._draw(tmp_path, png=FRAMES / "hud_day.png", only="grid")
         assert (unread.outcome, unread.grid) == ("drawn", None)
-        assert "讀不到紅線" in commands.draw_text(unread)
+        assert "定不出格線" in commands.draw_text(unread)
 
     def test_an_attack_run_gives_the_frame_its_newest_battle_kept_and_the_cameras_shift(
         self, tmp_path: Path
@@ -647,7 +674,7 @@ class TestLaterFrame:
     ) -> None:
         later = FRAMES / "battle_in_progress.png"
         report = self._draw(tmp_path, later)
-        assert report.grid == boundary_diamond(DAY)
+        assert report.grid == read_grid(DAY)
         assert report.tactic == planned_drops(plans.default_day(), DAY, DAY_CAMERA)
         picture = Image.open(report.image).convert("RGB")
         row = (0, CARD_ROW_TOP, 1600, 900)

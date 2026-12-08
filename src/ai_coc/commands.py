@@ -293,9 +293,10 @@ from ai_coc.parsers.scout import (
     searching_opponent,
 )
 from ai_coc.parsers.world import current_world
+from ai_coc.parsers.ground import refused_reach
 from ai_coc.adapters.config import ConfigStore, gemini_key
 from ai_coc.adapters.detect import MODEL_FILE, LABELS_FILE, VillageModel
-from ai_coc.adapters.ground import fit_field
+from ai_coc.adapters.ground import fit_field, read_grid, read_refused
 from ai_coc.parsers.lattice import fit_lattice
 from ai_coc.parsers.village import (
     ROLES,
@@ -311,13 +312,7 @@ from ai_coc.parsers.village import (
 from ai_coc.parsers.village import growth as village_growth
 from ai_coc.parsers.village import search as village_search
 from ai_coc.parsers.village import closest as closest_names
-from ai_coc.parsers.boundary import (
-    PLAYFIELD,
-    VILLAGE_CENTRE,
-    village_box,
-    boundary_reach,
-    boundary_diamond,
-)
+from ai_coc.parsers.boundary import PLAYFIELD, VILLAGE_CENTRE, village_box
 from ai_coc.parsers.building import (
     REELS,
     CONVERT,
@@ -4048,20 +4043,20 @@ SURVEY_LINES: dict[SurveyOutcome, str] = {
 # what fits: a refused drop costs no troop but does cost the capture that reads
 # the card afterwards, so a wider sweep runs past the end of the battle.
 SURVEY_RAYS = tuple(angle * 30 for angle in range(12))
-# How far either side of the predicted line the two drops go. Wider than the
-# margin `fitted_line` already adds, so a ray that agrees really does straddle it.
+# How far either side of the predicted line the two drops go, so a ray that
+# agrees really does straddle it.
 SURVEY_MARGIN = 60
 
 
 class _BoundarySurvey(AttackRunner):
     """An attack that surveys the deployment boundary instead of fighting.
 
-    The boundary reader is the least certain thing in the loop: its colour
-    thresholds were measured on four village themes and the map diamond was
-    calibrated by eye. This is how to find out whether it still agrees with the
-    game — on a new theme, after a game update, or when a battle goes wrong for
-    reasons the recorded frames do not explain. It costs a battle that is thrown
-    away, which costs nothing but the time.
+    The battle's troop line stands on the field model's refused ground, read
+    off frames rather than off the game's answers. This is how to find out
+    whether it still agrees with the game — on a new theme, after a game
+    update, or when a battle goes wrong for reasons the recorded frames do not
+    explain. It costs a battle that is thrown away, which costs nothing but the
+    time.
     """
 
     survey: BoundarySurvey = BoundarySurvey(outcome="surveyed")
@@ -4072,11 +4067,16 @@ class _BoundarySurvey(AttackRunner):
         if battle is None:
             logger.warning("Never reached the battle; nothing to survey")
             return
+        no_deploy = read_refused(battle)
         for degrees in SURVEY_RAYS:
-            reach = boundary_reach(battle, degrees)
+            reach = (
+                None if no_deploy is None else refused_reach(no_deploy, degrees, VILLAGE_CENTRE)
+            )
             if reach is None:
                 self.survey.unread.append(degrees)
-                logger.info("Ray %.0f: the reader found no boundary", degrees)
+                logger.info(
+                    "Ray %.0f: the model read no refused ground it saw the end of", degrees
+                )
                 continue
             radius = math.hypot(reach[0] - VILLAGE_CENTRE[0], reach[1] - VILLAGE_CENTRE[1])
             dx, dy = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
@@ -4128,10 +4128,10 @@ def _survey_battle(runner: AttackRunner) -> None:
 
 
 def probe(frames: FrameLog) -> BoundarySurvey:
-    """Survey where drops are really accepted, and compare it to what the reader says.
+    """Survey where drops are really accepted, and compare it to what the field model says.
 
     Spends a battle to answer one question the recorded frames cannot: whether
-    the red line the parser found is the line the game is enforcing.
+    the refused ground the model reads ends where the game's does.
     """
     adb, display = _session(frames)
     if _village_now(adb, display) == "night":
@@ -7813,11 +7813,11 @@ def _draw_notes(report: DrawReport) -> list[str]:
         )
     if report.grid is None:
         if report.only != "plan" and not report.on_lattice:
-            notes.append("這張圖讀不到紅線, 沒有畫格線")
+            notes.append("這張圖定不出格線 (夜世界或不是戰鬥畫面), 沒有畫九宮格")
     else:
         notes.append(
-            "格線是紅線外框的菱形, 村莊不是正方形時它也不是"
-            + (", 標 (空地) 的角紅線沒有到" if report.grid.empty else "")
+            "九宮格是格線模型從這張圖讀到的不能下兵區域的外框菱形, 村莊不是正方形時它也不是"
+            + (", 標 (空地) 的角附近沒有不能下兵的地方" if report.grid.empty else "")
         )
         blocked = [name for name, at in _grid_places(report.grid).items() if _off_limits(at)]
         if blocked:
@@ -7951,8 +7951,8 @@ def draw(asked: DrawOptions, frames: FrameLog) -> DrawReport:
         only=asked.only,
         on=asked.on.resolve() if asked.on else None,
     )
-    if asked.only in (None, "grid"):
-        report.grid = boundary_diamond(png)
+    if asked.only in (None, "grid") and asked.world != "night":
+        report.grid = read_grid(png)
     against: list[PlannedDrop] = []
     if asked.only in (None, "plan"):
         report.plan, plan = _drawn_plan(asked.plan, asked.world)
