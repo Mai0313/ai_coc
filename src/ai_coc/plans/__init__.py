@@ -101,12 +101,20 @@ def on_screen(plan: AttackPlan) -> AttackPlan:
 
 
 def load(path: Path) -> AttackPlan:
-    return AttackPlan.model_validate_json(path.read_text(encoding="utf-8"))
+    """A written home village plan, refused here if the reference camera cannot place one of its tiles."""
+    plan = AttackPlan.model_validate_json(path.read_text(encoding="utf-8"))
+    # A battle whose lattice does not fit plays the plan on the reference
+    # camera, so a tile off it is refused before any battle pays to find out.
+    on_screen(plan)
+    return plan
 
 
 def load_any(path: Path) -> AttackPlan | NightPlan:
-    """A written plan for whichever village it was written for."""
-    return _EITHER.validate_json(path.read_text(encoding="utf-8"))
+    """A written plan for whichever village it was written for, a home one checked as `load` does."""
+    plan = _EITHER.validate_json(path.read_text(encoding="utf-8"))
+    if isinstance(plan, AttackPlan):
+        on_screen(plan)
+    return plan
 
 
 def resolve(value: str) -> AttackPlan | NightPlan:

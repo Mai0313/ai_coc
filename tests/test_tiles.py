@@ -167,6 +167,21 @@ class TestPlanFile:
         with pytest.raises(ValidationError):
             AttackPlan.model_validate({"steps": [{**step, "at": mixed}]})
 
+    def test_a_tile_the_reference_camera_cannot_place_is_refused_on_loading(
+        self, tmp_path: Path
+    ) -> None:
+        """A battle with no lattice plays on that camera, so the file is refused before a battle pays for it."""
+        data = json.loads((plans.PLAN_DIR / "valkyrie_haste_top_right.json").read_text("utf-8"))
+        hero = next(step for step in data["steps"] if step["act"] == "hero")
+        # Two tiles from the bottom corner, below the reference camera's screen.
+        data["steps"].append({**hero, "at": [{"i": 0, "j": 48}]})
+        path = tmp_path / "low.json"
+        path.write_text(json.dumps(data), "utf-8")
+        with pytest.raises(ValidationError):
+            plans.load(path)
+        with pytest.raises(ValidationError):
+            plans.resolve(str(path))
+
     def test_a_corner_counts_for_both_edges_it_joins(self) -> None:
         plan = AttackPlan(steps=[_troops((50, 0), (50, 20))])
         assert plan.tile_span == TileSpan(side="B", start=0, end=20)
