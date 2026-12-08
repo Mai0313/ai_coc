@@ -3,7 +3,7 @@
 For every cell of a grid a quarter of the frame's size it answers how sure it
 is that the cell lies on the 50-tile map, that the game refuses a troop there,
 and that a wall stands there; `parsers.ground` turns the first two into this
-battle's lattice and the troop line. coc-vision owns the model, its training
+battle's lattice, the troop line and `draw`'s pointing grid. coc-vision owns the model, its training
 and its data. The two files its export writes ship inside the package
 (`weights/`), so the model always matches the code that reads it.
 """
@@ -20,11 +20,11 @@ from pydantic import BaseModel, PrivateAttr
 import onnxruntime as ort
 
 from ai_coc.models import LatticeFit, FieldLabels
-from ai_coc.parsers.ground import fit_lattice
+from ai_coc.parsers.ground import base_grid, fit_lattice
 from ai_coc.adapters.detect import screen_input
 
 if TYPE_CHECKING:
-    from ai_coc.models import Lattice, LatticeGap
+    from ai_coc.models import Lattice, BaseGrid, LatticeGap
 
 logger = logging.getLogger(__name__)
 
@@ -85,3 +85,15 @@ def read_field(png: bytes) -> tuple[Lattice, np.ndarray] | LatticeGap:
     playable, no_deploy = model.read(png)
     found = fit_lattice(playable).found
     return found if isinstance(found, str) else (found, no_deploy)
+
+
+def read_grid(png: bytes) -> BaseGrid | None:
+    """The pointing grid off the frame (`parsers.ground.base_grid`); None where no lattice fits or no refused ground reads."""
+    field = read_field(png)
+    return None if isinstance(field, str) else base_grid(field[1], field[0])
+
+
+def read_refused(png: bytes) -> np.ndarray | None:
+    """The model's refused ground off the frame, whether a lattice fits or not; None without the model."""
+    model = ground_model()
+    return None if model is None else model.read(png)[1]

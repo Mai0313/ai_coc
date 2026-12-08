@@ -659,11 +659,11 @@ class StorageCapacity(BaseModel):
 
 
 class ProbeRay(BaseModel):
-    """What one ray of a boundary survey found, against what the reader predicted.
+    """What one ray of a boundary survey found, against where the field model's refused ground ended.
 
     Two drops per ray, one either side of the predicted line. The one inside is
     expected to be refused and the one outside accepted; anything else is the
-    reader disagreeing with the game, which is the whole reason to run this.
+    model disagreeing with the game, which is the whole reason to run this.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -686,7 +686,7 @@ SurveyOutcome = Literal["surveyed", "on_night"]
 
 
 class BoundarySurvey(BaseModel):
-    """A whole survey, and how much of it the boundary reader got right."""
+    """A whole survey, and how much of it the field model got right."""
 
     rays: list[ProbeRay] = Field(default_factory=list)
     unread: list[float] = Field(default_factory=list)
@@ -1178,11 +1178,11 @@ GridCorner = Literal["top", "right", "bottom", "left"]
 
 
 class BaseGrid(BaseModel):
-    """The diamond a village's red deployment line fits in, as its four corners on screen.
+    """The diamond a village's refused ground fits in, as its four corners on screen (`parsers.ground.base_grid`).
 
-    It is the line's bounding box along the map's own two directions, so a
+    It is that ground's bounding box along the map's own two directions, so a
     base that is not square leaves ground inside it: `empty` names the corners
-    on screen the line does not reach.
+    on screen it does not reach.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -4389,7 +4389,8 @@ class DrawReport(BaseModel):
     against: str | None = None
     # What was asked for alone (`--only`); None is both the plan and the grid.
     only: Literal["plan", "grid", "lattice"] | None = None
-    # None with a grid asked for is a frame whose red line would not read.
+    # None with a grid asked for is a frame the field model fits no lattice on
+    # (the builder base included) or reads no refused ground on.
     grid: BaseGrid | None = None
     tactic: PlannedTactic | None = None
     # A plan naming tiles is drawn on the lattice the field model fitted, in

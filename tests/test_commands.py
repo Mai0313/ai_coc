@@ -22,6 +22,7 @@ import contextlib
 from unittest.mock import MagicMock, patch
 
 from PIL import Image
+import numpy as np
 import pytest
 import adbutils
 from pydantic import ValidationError
@@ -124,6 +125,7 @@ from ai_coc.ui.runner import ScreenRunner
 from ai_coc.adapters.adb import PNG_MAGIC, AdbController, AdbControlError
 from ai_coc.parsers.home import PANEL_CLOSE, CLOCK_TOWER_BELOW
 from ai_coc.parsers.scout import TOPUP_CLOSE, EVENT_NOTICE_CLOSE
+from ai_coc.parsers.ground import refused_reach
 from ai_coc.parsers.village import SECTIONS, UNLOCKED_FROM, merge
 from ai_coc.parsers.building import army_list
 from ai_coc.parsers.gamedata import READING, GameDataError
@@ -5315,6 +5317,10 @@ class HelperCommandTests(unittest.TestCase):
         assert "才能派" in commands.helper_line(cooling)
 
 
+# A refused-ground plane for a survey whose ray reads are patched.
+PLANE = np.zeros((288, 512))
+
+
 class SurveyRunnerTests(unittest.TestCase):
     """The two battles spent measuring rather than fighting."""
 
@@ -5352,7 +5358,8 @@ class SurveyRunnerTests(unittest.TestCase):
             patch.object(AdbController, "in_front", return_value=False),
             patch.object(commands, "SURVEY_RAYS", (0.0,)),
             patch.object(commands, "card_groups", return_value=[[171]]),
-            patch.object(commands, "boundary_reach", return_value=(1200, 400)),
+            patch.object(commands, "read_refused", return_value=PLANE),
+            patch.object(commands, "refused_reach", return_value=(1200, 400)),
             patch.object(commands, "live_cards", return_value=[171]),
             patch.object(commands._BoundarySurvey, "_wait_for_battle", return_value=b"battle"),
             patch.object(AdbController, "screenshot", return_value=b""),
@@ -5369,7 +5376,8 @@ class SurveyRunnerTests(unittest.TestCase):
             patch.object(commands, "SURVEY_RAYS", (0.0, 90.0)),
             patch.object(commands, "card_groups", return_value=[[171]]),
             patch.object(commands._BoundarySurvey, "_wait_for_battle", return_value=b"battle"),
-            patch.object(commands, "boundary_reach", side_effect=[(1200, 400), None]),
+            patch.object(commands, "read_refused", return_value=PLANE),
+            patch.object(commands, "refused_reach", side_effect=[(1200, 400), None]),
             # The inside drop drains nothing (refused) and the outside one drains the card.
             patch.object(commands, "card_drained", side_effect=[[], [171]]),
             patch.object(commands._BoundarySurvey, "_frame", return_value=b""),
@@ -5383,6 +5391,30 @@ class SurveyRunnerTests(unittest.TestCase):
         assert runner.survey.unread == [90.0]
         assert runner.survey.agreement == "1/1 rays agreed, 1 unread"
         assert tapped.call_count == 2
+
+    def test_without_the_model_every_ray_is_unread_and_nothing_is_dropped(self) -> None:
+        runner = self._boundary()
+        with (
+            patch.object(commands, "SURVEY_RAYS", (0.0, 90.0)),
+            patch.object(commands, "card_groups", return_value=[[171]]),
+            patch.object(commands._BoundarySurvey, "_wait_for_battle", return_value=b"battle"),
+            patch.object(commands, "read_refused", return_value=None),
+            patch.object(AdbController, "tap_many") as tapped,
+        ):
+            runner._deploy(b"")
+        assert (runner.survey.rays, runner.survey.unread) == ([], [0.0, 90.0])
+        tapped.assert_not_called()
+
+    def test_the_predicted_line_is_the_outermost_refused_ground_on_the_ray(self) -> None:
+        """The base has gaps, so a ray can cross refused ground more than once; ground the model cannot read is none."""
+        plane = np.zeros((288, 512))
+        # Screen x 1000 to 1100 and 1250 to 1300 along y 400, which is row 128.
+        plane[128, 320:352] = plane[128, 400:416] = 1.0
+        assert refused_reach(plane, 0, (800, 400)) == (1299, 400)
+        assert refused_reach(plane, 180, (800, 400)) is None
+        # Under the card row the model reads nothing.
+        plane[240, :] = 1.0
+        assert refused_reach(plane, 90, (800, 400)) is None
 
     def test_a_battle_that_never_opened_surveys_nothing(self) -> None:
         runner = self._boundary()

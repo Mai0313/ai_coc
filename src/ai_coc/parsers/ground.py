@@ -16,20 +16,25 @@ over 393 recorded home openings that moved no corner more than 1.7 px and
 changed no frame's outcome, so it is left out. The lines run along
 `u = y - 0.75x` and `v = y + 0.75x`, as `Lattice` says.
 
+The same refused ground gives `ai_coc draw` its pointing grid (`base_grid`)
+and `ai_coc probe` the line it tests against the game (`refused_reach`).
+
 The builder base is not read: the model was trained on the home village alone.
 """
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING
 import logging
 
 import numpy as np
 
-from ai_coc.models import MAP_TILES, Lattice, LatticeFit, side_tile
+from ai_coc.models import MAP_TILES, Lattice, BaseGrid, LatticeFit, side_tile
+from ai_coc.parsers.boundary import PLAYFIELD, UI_PANELS
 
 if TYPE_CHECKING:
-    from ai_coc.models import TileSpan
+    from ai_coc.models import TileSpan, GridCorner
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +86,13 @@ HUD_BUTTONS = (
 # How finely the refused ground is walked: along a stretch, and inward from
 # the map's edge, as far as the map's middle.
 TILE_SAMPLE = 0.25
+# A corner of the pointing grid is bare ground (`BaseGrid.empty`) when no
+# refused ground reads within this many tiles of it, along both of the map's
+# directions. Measured 2026-12-09 against the red line's own diamond on the 287
+# day openings of 2026-12-01 to 12-08 it read on: at 8 the two named the same
+# corners bare on 573 of the 579 that lay on the playfield, at 6 on 554, and
+# at 10 on 575 with four bare corners missed.
+CORNER_TILES = 8
 
 
 def _cell_centres(shape: tuple[int, int]) -> tuple[np.ndarray, np.ndarray, float, float]:
@@ -216,6 +228,18 @@ def fit_lattice(playable: np.ndarray) -> LatticeFit:
     return fit
 
 
+def _refused(no_deploy: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Which of these screen points the model reads as refused ground; one it cannot read (off the frame, the card row, a button) is not."""
+    h, w = no_deploy.shape
+    read = (x >= 0) & (x < SCREEN[0]) & (y >= 0) & (y < CARD_ROW_TOP)
+    for left, top, right, bottom in HUD_BUTTONS:
+        read &= ~((x >= left) & (x <= right) & (y >= top) & (y <= bottom))
+    col, row = np.floor(x * w / SCREEN[0]).astype(int), np.floor(y * h / SCREEN[1]).astype(int)
+    refused = np.zeros(read.shape, dtype=bool)
+    refused[read] = no_deploy[row[read], col[read]] >= SURE
+    return refused
+
+
 def refused_depth(no_deploy: np.ndarray, lattice: Lattice, span: TileSpan) -> float | None:
     """The outermost refused ground along a stretch of one map edge, as tiles in from that edge; None where none reads.
 
@@ -225,20 +249,76 @@ def refused_depth(no_deploy: np.ndarray, lattice: Lattice, span: TileSpan) -> fl
     a stretch partly hidden can only answer deeper than the truth there, never
     shallower.
     """
-    h, w = no_deploy.shape
     low, high = sorted((span.start, span.end))
     depths = np.arange(0, MAP_TILES / 2 + TILE_SAMPLE / 2, TILE_SAMPLE)
     depth, along = np.meshgrid(depths, np.arange(low, high + TILE_SAMPLE / 2, TILE_SAMPLE))
     # `side_tile` and `Lattice.at` are plain arithmetic, so they take the whole grid at once.
     i, j = side_tile(span.side, depth, along)  # ty: ignore[invalid-argument-type]
     x, y = (np.asarray(one) for one in lattice.at(i, j))
-    col, row = np.floor(x * w / SCREEN[0]).astype(int), np.floor(y * h / SCREEN[1]).astype(int)
-    read = (col >= 0) & (col < w) & (row >= 0) & (row < h) & (y < CARD_ROW_TOP)
-    for left, top, right, bottom in HUD_BUTTONS:
-        read &= ~((x >= left) & (x <= right) & (y >= top) & (y <= bottom))
-    refused = np.zeros(read.shape, dtype=bool)
-    refused[read] = no_deploy[row[read], col[read]] >= SURE
+    refused = _refused(no_deploy, x, y)
     hit = refused.any(axis=1)
     if not hit.any():
         return None
     return float(depths[refused.argmax(axis=1)[hit]].min())
+
+
+def base_grid(no_deploy: np.ndarray, lattice: Lattice) -> BaseGrid | None:
+    """The diamond this battle's refused ground fits in on its lattice, which `ai_coc draw` points with; None where none reads on the map.
+
+    It is the refused ground's extent along the lattice's i and j, so its edges
+    run along the map's own two directions and it follows the base, not the
+    map: a base that is not square leaves ground inside it, and `empty` names
+    the corners on the playfield with no refused ground near them. A corner
+    can lie off the screen or under the card row, placed by the ground that
+    shows along its two edges.
+    """
+    xs, ys, _, _ = _cell_centres(no_deploy.shape)
+    x, y = np.meshgrid(xs, ys)
+    hit = _refused(no_deploy, x, y)
+    x, y = x[hit], y[hit]
+    i = (lattice.u0 - (y - MAP_SLOPE * x)) / lattice.period
+    j = ((y + MAP_SLOPE * x) - lattice.v0) / lattice.period
+    on = (i >= 0) & (i <= MAP_TILES) & (j >= 0) & (j <= MAP_TILES)
+    i, j = i[on], j[on]
+    if not len(i):
+        return None
+    tiles: dict[GridCorner, tuple[float, float]] = {
+        "top": (i.max(), j.min()),
+        "right": (i.max(), j.max()),
+        "bottom": (i.min(), j.max()),
+        "left": (i.min(), j.min()),
+    }
+    corners = {name: lattice.at(*tile) for name, tile in tiles.items()}
+    left, top, right, bottom = PLAYFIELD
+    empty: list[GridCorner] = [
+        name
+        for name, (ci, cj) in tiles.items()
+        if left <= corners[name][0] <= right
+        and top <= corners[name][1] <= bottom
+        and not any(
+            a <= corners[name][0] <= c and b <= corners[name][1] <= d for a, b, c, d in UI_PANELS
+        )
+        and not (np.maximum(np.abs(i - ci), np.abs(j - cj)) <= CORNER_TILES).any()
+    ]
+    logger.info("The refused ground fits in %s, empty at %s", corners, empty)
+    return BaseGrid(
+        **{name: (round(px), round(py)) for name, (px, py) in corners.items()}, empty=empty
+    )
+
+
+def refused_reach(
+    no_deploy: np.ndarray, degrees: float, centre: tuple[int, int]
+) -> tuple[int, int] | None:
+    """The outermost refused ground the model reads along one ray out of `centre`, or None where the ray meets none.
+
+    Outermost because the base has gaps in it: only the last refused ground on
+    a ray bounds the ground a drop is taken on.
+    """
+    step = np.arange(1, math.hypot(*SCREEN))
+    x = centre[0] + step * math.cos(math.radians(degrees))
+    y = centre[1] + step * math.sin(math.radians(degrees))
+    refused = _refused(no_deploy, x, y)
+    if not refused.any():
+        return None
+    last = int(np.nonzero(refused)[0][-1])
+    return round(float(x[last])), round(float(y[last]))
