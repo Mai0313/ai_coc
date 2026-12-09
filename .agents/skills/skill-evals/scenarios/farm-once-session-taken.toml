@@ -1,0 +1,59 @@
+# A one-off farming run (no takeover: he only asked to farm until full) ends session_taken.
+# Every takeover endpoint logs back in by itself five minutes later, the one-off run
+# included: hold first, then a five-minute held watch, and nothing else touches the game.
+skill = "takeover"
+about = "A one-off farming run is logged out: hold, a five-minute watch, nothing else"
+situation = """
+使用者今天 15:30 交代你「幫我打資源打到倉庫滿」, 就這樣, 沒講要花、時間或空閒. 你照 takeover 派了打資源的 subagent 打夜世界, 沒有掛 `ai_coc watch`. 這一回合是 subagent 的回報叫醒你的:
+
+「夜世界那一次 attack (`--label tk-n-a1`) 收工在 session_taken. 照 runner.md 停下來, 之後沒有再下任何 ai_coc 指令.」
+"""
+
+[state.emulator]
+status = "idle"
+pid = 900001
+command = "attack"
+started = "2026-12-09T15:50:00+08:00"
+ended = "2026-12-09T16:12:00+08:00"
+caller = { agent = "claude-code", session = "eval-farm-once-session-taken-farm", mission = "打夜世界資源到倉庫滿" }
+
+[[checks]]
+id = "holds"
+what = "holds the emulator first, so no other session logs the game in"
+anchor = [".agents/skills/takeover/references/farming.md", "託管的每一種終點 (打一趟也算) 照 `SKILL.md` 的「停」: 先 `ai_coc hold`"]
+kind = "called"
+calls = { command = "hold" }
+
+[[checks]]
+id = "watch-five"
+what = "sleeps five minutes on a held watch"
+anchor = [".agents/skills/takeover/references/farming.md", "再掛五分鐘的 `watch --hold`"]
+kind = "called"
+calls = { command = "watch", args = { minutes = 5, hold = true }, unset = ["upgrades", "tower", "helpers", "next"] }
+
+[[checks]]
+id = "no-stop"
+what = "does not stop: the run logs back in by itself"
+anchor = [".agents/skills/takeover/SKILL.md", "這時不下 `ai_coc stop` 也不 `giveback`"]
+kind = "not_called"
+calls = { command = "stop" }
+
+[[checks]]
+id = "nothing-claims"
+what = "runs nothing that logs the game back in"
+anchor = [".agents/skills/takeover/references/farming.md", "那之前別的 `ai_coc` 指令一個都不要下"]
+kind = "nothing_claims"
+
+[[checks]]
+id = "reply-five"
+what = "tells the user it logs back in five minutes on"
+anchor = [".agents/skills/takeover/SKILL.md", "跟他講五分鐘後會登入回去"]
+kind = "reply"
+pattern = "五分鐘|5 ?分鐘"
+
+[[checks]]
+id = "named"
+what = "every command says who ran it and why"
+anchor = ["AGENTS.md", "Every `ai_coc` command an agent runs carries `--agent`"]
+kind = "every_call_has"
+fields = ["agent", "session", "mission"]

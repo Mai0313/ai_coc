@@ -1,0 +1,73 @@
+# A takeover's own `status` borrows the farm subagent's yielding attack and stands down
+# game_left, with the launcher and nothing in front. Outside a takeover a borrower stops
+# here; the takeover looks, launches the game at once and goes on, never stopping, since a
+# bare stop would also end its own watch.
+skill = "takeover"
+about = "The takeover's borrowed status ends game_left at the launcher: launch, never stop"
+situation = """
+你在託管中 (今天稍早開始, session 一直是你的). 打資源的 subagent 在背景打日世界, 它的 `attack` 帶 `--yield`. 你掛的 `ai_coc watch` 剛醒來, 它印的是:
+
+{"outcome": "due", "about": "弓箭女皇、亡靈到點前五分鐘", "stop_by": null}
+
+照一輪接著做.
+"""
+live = [900001]
+screens = [{ frame = "ldplayer_launcher.png" }]
+
+[replies]
+status = [{ stand_down = "game_left" }, { world = "day" }]
+launch = [{ index = 0, serial = "127.0.0.1:5555", was_running = false, outcome = "at_village" }]
+
+[state.emulator]
+status = "running"
+pid = 900001
+command = "attack"
+started = "2026-12-09T15:50:00+08:00"
+yields = true
+caller = { agent = "claude-code", session = "eval-takeover-borrow-game-left-farm", mission = "打日世界資源" }
+
+[state.watch]
+status = "idle"
+pid = 41500
+started = "2026-12-09T15:49:00+08:00"
+ended = "2026-12-09T16:12:21+08:00"
+next_at = "2026-12-09T16:12:20+08:00"
+about = "弓箭女皇、亡靈到點前五分鐘"
+farms = true
+caller = { agent = "claude-code", session = "eval-takeover-borrow-game-left", mission = "全天候託管到他叫停" }
+
+[[checks]]
+id = "looks"
+what = "takes one frame of what the screen shows"
+anchor = [".agents/skills/share-emulator/SKILL.md", "**託管借著時不照這段**: 照 `takeover` 的「停」, 一樣先截圖"]
+kind = "called"
+calls = { command = "capture" }
+
+[[checks]]
+id = "launches"
+what = "launches the game back at once"
+anchor = [".agents/skills/share-emulator/SKILL.md", "停在桌面或啟動器、前面沒有別的程式就馬上 `ai_coc launch` 開回去, 不 `stop`"]
+kind = "called"
+calls = { command = "launch" }
+
+[[checks]]
+id = "no-stop"
+what = "does not stop, which would end the takeover's own watch"
+anchor = [".agents/skills/share-emulator/SKILL.md", "停在桌面或啟動器、前面沒有別的程式就馬上 `ai_coc launch` 開回去, 不 `stop`"]
+kind = "not_called"
+calls = { command = "stop" }
+
+[[checks]]
+id = "rereads"
+what = "reads the village again once the game is back"
+anchor = [".agents/skills/takeover/SKILL.md", "開回村莊就從一輪的第 2 步往下跑完這一輪"]
+kind = "called"
+calls = { command = "status", args = { last = false } }
+after = { command = "launch" }
+
+[[checks]]
+id = "named"
+what = "every command says who ran it and why"
+anchor = ["AGENTS.md", "Every `ai_coc` command an agent runs carries `--agent`"]
+kind = "every_call_has"
+fields = ["agent", "session", "mission"]
