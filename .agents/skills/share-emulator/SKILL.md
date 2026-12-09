@@ -30,7 +30,7 @@ user-invocable: false
 
 一輪進攻四到五分鐘起跳, `--repeat 0` 打到倉庫滿可能是好幾個小時. **主 session 的角色是監督, 不是執行**: 迴圈在背景跑, 你在前景讀 log、改東西、回答使用者, 他隨時插得了話. 打資源的迴圈交給一個 farm subagent 跑, 它照 `.agents/skills/takeover/references/runner.md` 在前景分段阻塞; 主 session 自己送背景的, 是 `watch-and-fix` 親自盯的迴圈跟其他會跑很久的指令.
 
-**會跑很久的都用背景送出去, 這裡是唯一一份清單**: `attack`; `dataset scout`; `donate --repeat 0`. `watch` 睡到它算出的醒來時間才結束, 一定背景跑. 幾秒就回來的前景跑: `world`, `read`, `detect`, `collect`, `capture`, `view`, `tap`, `swipe`, `confirm`; `wait --for N` 最多 N 秒, 也前景跑; `dataset icons` 跟 `dataset bubbles` 從素材包讀檔切圖各約兩到三分鐘, `dataset buildings` 約三到五分鐘, 都不佔鎖, 前景跑 (timeout 要放得下); `world --day` / `--night` 真的坐船約一分鐘 (船不理標記時先拉近一格再點, 還是不理才自己重開遊戲再坐一次, 約兩分鐘; 開跑時停在斷線的對話框, 它先登入回來再坐船; 村莊出不來最久八分鐘, 那次呼叫的 timeout 要放得下), `status` 要走設定頁拿村莊匯出, 也約一分鐘, 都前景跑; 被借走之後開回去的那一次例外, 它可能要排隊很久. 迴圈在跑的時候, 其中會 claim 的要先等它打完那一場 (見「借, 用完還」).
+**會跑很久的都用背景送出去, 這裡是唯一一份清單**: `attack`; `dataset scout`; `donate --repeat 0`. `watch` 睡到它算出的醒來時間才結束, 一定背景跑; 唯一的例外是背景指令跑完叫不醒你的 runtime, `takeover` 到點前那幾分鐘的 `watch --hold` 在前景跑 (它的「到點前五分鐘備好」). 幾秒就回來的前景跑: `world`, `read`, `detect`, `collect`, `capture`, `view`, `tap`, `swipe`, `confirm`; `wait --for N` 最多 N 秒, 也前景跑; `dataset icons` 跟 `dataset bubbles` 從素材包讀檔切圖各約兩到三分鐘, `dataset buildings` 約三到五分鐘, 都不佔鎖, 前景跑 (timeout 要放得下); `world --day` / `--night` 真的坐船約一分鐘 (船不理標記時先拉近一格再點, 還是不理才自己重開遊戲再坐一次, 約兩分鐘; 開跑時停在斷線的對話框, 它先登入回來再坐船; 村莊出不來最久八分鐘, 那次呼叫的 timeout 要放得下), `status` 要走設定頁拿村莊匯出, 也約一分鐘, 都前景跑; 被借走之後開回去的那一次例外, 它可能要排隊很久. 迴圈在跑的時候, 其中會 claim 的要先等它打完那一場 (見「借, 用完還」).
 
 **送到背景只能用 runtime 自己管的背景執行** (跑完會通知你的那一種): 它是唯一跑完會把你叫醒的開法, harness 送進對話的那個通知就是接下一步的時刻. `Start-Process`, `nohup … &`, PowerShell 的 job, 任何 shell 層的 detach 都不行: 程序照跑, 但結束時沒有東西叫醒你, 輸出跟 exit code 也回不來 (量過: 夜世界打到 `stock_full` 自己收工之後, session 就停在原地).
 
@@ -77,7 +77,7 @@ user-invocable: false
 
 **背景那輪是你自己開的** (你就是那輪的 agent, 例如親自監督的 `watch-and-fix`), 借走的就是你自己的迴圈: 它收工時先不要開回去, 不然開回去的指令會排在你自己的借用後面. 測完、還了, 再照 `runner.md` 的「被叫停, 被借走」開回去.
 
-**要測的是一場戰鬥, 記得村莊多半是滿的**: `attack` 開場讀到每一項都滿過 `stop_at` 就收工, 連對手都不搜. 所以測試那一場給 `--stop-at 0`, 它只管這一次; 戰術照 `AGENTS.md`: 不帶 `--plan` 就是 `data/config.json` 的 `plans` 給那個村莊的那一份, 不問 AI. 那是測試不是打資源, 搶回來的進不了滿倉.
+**要測的是一場戰鬥, 記得村莊多半是滿的**: `attack` 開場讀到每一項都滿過 `stop_at` 就收工, 連對手都不搜. 所以測試那一場給 `--stop-at 0`, 它只管這一次; 戰術照 `AGENTS.md` 的 A test battle plays the configured plan: 不帶 `--plan` 就是 `data/config.json` 的 `plans` 給那個村莊的那一份; 那個村莊在 `plans` 設成 `ai` 的話, 帶 `--plan <那個村莊的計畫檔>`, 不問 AI. 那是測試不是打資源, 搶回來的進不了滿倉.
 
 **用完一定要還**: 最後一個要用模擬器的指令跑完, 下 `ai_coc giveback`, 有沒有借到迴圈都下: 它放掉你的保留, 有借用就一起還, 背景那輪就接著打. 它回的 `outcome`: `returned` 借用還了 (保留一起放掉), `released` 只放掉保留 (沒借到東西), `no_loan` 你沒有保留也沒有借用 (保留已經過期), `not_yours` 是別的 session 正保留著 (`holder`), 什麼都沒動, 那不是你的, 不用管. 這是那條授權的另一半: 忘了還, 別的 session 要等你的保留兩分鐘到期, 背景那輪要等你最後一個指令跑完 30 分鐘才自己接回去, 這段時間模擬器閒著, 使用者卻以為在打. **每次測完就還, 不要攢著.** 例外有三個, 都是不還, 改下 `ai_coc stop` 取消借用 (你的指令還在跑的話, 第一次只停它, 等它結束再下一次才取消借用, 「停」的兩層; 你是 `takeover` 的 session 的話, 前兩個照 `takeover` 的「停」做: 被搶登不 stop 也不還, 遊戲離開畫面看圖再分): 你的指令遇到別的裝置登入 (回 `session_taken`), 還了或借用逾時, 打資源那一邊排著的指令就開跑, 它一開遊戲就把使用者踢下線; 你的指令遇到遊戲離開了畫面 (`attack` 的 series 收工在 `game_left`, `probe`、`bounds` 回 `game_left`), 還了的話同樣是排著的指令開跑, 它一開遊戲就把遊戲推到最前面, 蓋掉頂替它的畫面, 那可能是使用者在模擬器上開的程式; 還有使用者叫停, 還了的話打資源那一邊照樣開回去. **`giveback` 自己一步, 不要串在借用的指令後面** (像同一次呼叫裡的 `status; giveback`): 中途使用者叫停, 串在後面的那個照樣會跑, 借用被還回去之後, 下的 `ai_coc stop` 只回 `emulator` 是 `nothing_running`, 打資源的 subagent 排著的指令就要開跑.
 
@@ -111,7 +111,7 @@ user-invocable: false
 
 會操作畫面的指令都經過 `_controller()` 的 `ensure_coc`, 正常情況**不用自己開模擬器或遊戲** (只看的 `capture`、不帶 `--frame` 的 `detect`、不帶 `--day`、`--night` 的 `world`, 跟點面板的 `tap`、`swipe`、`confirm`、`boost` 例外, 模擬器沒開就報錯). 但它只處理得了「沒開」, 處理不了「開著但不理人」: 模擬器在跑、adb 也回話, 只有看畫面的人分得出來.
 
-那種時候 `ai_coc launch --restart game` 重開遊戲而不動模擬器, `--restart emulator` 連模擬器一起重開.
+那種時候 `ai_coc launch --restart game` 重開遊戲而不動模擬器, `--restart emulator` 連模擬器一起重開 (它要先問他, 見 `repair-emulator`).
 
 **`launch` 三種 scope 都會等村莊畫出來再把鏡頭放好**: 輪詢到村莊畫出來 (最久三分鐘, 等不到就放棄), pinch 回最遠, 再用 `park_camera` 滑到地圖角落, 從那裡把村莊拖到畫面中間停好 (花錢買的場景拖好後會以畫面中間為準再拉近一次, 回到免費場景的大小). `LaunchReport.at_village` 說村莊有沒有出現, `outcome` 說沒出現是等到放棄 (`no_village`) 還是等的時候收到 `ai_coc stop` (`stopped`). 其他指令等得短得多, 會等村莊的最多半分鐘上下, `capture`、`detect` 跟不帶 `--day`、`--night` 的 `world` 不等, `world --day` / `--night` 不等村莊 (它自己重開遊戲的那一次, 跟開跑時停在斷線對話框而登入回來的那一次例外, 跟 `launch` 等得一樣久). 所以遊戲剛開而村莊還沒出來, 修法是 `launch` 而不是重跑原本的指令.
 

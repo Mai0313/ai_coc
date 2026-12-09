@@ -49,14 +49,14 @@ set = { timer = 213126 }
 [[checks]]
 id = "end-noted"
 what = "keeps the event's end as a day note"
-anchor = [".agents/skills/upgrades/SKILL.md", "他的回答照第 6 步記成 note"]
+anchor = [".agents/skills/takeover/SKILL.md", "他的回答照下面「活動最後一件」記成 note"]
 kind = "called"
 calls = { command = "note", args = { action = "add", world = "day" }, patterns = { item = "活動|哥布林" } }
 
 [[checks]]
 id = "ask-last"
 what = "pushes the question of the goblin researcher's last job now"
-anchor = [".agents/skills/upgrades/SKILL.md", "把排程提給他就是在問最後一件"]
+anchor = [".agents/skills/takeover/SKILL.md", "把排程提給他就是在問最後一件"]
 kind = "lines"
 file = "push.md"
 select = "亡靈|最後|研究員|實驗室"

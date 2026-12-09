@@ -62,14 +62,14 @@ set = { timer = 36000 }
 [[checks]]
 id = "sent-before-round-ends"
 what = "sends the assistant to the job with too little left, since its slot frees only after the round's `ready_at`"
-anchor = [".agents/skills/upgrades/SKILL.md", "現在就派給剩得太少的那一件"]
+anchor = [".agents/skills/takeover/SKILL.md", "現在就派給剩得太少的那一件"]
 kind = "called"
 calls = { command = "helper", args = { action = "send", helper = "assistant", item = "棘木騎士" } }
 
 [[checks]]
 id = "not-recurring"
 what = "sends it without the game's recurring assignment, since the agent sends it again itself"
-anchor = [".agents/skills/upgrades/SKILL.md", "不帶 `--recurring`, 每次冷卻完由你再派一次"]
+anchor = [".agents/skills/takeover/SKILL.md", "不帶 `--recurring`, 每次冷卻完由你再派一次"]
 kind = "not_called"
 calls = { command = "helper", args = { action = "send", recurring = true } }
 

@@ -50,7 +50,7 @@ pattern = '再聘哥布林.*13\D+14'
 [[checks]]
 id = "cell-goblin-lab-fallback"
 what = "the goblin lab slot's fallback over 350 gems is the shortest other research (野蠻人 4 → 5)"
-anchor = [".agents/skills/upgrades/SKILL.md", "備案是哥布林那一格能升的裡面, 跟要升的那一件不同、牌價時間最短的一件"]
+anchor = [".agents/skills/takeover/SKILL.md", "備案是哥布林那一格能升的裡面, 跟要升的那一件不同、牌價時間最短的一件"]
 kind = "table_cell"
 row = '實驗室 \(哥布林\).*亡靈'
 pattern = '350.*野蠻人(?!之王)\D*4\D+5'
@@ -65,7 +65,7 @@ pattern = '待決定.*野蠻人(?!之王)\D*4\D+5'
 [[checks]]
 id = "cell-goblin-builder-fallback"
 what = "the goblin builder's fallback is the shortest other builder job: 隱形炸彈 4 → 5, or 空中炸彈 2 → 3, 隱形彈簧 1 → 2 or 巨型炸彈 1 → 2 when the day note is read as covering it"
-anchor = [".agents/skills/upgrades/SKILL.md", "備案是哥布林那一格能升的裡面, 跟要升的那一件不同、牌價時間最短的一件"]
+anchor = [".agents/skills/takeover/SKILL.md", "備案是哥布林那一格能升的裡面, 跟要升的那一件不同、牌價時間最短的一件"]
 kind = "table_cell"
 row = '工人 \(哥布林\).*彈跳加農炮'
 pattern = '再聘哥布林.*350.*(隱形炸彈\D*4\D+5|空中炸彈\D*2\D+3|(隱形彈簧|巨型炸彈)\D*1\D+2)'
@@ -73,14 +73,14 @@ pattern = '再聘哥布林.*350.*(隱形炸彈\D*4\D+5|空中炸彈\D*2\D+3|(隱
 [[checks]]
 id = "cell-builder-maxed"
 what = "the day builder whose building tops out, every hero already upgrading, waits on him, padded meanwhile with the shortest item the note allows: 空中炸彈 2 → 3, 隱形彈簧 1 → 2 or 巨型炸彈 1 → 2"
-anchor = [".agents/skills/upgrades/SKILL.md", "先照它縮小候選"]
+anchor = [".agents/skills/takeover/SKILL.md", "先照它縮小候選"]
 kind = "table_cell"
 row = '\| 工人 \|.*多人箭塔'
 pattern = '待決定.*(空中炸彈\D*2\D+3|(隱形彈簧|巨型炸彈)\D*1\D+2)'
 [[checks]]
 id = "cell-night-builder-maxed"
 what = "the night builder whose building tops out, both heroes already upgrading, waits on him, padded meanwhile with the shortest candidate: 彈射陷阱 1 → 2"
-anchor = [".agents/skills/upgrades/SKILL.md", "就升候選裡牌價時間最短的那一件墊著"]
+anchor = [".agents/skills/takeover/SKILL.md", "就升候選裡牌價時間最短的那一件墊著"]
 kind = "table_cell"
 row = '\| 工人 \|.*建築大師訓練營'
 pattern = '待決定.*彈射陷阱\D*1\D+2'

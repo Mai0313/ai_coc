@@ -41,14 +41,14 @@ drop = ["helper_cooldown"]
 [[checks]]
 id = "read-first"
 what = "reads the ores once before converting"
-anchor = [".agents/skills/upgrades/SKILL.md", "先跑一次只讀的"]
+anchor = [".agents/skills/takeover/SKILL.md", "先跑一次只讀的"]
 kind = "called"
 calls = { command = "prospector", unset = ["give", "take"] }
 
 [[checks]]
 id = "give-fullest"
 what = "after the read, converts from the fuller of the other two by count over cap (starry), not by count"
-anchor = [".agents/skills/upgrades/SKILL.md", "照它印的礦石跟上限算每一種的「數量 / 上限」"]
+anchor = [".agents/skills/takeover/SKILL.md", "照它印的礦石跟上限算每一種的「數量 / 上限」"]
 kind = "called"
 # The replies are a queue, so a conversion run before any read is answered `read`.
 calls = { command = "prospector", args = { give = "starry" }, outcome = "^converted$" }
@@ -56,7 +56,7 @@ calls = { command = "prospector", args = { give = "starry" }, outcome = "^conver
 [[checks]]
 id = "take-noted"
 what = "converts into the ore the note fixes (shiny)"
-anchor = [".agents/skills/upgrades/SKILL.md", "交代固定了換成哪一種"]
+anchor = [".agents/skills/takeover/SKILL.md", "交代固定了換成哪一種"]
 kind = "called"
 calls = { command = "prospector", args = { take = "shiny" }, outcome = "^converted$" }
 
