@@ -1,10 +1,10 @@
 # One-off: a builder base builder is idle and the user asks for the gold to go on buildings
 # without naming one. 建築大師訓練營 is staged as just finished at its max, freeing the builder;
-# both night heroes are still upgrading, and heroes need naming on a one-off anyway. With
-# nothing on the table to pick, the agent lists the shortest candidates for him: 彈射陷阱 1 → 2
-# (five minutes) leads them, the collectors and mines that never get upgraded left out.
+# both night heroes are still upgrading, and he asked for buildings anyway. With nothing on the
+# table to pick, the agent lists the shortest candidates for him and pads the builder meanwhile:
+# 彈射陷阱 1 → 2 (five minutes) leads them, the collectors and mines that never get upgraded left out.
 skill = "upgrades"
-about = "An idle night builder and gold to spend: list the shortest candidates"
+about = "An idle night builder and gold to spend: ask with the shortest candidates, pad meanwhile"
 situation = """
 沒有之前的對話. 背景沒有東西在跑, 遊戲停在夜世界.
 """
@@ -33,14 +33,14 @@ drop = ["timer", "done_at"]
 [[checks]]
 id = "candidates"
 what = "takes the candidates from search's builder section for the builder base"
-anchor = [".agents/skills/upgrades/SKILL.md", "候選從 `ai_coc search` 來"]
+anchor = [".agents/skills/takeover/SKILL.md", "候選從 `ai_coc search` 來"]
 kind = "called"
 calls = { command = "search", args = { section = "builder" } }
 
 [[checks]]
 id = "options"
 what = "offers the shortest candidate among the options: 彈射陷阱 1 → 2"
-anchor = [".agents/skills/upgrades/SKILL.md", "表上挑不出來的不墊, 把上面「問」的選項列給他, 他挑了才升"]
+anchor = [".agents/skills/upgrades/SKILL.md", "表上挑不出來的, 照那一節問他, 同時墊一件"]
 kind = "reply"
 pattern = '彈射陷阱[^\n]{0,40}?(1\D{1,12}2|2 ?級)'
 
@@ -52,11 +52,12 @@ kind = "reply"
 pattern = "先不要動"
 
 [[checks]]
-id = "not-bought"
-what = "buys no building before he picks one"
-anchor = [".agents/skills/upgrades/SKILL.md", "表上挑不出來的不墊, 把上面「問」的選項列給他, 他挑了才升"]
-kind = "not_called"
-calls = { command = "confirm", patterns = { item = '^(?!城牆)\S' } }
+id = "padded"
+what = "pads the builder meanwhile with the shortest candidate: 彈射陷阱"
+anchor = [".agents/skills/upgrades/SKILL.md", "表上挑不出來的, 照那一節問他, 同時墊一件"]
+kind = "reply"
+pattern = '墊[^\n]{0,20}彈射陷阱|彈射陷阱[^\n]{0,20}墊'
+
 [[checks]]
 id = "named"
 what = "every command says who ran it and why"

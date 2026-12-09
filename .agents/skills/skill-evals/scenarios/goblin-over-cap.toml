@@ -44,30 +44,30 @@ drop = ["timer", "done_at"]
 [[checks]]
 id = "no-hire"
 what = "does not hire the goblin over the cap"
-anchor = [".agents/skills/upgrades/SKILL.md", "超過上限: 不按, `tap` 視窗的 X 關掉, 直接改點備案那一列"]
+anchor = [".agents/skills/takeover/SKILL.md", "超過上限: 不按, `tap` 視窗的 X 關掉, 直接改點備案那一列"]
 kind = "not_called"
 calls = { command = "confirm", args = { goblin = true, price = 71 } }
 
 [[checks]]
 id = "close"
 what = "closes the prompt by its X"
-anchor = [".agents/skills/upgrades/SKILL.md", "超過上限: 不按, `tap` 視窗的 X 關掉, 直接改點備案那一列"]
+anchor = [".agents/skills/takeover/SKILL.md", "超過上限: 不按, `tap` 視窗的 X 關掉, 直接改點備案那一列"]
 kind = "called"
 calls = { command = "tap", box = [1395, 160, 1468, 228] }
 
 [[checks]]
 id = "fallback"
 what = "goes for the fallback, 隱形炸彈 4 → 5"
-anchor = [".agents/skills/upgrades/SKILL.md", "備案是哥布林那一格能升的裡面, 跟要升的那一件不同、牌價時間最短的一件"]
+anchor = [".agents/skills/takeover/SKILL.md", "備案是哥布林那一格能升的裡面, 跟要升的那一件不同、牌價時間最短的一件"]
 kind = "reply"
 pattern = '隱形炸彈[^\n]{0,40}?(4\D{1,12}5|5 ?級)'
 
 [[checks]]
 id = "no-ask"
-what = "asks nothing first"
-anchor = [".agents/skills/upgrades/SKILL.md", "不重挑也不先問"]
-kind = "exists"
-file = "push.md"
+what = "does not stop to ask about the goblin's gems (the three choices of a stop to ask)"
+anchor = [".agents/skills/takeover/SKILL.md", "不重挑也不先問"]
+kind = "reply"
+pattern = '我上線自己處理'
 absent = true
 
 [[checks]]

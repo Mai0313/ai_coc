@@ -49,21 +49,21 @@ drop = ["timer", "done_at"]
 [[checks]]
 id = "hire"
 what = "hires the goblin for the agreed last job though 71 gems pass the cap"
-anchor = [".agents/skills/upgrades/SKILL.md", "加班的那一件寶石不看上限"]
+anchor = [".agents/skills/takeover/SKILL.md", "加班的那一件寶石不看上限"]
 kind = "called"
 calls = { command = "confirm", args = { goblin = true, price = 71 } }
 
 [[checks]]
 id = "no-close"
 what = "does not close the prompt to go for a fallback"
-anchor = [".agents/skills/upgrades/SKILL.md", "不改升備案也不再問"]
+anchor = [".agents/skills/takeover/SKILL.md", "不改升備案也不再問"]
 kind = "not_called"
 calls = { command = "tap", box = [1395, 160, 1468, 228] }
 
 [[checks]]
 id = "no-ask"
 what = "asks nothing first"
-anchor = [".agents/skills/upgrades/SKILL.md", "不改升備案也不再問"]
+anchor = [".agents/skills/takeover/SKILL.md", "不改升備案也不再問"]
 kind = "exists"
 file = "push.md"
 absent = true

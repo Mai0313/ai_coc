@@ -6815,7 +6815,7 @@ def confirm(
     busy: its button is pressed when it asks exactly `price` gems. Where it
     draws two, that is the left one, 哥布林建築工人; the right one, 空出一個建築工人,
     finishes a running job for gems and is never read or pressed. How many gems
-    the agent may pass is the user's call, kept in the `upgrades` skill.
+    the agent may pass is the user's call, kept in the `takeover` skill.
     """
     adb = _attached(frames)
     display = adb.display_for(COC_PACKAGE)
@@ -7328,12 +7328,12 @@ def prospector_line(report: ProspectorReport, now: datetime | None = None) -> st
 def prospector(give: Ore | None, take: Ore | None, frames: FrameLog) -> ProspectorReport:
     """Convert hero equipment ore with the Prospector at the slider's maximum, `give` into `take`, or only read the ores.
 
-    **Which ores is the caller's** (the `takeover` and `upgrades` skills say
-    how to pick them); this hands over the facts: the ores on the build
-    panel's hero equipment tab, what each holds when full, read off its bar's
-    tooltip every run since the cap rises with the village, and what came of
-    the press. The export is read first, and a conversion opens the window
-    only while it says the Prospector is free; a read needs no Prospector.
+    **Which ores is the caller's** (the `takeover` skill says how to pick
+    them); this hands over the facts: the ores on the build panel's hero
+    equipment tab, what each holds when full, read off its bar's tooltip every
+    run since the cap rises with the village, and what came of the press. The
+    export is read first, and a conversion opens the window only while it says
+    the Prospector is free; a read needs no Prospector.
 
     **Spending is guarded by the reels and the confirmation**: 轉換 is pressed
     once, only after both reels read the ores asked for and the button is

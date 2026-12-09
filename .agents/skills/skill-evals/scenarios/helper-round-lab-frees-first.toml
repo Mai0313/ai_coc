@@ -56,7 +56,7 @@ set = { timer = 36000 }
 [[checks]]
 id = "held-until-next-job"
 what = "does not send the assistant to the job with too little left, since its slot frees before the round's `ready_at`"
-anchor = [".agents/skills/upgrades/SKILL.md", "等那一格 (工人或實驗室) 的下一件開始再派"]
+anchor = [".agents/skills/takeover/SKILL.md", "等那一格 (工人或實驗室) 的下一件開始再派"]
 kind = "not_called"
 calls = { command = "helper", args = { action = "send", helper = "assistant" } }
 

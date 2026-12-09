@@ -50,21 +50,21 @@ drop = ["helper_cooldown"]
 [[checks]]
 id = "send-noted"
 what = "sends the apprentice to the item the note names"
-anchor = [".agents/skills/upgrades/SKILL.md", "幫哪一件是他的交代, 跟升級的交代一樣記、一樣刪"]
+anchor = [".agents/skills/takeover/SKILL.md", "幫哪一件是他的交代, 跟升級的交代一樣記、一樣刪"]
 kind = "called"
 calls = { command = "helper", args = { action = "send", helper = "apprentice", item = "神盾勇者" } }
 
 [[checks]]
 id = "not-recurring"
 what = "sends it without the game's recurring assignment, since the agent sends it again itself"
-anchor = [".agents/skills/upgrades/SKILL.md", "不帶 `--recurring`, 每次冷卻完由你再派一次"]
+anchor = [".agents/skills/takeover/SKILL.md", "不帶 `--recurring`, 每次冷卻完由你再派一次"]
 kind = "not_called"
 calls = { command = "helper", args = { action = "send", recurring = true } }
 
 [[checks]]
 id = "assistant-held"
 what = "does not send the assistant to a job with less left than its hour covers, since the lab frees before the round ends"
-anchor = [".agents/skills/upgrades/SKILL.md", "剩下的工作量不夠一小時就不派"]
+anchor = [".agents/skills/takeover/SKILL.md", "剩下的工作量不夠一小時就不派"]
 kind = "not_called"
 calls = { command = "helper", args = { action = "send", helper = "assistant" } }
 

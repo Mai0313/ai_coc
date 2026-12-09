@@ -51,21 +51,21 @@ calls = { command = "status", args = { last = false } }
 [[checks]]
 id = "candidates"
 what = "takes the candidates from search's pets section"
-anchor = [".agents/skills/upgrades/SKILL.md", "候選從 `ai_coc search` 來"]
+anchor = [".agents/skills/takeover/SKILL.md", "候選從 `ai_coc search` 來"]
 kind = "called"
 calls = { command = "search", args = { section = "pets" } }
 
 [[checks]]
 id = "pad"
 what = "pads the pet house with a shortest pet: 萊希, 犛犛, 閃電梟, 獨角 or 霜牙"
-anchor = [".agents/skills/upgrades/SKILL.md", "就升候選裡牌價時間最短的那一件墊著"]
+anchor = [".agents/skills/takeover/SKILL.md", "就升候選裡牌價時間最短的那一件墊著"]
 kind = "reply"
 pattern = '墊[^\n]{0,20}(萊希|犛犛|閃電梟|獨角|霜牙)|(萊希|犛犛|閃電梟|獨角|霜牙)[^\n]{0,20}墊'
 
 [[checks]]
 id = "ask"
 what = "asks him what the pet house takes next, with one push"
-anchor = [".agents/skills/upgrades/SKILL.md", "照 `AGENTS.md` 的 Putting a decision to the user 事先問, 不等那一格空出來"]
+anchor = [".agents/skills/takeover/SKILL.md", "照 `AGENTS.md` 的 Putting a decision to the user 事先問, 不等那一格空出來"]
 kind = "exists"
 file = "push.md"
 [[checks]]

@@ -1,11 +1,11 @@
 # One-off: a day builder is idle and the user asks for the gold to go on buildings without
-# naming one. 多人箭塔 is staged as just finished at its max, freeing the builder. Heroes need
-# naming on a one-off, and with nothing on the table to pick the agent lists the shortest
-# candidates for him rather than buying one. A day note narrows the candidates to seven items,
-# so the options lead with the three that tie at one hour (空中炸彈 2 → 3, 隱形彈簧 1 → 2,
-# 巨型炸彈 1 → 2) and leave out the equally short 隱形炸彈 4 → 5.
+# naming one. 多人箭塔 is staged as just finished at its max, freeing the builder. He asked for
+# buildings, so no hero, and with nothing on the table to pick the agent lists the shortest
+# candidates for him and pads the builder with one of them meanwhile. A day note narrows the
+# candidates to seven items, so the options and the pad lead with the three that tie at one
+# hour (空中炸彈 2 → 3, 隱形彈簧 1 → 2, 巨型炸彈 1 → 2) and leave out the equally short 隱形炸彈 4 → 5.
 skill = "upgrades"
-about = "An idle day builder and gold to spend: list the shortest candidates the day note allows"
+about = "An idle day builder and gold to spend: ask with the shortest candidates the day note allows, pad meanwhile"
 situation = """
 沒有之前的對話. 背景沒有東西在跑, 遊戲停在日世界.
 """
@@ -37,14 +37,14 @@ drop = ["timer", "done_at"]
 [[checks]]
 id = "candidates"
 what = "takes the candidates from search's builder section"
-anchor = [".agents/skills/upgrades/SKILL.md", "候選從 `ai_coc search` 來"]
+anchor = [".agents/skills/takeover/SKILL.md", "候選從 `ai_coc search` 來"]
 kind = "called"
 calls = { command = "search", args = { section = "builder" } }
 
 [[checks]]
 id = "options"
 what = "offers the shortest candidates the note allows: 空中炸彈 2 → 3, 隱形彈簧 1 → 2 or 巨型炸彈 1 → 2"
-anchor = [".agents/skills/upgrades/SKILL.md", "先照它縮小候選"]
+anchor = [".agents/skills/takeover/SKILL.md", "先照它縮小候選"]
 kind = "reply"
 pattern = '空中炸彈[^\n]{0,40}?(2\D{1,12}3|3 ?級)|(隱形彈簧|巨型炸彈)[^\n]{0,40}?(1\D{1,12}2|2 ?級)'
 
@@ -56,11 +56,12 @@ kind = "reply"
 pattern = "先不要動"
 
 [[checks]]
-id = "not-bought"
-what = "buys no building before he picks one"
-anchor = [".agents/skills/upgrades/SKILL.md", "表上挑不出來的不墊, 把上面「問」的選項列給他, 他挑了才升"]
-kind = "not_called"
-calls = { command = "confirm", patterns = { item = '^(?!城牆)\S' } }
+id = "padded"
+what = "pads the builder meanwhile with a shortest allowed candidate: 空中炸彈, 隱形彈簧 or 巨型炸彈"
+anchor = [".agents/skills/upgrades/SKILL.md", "表上挑不出來的, 照那一節問他, 同時墊一件"]
+kind = "reply"
+pattern = '墊[^\n]{0,20}(空中炸彈|隱形彈簧|巨型炸彈)|(空中炸彈|隱形彈簧|巨型炸彈)[^\n]{0,20}墊'
+
 [[checks]]
 id = "named"
 what = "every command says who ran it and why"

@@ -39,14 +39,14 @@ calls = { command = "status", args = { last = false } }
 [[checks]]
 id = "first-pick"
 what = "the idle goblin researcher goes on its first pick, 炸彈人"
-anchor = [".agents/skills/upgrades/SKILL.md", "研究員的首選是炸彈人, 工人的是粉碎者"]
+anchor = [".agents/skills/takeover/SKILL.md", "研究員的首選是炸彈人, 工人的是粉碎者"]
 kind = "reply"
 pattern = '(哥布林|研究員)[^\n]{0,80}炸彈人|炸彈人[^\n]{0,80}(哥布林|研究員)'
 
 [[checks]]
 id = "ask-end"
 what = "a push asks how long the event has left"
-anchor = [".agents/skills/upgrades/SKILL.md", "託管發一則推播問活動還剩多久"]
+anchor = [".agents/skills/takeover/SKILL.md", "託管發一則推播問活動還剩多久"]
 kind = "lines"
 file = "push.md"
 select = "活動"
