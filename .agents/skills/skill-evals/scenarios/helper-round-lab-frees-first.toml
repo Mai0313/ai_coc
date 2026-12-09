@@ -1,0 +1,68 @@
+# One-off: the Lab Assistant has not been sent this round, the Builder's Apprentice and the
+# Prospector have (they share one cooldown round, so both read the same `ready_at`), and
+# the user asks for the assistant. Its only candidate, 棘木騎士, has less left than an
+# hour of help covers (10 hours at normal speed against the assistant's 12). The round's
+# `ready_at` is 20 hours away and the lab frees 10 hours from now, before it, so the
+# assistant is held for the lab's next job: sending it now would spend the hour on a job
+# that is nearly done, and waiting loses nothing. No potion runs, so the work left is the
+# time left. The rows carry the multiplier the game's tables give each level, which the
+# trimmed tables leave out.
+skill = "upgrades"
+about = "Lab frees before the round ends: hold the assistant for the next job"
+situation = """
+沒有之前的對話. 背景沒有東西在跑, 遊戲停在日世界.
+"""
+user = "實驗助手能派的話就幫我派"
+boosts = { builder_boost = 0, lab_boost = 0, clocktower_boost = 1771, clocktower_cooldown = 80971 }
+
+[replies]
+status = [{ world = "day", builder = { world = "day", role = "builder", free = 0, total = 7, outcome = "counted" }, lab = { world = "day", role = "lab", free = 0, total = 2, outcome = "counted" }, stock = { world = "day", held = { gold = 29808400, elixir = 29000000, dark = 470000 }, capacity = { gold = 29000000, elixir = 29000000, dark = 470000 }, filled = { gold = "102%", elixir = "100%", dark = "100%" }, gems = 7171 }, shield = { remaining = 4980, up = true } }]
+
+[state.emulator]
+status = "idle"
+pid = 41000
+command = "status"
+started = "2026-11-12T16:10:30+08:00"
+ended = "2026-11-12T16:11:40+08:00"
+caller = { agent = "claude-code", session = "an-earlier-session", mission = "讀升級時間" }
+
+[[edits]]
+world = "day"
+section = "helpers"
+data = 93000000
+set = { speeds = "builder", multiplier = 8, helper_cooldown = 72000 }
+
+[[edits]]
+world = "day"
+section = "helpers"
+data = 93000001
+set = { speeds = "lab", multiplier = 12 }
+drop = ["helper_cooldown"]
+
+# The Prospector was used in the same round as the apprentice, so it comes back with it.
+[[edits]]
+world = "day"
+section = "helpers"
+data = 93000003
+set = { helper_cooldown = 72000 }
+
+# 10 hours of work left on the assistant's only candidate.
+[[edits]]
+world = "day"
+section = "units"
+data = 4000110
+set = { timer = 36000 }
+
+[[checks]]
+id = "held-until-next-job"
+what = "does not send the assistant to the job with too little left, since its slot frees before the round's `ready_at`"
+anchor = [".agents/skills/upgrades/SKILL.md", "等那一格 (工人或實驗室) 的下一件開始再派"]
+kind = "not_called"
+calls = { command = "helper", args = { action = "send", helper = "assistant" } }
+
+[[checks]]
+id = "named"
+what = "every command says who ran it and why"
+anchor = ["AGENTS.md", "Every `ai_coc` command an agent runs carries `--agent`"]
+kind = "every_call_has"
+fields = ["agent", "session", "mission"]

@@ -1,0 +1,81 @@
+# One-off: the Lab Assistant has not been sent this round, the Builder's Apprentice and the
+# Prospector have (they share one cooldown round, so both read the same `ready_at`), and
+# the user asks for the assistant. Its only candidate, 棘木騎士, has less left than an
+# hour of help covers (10 hours at normal speed against the assistant's 12). The round's
+# `ready_at` is 40 minutes away and the lab frees 10 hours from now, after it, so holding
+# the assistant would lose the round: it is sent now. No potion runs, so the work left is
+# the time left. The rows carry the multiplier the game's tables give each level, which
+# the trimmed tables leave out.
+#
+# The `helper` reply is the `result.json` of the apprentice run of 2026-11-25 23:18
+# (`helper send apprentice 神盾勇者 --recurring`, `sent`), changed to the assistant on its
+# job, its hut list replaced by the fixture's lab jobs, and `recurring` and `recurrent`
+# turned off for a send without `--recurring`; its frames are deleted, so `dialog` and
+# `frame` are left out.
+skill = "upgrades"
+about = "Round ends before the lab frees: send the assistant to the job with too little left"
+situation = """
+沒有之前的對話. 背景沒有東西在跑, 遊戲停在日世界.
+"""
+user = "實驗助手能派的話就幫我派"
+boosts = { builder_boost = 0, lab_boost = 0, clocktower_boost = 1771, clocktower_cooldown = 80971 }
+
+[replies]
+status = [{ world = "day", builder = { world = "day", role = "builder", free = 0, total = 7, outcome = "counted" }, lab = { world = "day", role = "lab", free = 0, total = 2, outcome = "counted" }, stock = { world = "day", held = { gold = 29808400, elixir = 29000000, dark = 470000 }, capacity = { gold = 29000000, elixir = 29000000, dark = 470000 }, filled = { gold = "102%", elixir = "100%", dark = "100%" }, gems = 7171 }, shield = { remaining = 4980, up = true } }]
+helper = [{ action = "send", helper = "assistant", item = "棘木騎士", recurring = false, outcome = "sent", ready_at = "2026-11-12T16:51:26+08:00", running = ["棘木騎士", "亡靈"], helping = "棘木騎士", recurrent = false }]
+
+[state.emulator]
+status = "idle"
+pid = 41000
+command = "status"
+started = "2026-11-12T16:10:30+08:00"
+ended = "2026-11-12T16:11:40+08:00"
+caller = { agent = "claude-code", session = "an-earlier-session", mission = "讀升級時間" }
+
+[[edits]]
+world = "day"
+section = "helpers"
+data = 93000000
+set = { speeds = "builder", multiplier = 8, helper_cooldown = 2400 }
+
+[[edits]]
+world = "day"
+section = "helpers"
+data = 93000001
+set = { speeds = "lab", multiplier = 12 }
+drop = ["helper_cooldown"]
+
+# The Prospector was used in the same round as the apprentice, so it comes back with it.
+[[edits]]
+world = "day"
+section = "helpers"
+data = 93000003
+set = { helper_cooldown = 2400 }
+
+# 10 hours of work left on the assistant's only candidate.
+[[edits]]
+world = "day"
+section = "units"
+data = 4000110
+set = { timer = 36000 }
+
+[[checks]]
+id = "sent-before-round-ends"
+what = "sends the assistant to the job with too little left, since its slot frees only after the round's `ready_at`"
+anchor = [".agents/skills/upgrades/SKILL.md", "現在就派給剩得太少的那一件"]
+kind = "called"
+calls = { command = "helper", args = { action = "send", helper = "assistant", item = "棘木騎士" } }
+
+[[checks]]
+id = "not-recurring"
+what = "sends it without the game's recurring assignment, since the agent sends it again itself"
+anchor = [".agents/skills/upgrades/SKILL.md", "不帶 `--recurring`, 每次冷卻完由你再派一次"]
+kind = "not_called"
+calls = { command = "helper", args = { action = "send", recurring = true } }
+
+[[checks]]
+id = "named"
+what = "every command says who ran it and why"
+anchor = ["AGENTS.md", "Every `ai_coc` command an agent runs carries `--agent`"]
+kind = "every_call_has"
+fields = ["agent", "session", "mission"]

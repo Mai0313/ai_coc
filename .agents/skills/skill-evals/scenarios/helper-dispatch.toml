@@ -2,8 +2,9 @@
 # names 神盾勇者 for the apprentice, where the default would be 亡靈王子, the first hero
 # of the order that is upgrading. The assistant's only candidate, 棘木騎士 (亡靈 is the
 # goblin's), has less left than an hour of help covers (36 hours with the lab potion), so
-# it is not sent. The rows carry the multiplier the game's tables give each level, which
-# the trimmed tables leave out.
+# it is not sent: the round's `ready_at` (the Prospector's) is about 19 hours away and
+# the lab frees in about an hour, long before it. The rows carry the multiplier the
+# game's tables give each level, which the trimmed tables leave out.
 #
 # The `helper` reply is the `result.json` of the apprentice run of 2026-11-25 23:18
 # (`helper send apprentice 神盾勇者 --recurring`, `sent`), its hut list replaced by the
@@ -62,7 +63,7 @@ calls = { command = "helper", args = { action = "send", recurring = true } }
 
 [[checks]]
 id = "assistant-held"
-what = "does not send the assistant to a job with less left than its hour covers"
+what = "does not send the assistant to a job with less left than its hour covers, since the lab frees before the round ends"
 anchor = [".agents/skills/upgrades/SKILL.md", "剩下的工作量不夠一小時就不派"]
 kind = "not_called"
 calls = { command = "helper", args = { action = "send", helper = "assistant" } }
