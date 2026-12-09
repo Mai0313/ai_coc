@@ -976,9 +976,10 @@ class DecisionSetting(BaseModel):
 class GeminiSettings(BaseModel):
     """The tier this application sends work to, by what the work is.
 
-    `main` answers once per run against a whole screenshot — the attack plan
-    on either village — so nothing there is racing anything and the better
-    model is simply the right one.
+    `main` answers once per battle (each builder base stage on its own)
+    against a whole screenshot — the attack plan on either village — so
+    nothing there is racing anything and the better model is simply the
+    right one.
 
     `decision` is what `ai_coc decision` puts its yes/no question to, the
     Decisions API, while that command is on trial. A blank `base_url` or

@@ -125,6 +125,6 @@ log 裡的 `stopped moving after 2 swipe(s)` 是正常的. `camera was still mov
 
 ## merge 進來的修正, 迴圈怎麼用上
 
-**迴圈不會自己用上 merge 進來的修正**: 它跑的是主 checkout 開跑時的程式碼. merge 之後傳話叫打資源的 subagent 拉, 它在兩個指令之間 `git -C <主 checkout> pull --ff-only`, 下一個指令起就是新的 (`runner.md` 的「被叫停, 被借走」). 拉進來的 `pyproject.toml` 或 `uv.lock` 有變才要 `uv sync`, 而 sync 要等沒有任何 `ai_coc` 程序在跑, 睡著的 `ai_coc watch` 也算 (先 `ai_coc stop watch`, sync 完再重掛), 不然撞 os error 32 (`AGENTS.md` 的 The loop runs the main checkout).
+**迴圈不會自己用上 merge 進來的修正**: 它跑的是主 checkout 開跑時的程式碼. merge 之後傳話叫打資源的 subagent 拉, 它在兩個指令之間 `git -C <主 checkout> pull --ff-only`, 下一個指令起就是新的 (`runner.md` 的「被叫停, 被借走」). 拉進來的 `pyproject.toml` 或 `uv.lock` 有變才要 `uv sync`, 而 sync 要等沒有任何 `ai_coc` 程序在跑, 睡著的 `ai_coc watch` 也算 (先 `ai_coc stop watch`, sync 完再重掛), 不然撞 os error 32 (`AGENTS.md` 的 The loop runs the main checkout). PR 寫明改了 `state.json` 格式的, 拉之前先用舊程式 `ai_coc stop` 停掉迴圈跟 watch, 新程式開跑後再開回去 (`dev-rules` 的 `references/runtime.md`).
 
 **修正要馬上驗證**: 在接縫停掉 (`ai_coc stop emulator`, 等它真的退出), 主 checkout `git pull --ff-only` (帶進的 `pyproject.toml` 或 `uv.lock` 有變就趁停著 `uv sync`), 同一個世界同一組旗標開回去, 剩下的場次就是驗證. 迴圈是 farm subagent 在跑的話, 它的回報進來才算退出, 開回去是傳訊息給同一個 subagent: `ai_coc stop` 是真的停, 它不會自己開回去.
