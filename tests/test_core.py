@@ -2491,6 +2491,29 @@ class CrossingTests(unittest.TestCase):
         assert here == "night"
         assert adb.back.call_count == 1
 
+    def test_pressing_stops_once_the_game_has_left_the_screen(self) -> None:
+        """On 2026-12-09 six presses ended on LDPlayer's launcher, where each further one landed."""
+        adb = MagicMock()
+        adb.in_front.side_effect = [True, *[False] * world_ui.UNCOVER_TRIES]
+        adb.screenshot.return_value = (FRAMES / "welcome_back.png").read_bytes()
+        with patch.object(world_ui.time, "sleep"):
+            here = world_ui.uncovered(adb, DisplayTarget(logical_id="1", physical_id="2"))
+        assert here is None
+        assert adb.back.call_count == 1
+        assert adb.screenshot.call_count == 1
+
+    def test_a_game_already_off_the_screen_is_neither_read_nor_pressed_at(self) -> None:
+        """The launcher in its place is another app's screen, and its icons sit where covers' buttons do."""
+        adb = MagicMock()
+        adb.in_front.return_value = False
+        adb.screenshot.return_value = (FRAMES / "ldplayer_launcher.png").read_bytes()
+        with patch.object(world_ui.time, "sleep"):
+            here = world_ui.uncovered(adb, DisplayTarget(logical_id="1", physical_id="2"))
+        assert here is None
+        adb.screenshot.assert_not_called()
+        adb.back.assert_not_called()
+        adb.tap.assert_not_called()
+
     def test_the_shield_sheet_is_pressed_away(self) -> None:
         """Its 繼續 sits where 回營 does, and a result screen is never pressed at."""
         adb = MagicMock()

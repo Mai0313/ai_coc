@@ -718,6 +718,24 @@ def _reward_button(png: bytes) -> tuple[int, int] | None:
     return None
 
 
+def game_left(adb: AdbController, display: DisplayTarget) -> bool:
+    """Whether the game no longer holds its display, warned where it does not.
+
+    **Asked of Android before a press on the way to the village**, because a
+    frame cannot say it: on 2026-12-09 a `status` after a dropped session
+    pressed `back` six times at what it took for a cover and left LDPlayer's
+    launcher up, and every press after the game left landed there. What took
+    the game away is not known: `back` was measured that day on the exit
+    prompt, the splash, the loading screen and the other-device sheet, and
+    the game stayed on all four, and on 2026-11-26 it left after a re-login
+    with no `back` at all. So what this stops is the pressing once it has.
+    """
+    if adb.in_front(COC_PACKAGE, display):
+        return False
+    logger.warning("The game is no longer on screen; pressing nothing at what replaced it")
+    return True
+
+
 def uncovered(adb: AdbController, display: DisplayTarget) -> World | None:
     """The village under whatever is over it, pressed away; None if none appeared.
 
@@ -758,6 +776,8 @@ def uncovered(adb: AdbController, display: DisplayTarget) -> World | None:
     one. A village that reads is handed straight back untouched.
     """
     for _ in range(UNCOVER_TRIES):
+        if game_left(adb, display):
+            return None
         png = adb.screenshot(display, "uncover")
         if (here := current_world(png)) is not None:
             return here
@@ -784,20 +804,27 @@ def uncovered(adb: AdbController, display: DisplayTarget) -> World | None:
             logger.info("A reward chest is over the village; tapping it open")
             open_chest(adb, display)
             continue
-        if topup_ad(png):
-            logger.info("LDPlayer's top-up promotion is over the game; pressing its X")
-            adb.tap(*TOPUP_CLOSE, display)
-        elif home_search(png):
-            logger.info("The game is on the search screen; pressing its 回營")
-            adb.tap(*SEARCH_HOME, display)
-        elif event_ended(png):
-            logger.info("An event's end notice is over the village; tapping outside it")
-            adb.tap(*EVENT_NOTICE_CLOSE, display)
-        else:
-            logger.info("Something is over the village; pressing back to get at it")
-            adb.back(display)
+        _press_cover(adb, display, png)
         time.sleep(UNCOVER_SETTLE)
+    if game_left(adb, display):
+        return None
     return current_world(adb.screenshot(display, "uncovered"))
+
+
+def _press_cover(adb: AdbController, display: DisplayTarget, png: bytes) -> None:
+    """Press away a cover by its own button where it has one, else with `back`."""
+    if topup_ad(png):
+        logger.info("LDPlayer's top-up promotion is over the game; pressing its X")
+        adb.tap(*TOPUP_CLOSE, display)
+    elif home_search(png):
+        logger.info("The game is on the search screen; pressing its 回營")
+        adb.tap(*SEARCH_HOME, display)
+    elif event_ended(png):
+        logger.info("An event's end notice is over the village; tapping outside it")
+        adb.tap(*EVENT_NOTICE_CLOSE, display)
+    else:
+        logger.info("Something is over the village; pressing back to get at it")
+        adb.back(display)
 
 
 def _boat_spots(

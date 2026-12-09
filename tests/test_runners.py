@@ -325,6 +325,25 @@ class HomeCoverTests(unittest.TestCase):
         # this one day; a frame it cannot place is not parked at all.
         parked.assert_called_once_with(runner.adb, runner.display, "day")
 
+    def test_a_game_that_left_the_screen_is_pressed_at_no_more(self) -> None:
+        """LDPlayer's launcher in its place reads as a dropped session, whose re-login would tap it and restart the game."""
+        runner = self._runner()
+        launcher = (FRAMES / "ldplayer_launcher.png").read_bytes()
+        assert shared.idle_disconnected(launcher)
+        with (
+            patch.object(shared.time, "sleep"),
+            patch.object(runner, "_frame", return_value=launcher) as looked,
+            patch.object(AdbController, "in_front", return_value=False),
+            patch.object(AdbController, "back") as backed,
+            patch.object(AdbController, "tap") as tapped,
+            patch.object(AdbController, "stop_app") as stopped,
+        ):
+            assert runner._home() is None
+        looked.assert_not_called()
+        backed.assert_not_called()
+        tapped.assert_not_called()
+        stopped.assert_not_called()
+
     def test_restarting_the_game_resolves_the_display_again(self) -> None:
         """MuMu opens the game on a display of its own choosing."""
         adb = MagicMock()
