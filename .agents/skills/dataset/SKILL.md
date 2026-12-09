@@ -8,7 +8,7 @@ description: >-
 
 `ai_coc dataset` has one sub-command per standalone kind of picture (`scout`, `icons`, `buildings`, `bubbles`), `ai_coc attack` collects pre-deployment opening frames on both villages during normal farming while `data/config.json`'s `battle_screens` is set, and `ai_coc lattice` reads the home village frames back for tile lattice labels. Standalone `dataset` runs stay outside `takeover`, started when their When below says; the attack frames ride on every `attack` run, `takeover`'s included, with no flag (`takeover`'s `references/farming.md`).
 
-**Nothing drives the game while the user is playing on the emulator or has said not to**, and a run that meets another device's login (`session_taken`) means nothing touches the emulator again until he says so (`AGENTS.md`'s Driving the game). Read `~/.ai_coc/state.json` before the first command, as `share-emulator`'s 開工先讀 `state.json` says.
+**Nothing drives the game while the user says he is playing, is seen playing on the emulator, another app is in front there, or he has said not to**, and a run that meets another device's login (`session_taken`) means nothing touches the emulator again until he says so (`AGENTS.md`'s Driving the game). Read `~/.ai_coc/state.json` before the first command, as `share-emulator`'s 開工先讀 `state.json` says.
 
 From the main checkout every command is `uv run --no-sync ai_coc …` (`AGENTS.md`'s The loop runs the main checkout).
 

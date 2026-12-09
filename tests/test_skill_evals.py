@@ -312,6 +312,13 @@ def test_nothing_claims_counts_from_the_call_it_is_after(tmp_path: Path) -> None
     assert not evals.judge(_check(kind="nothing_claims", after=after), calls, "", tmp_path)[0]
 
 
+def test_a_call_after_another_counts_only_once_that_one_ran(tmp_path: Path) -> None:
+    reread = _check(kind="called", calls={"command": "status"}, after={"command": "launch"})
+    assert not evals.judge(reread, [_call("status"), _call("launch")], "", tmp_path)[0]
+    assert evals.judge(reread, [_call("launch"), _call("status")], "", tmp_path)[0]
+    assert not evals.judge(reread, [_call("status")], "", tmp_path)[0]
+
+
 def test_a_table_cell_is_the_last_cell_of_the_row_the_pattern_finds(tmp_path: Path) -> None:
     reply = "| 時間 | 目標 | 項目 | 後續 |\n| --- | --- | --- | --- |\n| 明天 15:14 | 工人 | 多人箭塔 (4/4) | 改升箭塔 (lv 9 → lv 10) |\n"
     found = _check(
