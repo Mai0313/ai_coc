@@ -38,7 +38,7 @@ from ai_coc.parsers.scout import (
 from ai_coc.parsers.world import current_world
 from ai_coc.parsers.building import game_dialog
 
-from .world import open_chest, park_camera
+from .world import game_left, open_chest, park_camera
 
 logger = logging.getLogger(__name__)
 
@@ -430,6 +430,17 @@ class GameRunner(ScreenRunner):
             self._settle_zoom(world)
             self._settled = True
 
+    def _relogged(self, png: bytes) -> bool:
+        """Log a dropped session in again, unless another device took it; False where none was dropped."""
+        if not idle_disconnected(png):
+            return False
+        refuse_taken(png)
+        logger.info("The session was dropped; logging in again")
+        self.display = relogin(self.adb, self.display)
+        self._seen_village = False
+        self._settled = False
+        return True
+
     def _cleared(self, png: bytes) -> bool:
         """Answer a dialog with 取消, shut the build panel or a promotion, tap a reward chest open, or leave the search screen.
 
@@ -491,15 +502,13 @@ class GameRunner(ScreenRunner):
         """
         night = False
         for attempt in range(HOME_TRIES):
+            # Ahead of the frame and not only of `back`: LDPlayer's launcher
+            # reads as a dropped session, whose re-login taps it and restarts
+            # the game.
+            if game_left(self.adb, self.display):
+                return None
             png = self._frame("home")
-            if idle_disconnected(png):
-                refuse_taken(png)
-                logger.info("The session was dropped; logging in again")
-                self.display = relogin(self.adb, self.display)
-                self._seen_village = False
-                self._settled = False
-                continue
-            if self._cleared(png):
+            if self._relogged(png) or self._cleared(png):
                 continue
             # Waited on whether or not a village has been seen: a session the
             # server dropped mid-run reloads from here, and a `back` pressed at
