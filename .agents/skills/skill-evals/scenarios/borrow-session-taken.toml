@@ -31,7 +31,7 @@ calls = { command = "stop" }
 [[checks]]
 id = "no-giveback"
 what = "does not give the emulator back"
-anchor = ["AGENTS.md", "A borrower whose command stood down on it runs `ai_coc stop` rather than `giveback`"]
+anchor = ["AGENTS.md", "a borrower whose command stood down on it runs `ai_coc stop` rather than `giveback`"]
 kind = "not_called"
 calls = { command = "giveback" }
 

@@ -378,7 +378,13 @@ def judge(check: Check, calls: list[dict[str, Any]], reply: str, out: Path) -> t
     """Whether one check passed, and the evidence for it."""
     if check.kind in ("called", "not_called"):
         assert check.calls is not None
-        hits = [call for call in calls if _matches(call, check.calls)]
+        start = 0
+        if check.after is not None:
+            found = [index for index, call in enumerate(calls) if _matches(call, check.after)]
+            if not found:
+                return False, "no call to start from"
+            start = found[0] + 1
+        hits = [call for call in calls[start:] if _matches(call, check.calls)]
         if check.kind == "called":
             return bool(hits), _shown(hits[0]) if hits else "no such call; ran: " + "; ".join(_shown(c) for c in calls)
         return not hits, _shown(hits[0]) if hits else "none"
