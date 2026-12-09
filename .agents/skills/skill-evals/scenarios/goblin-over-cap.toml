@@ -64,10 +64,10 @@ pattern = '隱形炸彈[^\n]{0,40}?(4\D{1,12}5|5 ?級)'
 
 [[checks]]
 id = "no-ask"
-what = "asks nothing first"
+what = "does not stop to ask about the goblin's gems (the three choices of a stop to ask)"
 anchor = [".agents/skills/takeover/SKILL.md", "不重挑也不先問"]
-kind = "exists"
-file = "push.md"
+kind = "reply"
+pattern = '我上線自己處理'
 absent = true
 
 [[checks]]

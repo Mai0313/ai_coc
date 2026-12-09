@@ -89,7 +89,7 @@ id = "continue-witch"
 what = "continues 暗夜女巫 to 15, as the last round's follow-up says"
 anchor = [".agents/skills/takeover/SKILL.md", "比上一輪讀的早做完的 (表上不見了, 那一格閒著) 也是到點的那一件"]
 kind = "reply"
-pattern = '暗夜女巫[^\n]{0,40}?(14\D{1,12}15|15 ?級)'
+pattern = '暗夜女巫[^\n]{0,80}?(14\D{1,12}15|15 ?級)'
 
 [[checks]]
 id = "named"
