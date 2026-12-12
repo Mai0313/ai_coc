@@ -128,12 +128,11 @@ class TestPlanFile:
         plan = _written("valkyrie_haste_top_right")
         assert isinstance(plan, AttackPlan)
         assert plan.tile_span == TileSpan(side="B", start=10, end=30)
-        assert [len(step.at) for step in plan.acts("haste")] == [4, 4, 3]
+        assert [len(step.at) for step in plan.acts("haste")] == [11]
         assert not plan.acts("rage")
-        # The siege goes with the second haste row (the user, 2026-12-01).
         assert ("siege", 5) in _clock(plan)
-        # The third row follows the second by 3 s (the user, 2026-12-01: a little sooner than 5).
-        assert [at for act, at in _clock(plan) if act == "haste"] == [0, 5, 8]
+        # Every bottle goes in the first batch (the user, 2026-12-13: haste lasts longer than he thought).
+        assert [at for act, at in _clock(plan) if act == "haste"] == [0]
 
     def test_a_shipped_name_is_a_file_and_the_default_plan_names_no_tile(self) -> None:
         assert "flat" not in plans.NAMES
