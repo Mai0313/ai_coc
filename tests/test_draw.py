@@ -259,11 +259,11 @@ class TestPlannedDrops:
         assert len(self._played_as_drawn(plan)) == 9
 
     def test_every_step_of_the_haste_plan_is_what_the_runner_taps(self) -> None:
-        """Its haste rows cast from the non-freeze cards as rage would."""
+        """Its haste casts from the non-freeze cards as rage would."""
         plan = plans.resolve("valkyrie_haste_top_right")
         assert isinstance(plan, AttackPlan)
         steps = self._played_as_drawn(plan)
-        assert [step.act for step in steps if step.act == "haste"] == ["haste"] * 3
+        assert [step.act for step in steps if step.act == "haste"] == ["haste"]
 
     def test_a_plan_that_leans_on_the_runners_corrections_is_drawn_with_them(self) -> None:
         """A hero and a machine aimed inside the troops' line, and a rage cast wider than its first card.
