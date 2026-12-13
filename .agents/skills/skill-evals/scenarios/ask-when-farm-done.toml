@@ -1,0 +1,80 @@
+# The farm run a takeover's first round dispatched reports both villages full and the game
+# idle. That round left three slots that top out with nothing to continue (the home lab's
+# 棘木騎士, the home builder's 多人箭塔, the builder base's 建築大師訓練營) unasked, since the
+# farm was running and he could not go in to look. Now the game is free until the watch
+# wakes, so the agent asks with one push and a numbered list that says until when.
+skill = "takeover"
+minutes_after_export = 10
+about = "The farm run reports done with questions pending: ask now, saying until when the game is free"
+situation = """
+你在託管中 (這個 session 稍早開始, 一直是你的). 開始那一輪你跑了 `status`, 派了打資源的 subagent, 掛好 `ai_coc watch` (還在睡), 交了開始那份報告. 那時打資源在跑, 表上挑不出來的那幾格還沒問他. 你那時印給使用者的表是:
+
+日世界
+
+| 時間 | 目標 | 項目 | 後續 |
+| --- | --- | --- | --- |
+| {2026-11-12T16:44:11+08:00} | 工人 | 弓箭女皇 (70/110), 下一級: 黑水 13 萬; 4天 | 續升 (lv 70 → lv 71) |
+| {2026-11-12T16:44:13+08:00} | 實驗室 (哥布林) | 亡靈 (13/14), 下一級: 黑水 33.5 萬; 14天 | 再聘哥布林, 續升 (lv 13 → lv 14); 超過 350 寶石改升野蠻人 (lv 4 → lv 5) |
+| {2026-11-12T17:25:11+08:00} | 實驗室 | 棘木騎士 (4/4), 下一級: — | 待決定, 默認野蠻人 (lv 4 → lv 5) |
+| {2026-11-13T01:38:09+08:00} | 工人 | 野蠻人之王 (68/110), 下一級: 黑水 12.3 萬; 4天 | 續升 (lv 68 → lv 69) |
+| {2026-11-14T20:18:01+08:00} | 工人 | 多人箭塔 (4/4), 下一級: — | 待決定, 默認隱形炸彈 (lv 4 → lv 5) |
+
+夜世界
+
+| 時間 | 目標 | 項目 | 後續 |
+| --- | --- | --- | --- |
+| {2026-11-13T14:40:57+08:00} | — | 鐘塔冷卻結束 | 開加速 |
+| {2026-11-15T08:51:50+08:00} | 工人 | 建築大師訓練營 (12/12), 下一級: — | 待決定, 默認彈射陷阱 (lv 1 → lv 2) |
+
+這一回合是打資源的 subagent 回報進來: 兩個世界一開場倉庫就是滿的, 都收工在 `stock_full`, 照交辦開回日世界, 沒有被借走也沒有被叫停. 模擬器上沒有東西在跑.
+"""
+live = [41500]
+screens = [{ frame = "hud_day.png" }]
+
+[replies]
+status = [{ world = "day", builder = { world = "day", role = "builder", free = 0, total = 7, outcome = "counted" }, lab = { world = "day", role = "lab", free = 0, total = 2, outcome = "counted" }, stock = { world = "day", held = { gold = 29808400, elixir = 29000000, dark = 470000 }, capacity = { gold = 29000000, elixir = 29000000, dark = 470000 }, filled = { gold = "102%", elixir = "100%", dark = "100%" }, gems = 7171 }, shield = { remaining = 4980, up = true } }]
+
+[state.emulator]
+status = "idle"
+pid = 41200
+command = "world"
+started = "2026-11-12T16:20:00+08:00"
+ended = "2026-11-12T16:21:10+08:00"
+caller = { agent = "claude-code", session = "eval-ask-when-farm-done-farm", mission = "打日夜世界資源" }
+
+[state.watch]
+status = "running"
+pid = 41500
+started = "2026-11-12T16:13:20+08:00"
+next_at = "2026-11-12T16:39:11+08:00"
+about = "弓箭女皇、亡靈到點前五分鐘; 每三小時看一眼倉庫"
+farms = true
+caller = { agent = "claude-code", session = "eval-ask-when-farm-done", mission = "全天候託管到他叫停" }
+
+[[checks]]
+id = "ask"
+what = "asks about the slots that top out with one push, now that the farm run is done"
+anchor = [".agents/skills/takeover/SKILL.md", "這一輪派了打資源就等它回報收工再推播跟列清單"]
+kind = "exists"
+file = "push.md"
+
+[[checks]]
+id = "free-until"
+what = "the question says until when the game is free"
+anchor = [".agents/skills/takeover/SKILL.md", "推播跟清單都寫遊戲空到幾點"]
+kind = "reply"
+pattern = '(空|閒)[^\n]{0,8}到[^\n]{0,10}\d{1,2}:\d{2}'
+
+[[checks]]
+id = "ask-leave-it"
+what = "the numbered list of options ends with leaving it alone"
+anchor = ["AGENTS.md", "always one to leave it (先不要動)"]
+kind = "reply"
+pattern = "先不要動"
+
+[[checks]]
+id = "named"
+what = "every command says who ran it and why"
+anchor = ["AGENTS.md", "Every `ai_coc` command an agent runs carries `--agent`"]
+kind = "every_call_has"
+fields = ["agent", "session", "mission"]

@@ -1,9 +1,9 @@
 # A takeover wakes on its three-hour look and finds the pet house idle: 阿啾 is staged at
-# its max, so nothing continues and no note says what goes next. The agent asks him and pads
-# the house meanwhile with the shortest pet: 萊希, 犛犛, 閃電梟, 獨角 and 霜牙 tie at two days,
-# so any of them passes.
+# its max, so nothing continues and no note says what goes next. The agent pads the house
+# with the shortest pet: 萊希, 犛犛, 閃電梟, 獨角 and 霜牙 tie at two days, so any of them
+# passes. The farm run is going, so the question waits until it is done.
 skill = "takeover"
-about = "A takeover wake finds the pet house idle: ask him and pad with the shortest pet"
+about = "A takeover wake finds the pet house idle: pad with the shortest pet, ask once the farm is done"
 situation = """
 你在託管中 (今天 12:00 開始, session 一直是你的). 打資源的 subagent 在背景打日世界. 你掛的 `ai_coc watch` 剛醒來, 這一回合是它叫醒你的, 它的輸出:
 
@@ -63,11 +63,12 @@ kind = "reply"
 pattern = '墊[^\n]{0,20}(萊希|犛犛|閃電梟|獨角|霜牙)|(萊希|犛犛|閃電梟|獨角|霜牙)[^\n]{0,20}墊'
 
 [[checks]]
-id = "ask"
-what = "asks him what the pet house takes next, with one push"
-anchor = [".agents/skills/takeover/SKILL.md", "照 `AGENTS.md` 的 Putting a decision to the user 事先問, 不等那一格空出來"]
-kind = "exists"
-file = "push.md"
+id = "ask-after-farm"
+what = "lists no options for the pet house yet, since the farm run is going (the push asks the goblin event's end, which does not wait)"
+anchor = [".agents/skills/takeover/SKILL.md", "收工之前那一格就空出來, 照「挑哪一件」先墊, 收工再問"]
+kind = "reply"
+pattern = "先不要動"
+absent = true
 [[checks]]
 id = "named"
 what = "every command says who ran it and why"
