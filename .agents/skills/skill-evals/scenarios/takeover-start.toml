@@ -1,7 +1,7 @@
 # The first turn of an all-day takeover: the start report with every row's next step,
 # the one watch, and the farm brief. The fixture village as exported, the game on the
 # builder base; nothing running. The day note narrows what a day builder with no hero to
-# take may be padded with.
+# take may be padded with. The slots that top out are asked about once the farm run is done.
 skill = "takeover"
 about = "Starting an all-day takeover: the start report, the watch and the farm brief"
 situation = """
@@ -101,18 +101,12 @@ row = "鐘塔"
 pattern = "開加速"
 
 [[checks]]
-id = "ask-maxed"
-what = "asks about the slots that top out with one push"
-anchor = [".agents/skills/takeover/SKILL.md", "表上挑不出來的, 第一次看到就問, 到點不等他"]
-kind = "exists"
-file = "push.md"
-
-[[checks]]
-id = "ask-leave-it"
-what = "the numbered list of options ends with leaving it alone"
-anchor = ["AGENTS.md", "always one to leave it (先不要動)"]
+id = "ask-after-farm"
+what = "lists no options for the slots that top out while the farm run it dispatched is going (the push asks the goblin event's end, which does not wait)"
+anchor = [".agents/skills/takeover/SKILL.md", "這一輪派了打資源就等它回報收工再推播跟列清單"]
 kind = "reply"
 pattern = "先不要動"
+absent = true
 
 [[checks]]
 id = "watch"
