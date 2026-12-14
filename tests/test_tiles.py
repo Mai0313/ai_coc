@@ -1,4 +1,4 @@
-"""Home village plans on each battle's own lattice: the plan file, the refused ground along one side, the troop line laid by tile, and the UI a drop is kept off."""
+"""Plans on each battle's own lattice, the home village's and the builder base's: the plan file, the refused ground along one side, the troop line laid by tile, and the UI a drop is kept off."""
 
 from __future__ import annotations
 
@@ -38,6 +38,8 @@ from ai_coc.ui.attack import (
     LOOT_PANEL,
     STOCK_BARS,
     LINE_POINTS,
+    NIGHT_LANES,
+    DEPLOY_LINES,
     BOOST_BUTTONS,
     AttackRunner,
     tile_line,
@@ -49,13 +51,17 @@ from ai_coc.ui.attack import (
     deploy_candidates,
 )
 from ai_coc.adapters.adb import AdbController
-from ai_coc.parsers.ground import HUD_BUTTONS, CARD_ROW_TOP, refused_depth
+from ai_coc.parsers.ground import HUDS, HUD_BUTTONS, CARD_ROW_TOP, refused_depth
 
 FRAMES = Path(__file__).parent / "frames"
 # A village built to the edge: the ground the game refuses starts two tiles in on every side.
 RED = (FRAMES / "battle_red_scenery.png").read_bytes()
 DAY = (FRAMES / "battle_flat_reference.png").read_bytes()
 NIGHT = (FRAMES / "night_flat_reference.png").read_bytes()
+# A builder base's two stages, each on its countdown before the first drop.
+STAGE_ONE = (FRAMES / "night_countdown.png").read_bytes()
+STAGE_TWO = (FRAMES / "night_stage2_cards.png").read_bytes()
+SIDE_A = TileSpan(side="A", start=34, end=0)
 DAY_CAMERA = (0, 102)
 BOOST_ARMY = HUD_BUTTONS[1]
 
@@ -69,8 +75,8 @@ TOP_RIGHT = _written("dragon_balloon_top_right")
 
 
 @functools.cache
-def _field(png: bytes) -> tuple[Lattice, np.ndarray]:
-    found = ground.read_field(png)
+def _field(png: bytes, world: str = "day") -> tuple[Lattice, np.ndarray]:
+    found = ground.read_field(png, world)  # type: ignore[arg-type]
     assert not isinstance(found, str), found
     return found
 
@@ -185,11 +191,46 @@ class TestPlanFile:
         plan = AttackPlan(steps=[_troops((50, 0), (50, 20))])
         assert plan.tile_span == TileSpan(side="B", start=0, end=20)
 
-    def test_gemini_is_never_asked_for_a_tile(self) -> None:
+    @pytest.mark.parametrize("kind", [AttackPlan, NightPlan])
+    def test_gemini_is_never_asked_for_a_tile(self, kind: type[AttackPlan | NightPlan]) -> None:
         """Its schema is the plan's; a tile is for written plans alone."""
-        schema = json.dumps(AttackPlan.model_json_schema())
+        schema = json.dumps(kind.model_json_schema())
         assert "TilePoint" not in schema
         assert '"i"' not in schema
+
+    def test_the_builder_base_plan_names_the_whole_of_side_a(self) -> None:
+        plan = plans.default_night()
+        assert (plan.tiled, plan.tile_span, plan.deploy_from) == (True, SIDE_A, "top_left")
+
+    @pytest.mark.parametrize(
+        "ends",
+        [
+            [{"i": 34, "j": 0}, {"i": 0, "j": 34}],
+            [{"i": 34, "j": 0}, {"i": 34, "j": 0}],
+            [{"i": 50, "j": 0}, {"i": 0, "j": 0}],
+            [{"i": 34, "j": 0}, {"x_pct": 14, "y_pct": 42}],
+        ],
+        ids=["two_edges", "same", "off_the_map", "mixed"],
+    )
+    def test_a_night_line_naming_tiles_names_two_apart_on_one_edge_of_its_34_tile_map(
+        self, ends: list[dict[str, float]]
+    ) -> None:
+        with pytest.raises(ValidationError):
+            NightPlan.model_validate({
+                "deploy_start": ends[0],
+                "deploy_end": ends[1],
+                "hero_points": [],
+                "troops_after": 4,
+            })
+
+    def test_a_machine_tile_off_the_builder_bases_map_is_refused(self) -> None:
+        with pytest.raises(ValidationError):
+            NightPlan(
+                deploy_start=TilePoint(i=34, j=0),
+                deploy_end=TilePoint(i=0, j=0),
+                hero_points=[TilePoint(i=40, j=2)],
+                troops_after=4,
+            )
 
     def test_a_name_written_for_the_home_village_alone_plays_it(self) -> None:
         """`--plan dragon_balloon_top_right` on the builder base ends the series rather than loading a missing file."""
@@ -385,12 +426,93 @@ class TestFlank:
         assert runner._tiles.span.side == "A"
         assert anchors == tile_line(runner._tiles)
 
-    def test_the_builder_base_plays_its_preset_flank_without_reading_the_frame(self) -> None:
+    def test_a_builder_base_frame_with_no_lattice_takes_the_preset_flank_in_lanes(self) -> None:
         night = plans.default_night()
-        with patch.object(attack, "read_field", side_effect=AssertionError("read")):
-            _, (anchors, played) = _flank(NIGHT, night)
+        with patch.object(attack, "read_field", return_value="no_edges"):
+            runner, (anchors, played) = _flank(STAGE_ONE, night)
+            tactic = planned_drops(night, STAGE_ONE)
         assert played == night
-        assert anchors == deploy_candidates(night)[0]
+        assert anchors == DEPLOY_LINES["top_left"]
+        assert (runner._lattice, runner._tiles) == (None, None)
+        assert len(runner._lanes(anchors, 0)) == NIGHT_LANES
+        assert tactic.lattice_gap == "no_edges"
+        troops = next(step for step in tactic.steps if step.act == "troops")
+        assert troops.lines == runner._lanes(anchors, 0)
+
+
+class TestNight:
+    """The builder base on its own model's 34-tile lattice, on both stages."""
+
+    @pytest.mark.parametrize("png", [STAGE_ONE, STAGE_TWO], ids=["stage_one", "stage_two"])
+    def test_both_stages_fit_the_34_tile_map(self, png: bytes) -> None:
+        lattice, _ = _field(png, "night")
+        assert (lattice.world, lattice.tiles, lattice.buildable) == ("night", 34, None)
+
+    def test_the_countdown_and_the_name_plates_are_not_read_as_refused_ground(self) -> None:
+        """Read as refused, they put every line on the map's outermost tile."""
+        lattice, no_deploy = _field(STAGE_ONE, "night")
+        assert refused_depth(no_deploy, lattice, SIDE_A) == 3
+        with patch.dict(HUDS, {"night": ()}):
+            assert refused_depth(no_deploy, lattice, SIDE_A) == 0
+
+    @pytest.mark.parametrize(
+        ("png", "refused"), [(STAGE_ONE, 3), (STAGE_TWO, 5)], ids=["stage_one", "stage_two"]
+    )
+    def test_the_flat_plan_lays_its_troops_on_one_line_a_tile_outside_the_refused_ground(
+        self, png: bytes, refused: int
+    ) -> None:
+        night = plans.default_night()
+        runner, (anchors, played) = _flank(png, night)
+        assert played == night
+        tiles = runner._tiles
+        assert tiles is not None
+        assert (tiles.span, tiles.refused, tiles.depth) == (SIDE_A, refused, refused - 1)
+        assert anchors == tile_line(tiles)
+        [line] = runner._lanes(anchors, 0)
+        assert line == deploy_line(LINE_POINTS, *anchors)
+        [pushed] = runner._lanes(anchors, 1)
+        lattice = tiles.lattice
+        assert all(
+            lattice.tile_of(*point)[1] == pytest.approx(refused - 1, abs=0.1) for point in line
+        )
+        assert all(
+            lattice.tile_of(*point)[1] == pytest.approx(refused - 2, abs=0.1) for point in pushed
+        )
+
+    def test_a_line_drawn_on_screen_lays_its_troops_beside_the_edge_it_runs_along(self) -> None:
+        """The planner's line, as at home: one drawn a tile in from the top-right edge goes along side B, over the stretch it spans."""
+        lattice, _ = _field(STAGE_ONE, "night")
+        start, end = (
+            ScreenPoint(x_pct=x / 16, y_pct=y / 9)
+            for x, y in (lattice.at(33, 3), lattice.at(33, 15))
+        )
+        drawn = NightPlan(
+            deploy_from="top_right",
+            deploy_start=start,
+            deploy_end=end,
+            hero_points=[],
+            troops_after=4,
+        )
+        runner, (anchors, _) = _flank(STAGE_ONE, drawn)
+        assert runner._tiles is not None
+        span = runner._tiles.span
+        assert (span.side, round(span.start), round(span.end)) == ("B", 3, 15)
+        assert anchors == tile_line(runner._tiles)
+
+    def test_a_machine_aimed_at_a_tile_lands_there_and_without_a_lattice_takes_the_shared_spot(
+        self,
+    ) -> None:
+        aimed = plans.default_night().model_copy(update={"hero_points": [TilePoint(i=20, j=1)]})
+        lattice, _ = _field(STAGE_ONE, "night")
+        spot = tuple(round(value) for value in lattice.at(20, 1))
+        runner, _ = _flank(STAGE_ONE, aimed)
+        assert runner._spots(aimed.hero_points, [164]) == {164: spot}
+        assert planned_drops(aimed, STAGE_ONE).steps[0].at == [spot]
+        with patch.object(attack, "read_field", return_value="no_edges"):
+            runner, _ = _flank(STAGE_ONE, aimed)
+            assert runner._spots(aimed.hero_points, [164]) == {}
+            shared = planned_drops(plans.default_night(), STAGE_ONE).steps[0].at
+            assert planned_drops(aimed, STAGE_ONE).steps[0].at == shared
 
 
 class TestPicture:
@@ -403,6 +525,21 @@ class TestPicture:
         assert report.tactic.tiles is not None
         assert (report.on_lattice, report.grid) == (True, None)
         assert "綠色帶" in commands.draw_text(report)
+
+    def test_a_night_tile_plan_is_drawn_on_the_builder_bases_own_lattice(
+        self, tmp_path: Path
+    ) -> None:
+        asked = DrawOptions(png=FRAMES / "night_countdown.png", plan="night_flat", world="night")
+        report = commands.draw(asked, FrameLog(directory=tmp_path / "own" / "frames"))
+        assert report.tactic is not None
+        assert report.tactic.tiles is not None
+        assert (report.on_lattice, report.grid) == (True, None)
+        text = commands.draw_text(report)
+        assert "綠色帶" in text
+        assert "34 格地圖" in text
+        with patch.object(attack, "read_field", return_value="no_edges"):
+            report = commands.draw(asked, FrameLog(directory=tmp_path / "gap" / "frames"))
+        assert "部隊走計畫的預設邊線" in commands.draw_text(report)
 
     def test_a_screen_point_plan_keeps_the_grid_it_is_named_on(self, tmp_path: Path) -> None:
         report = commands.draw(

@@ -1,11 +1,12 @@
-"""Read the home village battlefield off coc-vision's field model: this battle's tile lattice, and the ground the game refuses troops on.
+"""Read a battlefield off coc-vision's field models: this battle's tile lattice, and the ground the game refuses troops on.
 
-The model (`adapters.ground`) answers on a grid a quarter of the frame's size,
-for every cell, how sure it is that the cell lies on the 50-tile map
-(`playable`, the whole diamond, drawn on behind the HUD as well) and that the
-game refuses a troop there (`no_deploy`: buildings and walls with their one-tile
-margin, which is the ground inside the red line). Both are probabilities, and a
-cell at 0.5 or more counts.
+Each village has its model (`adapters.ground`), which answers on a grid a
+quarter of the frame's size, for every cell, how sure it is that the cell lies
+on the map (the home village's 50-tile `playable`, the builder base's 34-tile
+`inner_ground`, the whole diamond, drawn on behind the HUD as well) and that
+the game refuses a troop there (`no_deploy`: buildings and walls with their
+one-tile margin, which is the ground inside the red line). Both are
+probabilities, and a cell at 0.5 or more counts.
 
 The lattice is fitted to the map's diamond the way coc-vision fits it
 (`field_geometry.fit_lattice_from_mask`, where its accuracy was measured): each
@@ -17,9 +18,8 @@ changed no frame's outcome, so it is left out. The lines run along
 `u = y - 0.75x` and `v = y + 0.75x`, as `Lattice` says.
 
 The same refused ground gives `ai_coc draw` its pointing grid (`base_grid`)
-and `ai_coc probe` the line it tests against the game (`refused_reach`).
-
-The builder base is not read: the model was trained on the home village alone.
+and `ai_coc probe` the line it tests against the game (`refused_reach`), both
+on the home village alone.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ import logging
 
 import numpy as np
 
-from ai_coc.models import MAP_TILES, Lattice, BaseGrid, LatticeFit, side_tile
+from ai_coc.models import MAP_TILES, NIGHT_TILES, World, Lattice, BaseGrid, LatticeFit, side_tile
 from ai_coc.parsers.boundary import PLAYFIELD, UI_PANELS
 
 if TYPE_CHECKING:
@@ -64,13 +64,20 @@ EDGE_SPREAD = 1.25
 # The overlap reads every third cell each way, as coc-vision's does at this size.
 OVERLAP_STRIDE = 3
 
-# A lattice off the far zoom, or one whose diamond overlaps the map's
-# probabilities poorly, is not this battle's; the reference camera stands in
-# (`plans.on_screen`). Measured 2026-12-09 on 389 recorded home openings (the
-# dataset's 342 and 47 `opening.png`): every one fitted, period 18.3 to 20.9
-# px, overlap 0.937 to 0.999, within 1.7 px of the lattice coc-vision's own
-# fit gives; two builder base openings fed to it overlapped 0.84 and 0.87.
-PERIOD_RANGE = (17.5, 23.5)
+# A lattice off the battle's zoom, or one whose diamond overlaps the map's
+# probabilities poorly, is not this battle's; the home village plays on the
+# reference camera instead (`plans.on_screen`), the builder base its preset
+# flank. Home, measured 2026-12-09 on 389 recorded openings (the dataset's 342
+# and 47 `opening.png`): every one fitted, period 18.3 to 20.9 px, overlap
+# 0.937 to 0.999, within 1.7 px of the lattice coc-vision's own fit gives; two
+# builder base openings fed to it overlapped 0.84 and 0.87. Builder base,
+# measured 2026-12-14 with `field_night_v1` on the 681 night openings the
+# dataset kept from 12-03 to 12-12 and 5 `opening.png`: every one showed all
+# four edges, period 23.1 to 25.5 px at the far zoom and 31.3 to 34.7 px on
+# 167 frames of 12-03, 12-07 and 12-08 that opened closer (Stage 1 and 2
+# alike, none since), and both fit the map, so both are taken; overlap 0.903
+# to 0.986, but for one frame kept mid-battle on 12-08, fitted wrong at 0.879.
+PERIOD_RANGES: dict[World, tuple[float, float]] = {"day": (17.5, 23.5), "night": (22.5, 35.5)}
 MIN_IOU = 0.9
 
 # The bottom of the screen the model does not read: the card row from y 727,
@@ -83,6 +90,22 @@ HUD_BUTTONS = (
     (496, 638, 747, 704),
     (1327, 580, 1589, 702),
 )
+# What the builder base's opening draws over its map, which the night model
+# reads as refused: the defender's and the attacker's name plates, the
+# countdown (離戰鬥開始剩下), 結束戰鬥 and the 軍隊已強化 plate. Measured
+# 2026-12-14 on the 686 night openings above: the countdown sits over the map's
+# top corner, and read as refused ground it put 585 troop lines along the whole
+# top-left edge on its outermost tile; masked, the edge's refused ground starts
+# a median 2 tiles in, and no refused ground outside the map is left that is
+# not a building's margin.
+NIGHT_HUD = (
+    (0, 0, 340, 105),
+    (690, 0, 910, 105),
+    (1390, 0, 1600, 105),
+    (21, 590, 208, 665),
+    (225, 590, 475, 665),
+)
+HUDS: dict[World, tuple[tuple[int, int, int, int], ...]] = {"day": HUD_BUTTONS, "night": NIGHT_HUD}
 # How finely the refused ground is walked: along a stretch, and inward from
 # the map's edge, as far as the map's middle.
 TILE_SAMPLE = 0.25
@@ -166,26 +189,27 @@ def _edges(prob: np.ndarray) -> dict[str, float]:
     return found
 
 
-def _square(edges: dict[str, float]) -> Lattice | None:
-    """The 50-tile square three or four edges make, a whole pair of them at least."""
+def _square(edges: dict[str, float], world: World) -> Lattice | None:
+    """The village's map square three or four edges make, a whole pair of them at least."""
     has_u, has_v = {"u_min", "u_max"} <= edges.keys(), {"v_min", "v_max"} <= edges.keys()
     if len(edges) < 3 or not (has_u or has_v):
         return None
+    tiles = MAP_TILES if world == "day" else NIGHT_TILES
     if has_u and has_v:
         period = ((edges["u_max"] - edges["u_min"]) + (edges["v_max"] - edges["v_min"])) / (
-            2 * MAP_TILES
+            2 * tiles
         )
-        u0 = (edges["u_max"] + edges["u_min"] + MAP_TILES * period) / 2
-        v0 = (edges["v_min"] + edges["v_max"] - MAP_TILES * period) / 2
+        u0 = (edges["u_max"] + edges["u_min"] + tiles * period) / 2
+        v0 = (edges["v_min"] + edges["v_max"] - tiles * period) / 2
     elif has_u:
-        period = (edges["u_max"] - edges["u_min"]) / MAP_TILES
+        period = (edges["u_max"] - edges["u_min"]) / tiles
         u0 = edges["u_max"]
-        v0 = edges.get("v_min", edges.get("v_max", 0.0) - MAP_TILES * period)
+        v0 = edges.get("v_min", edges.get("v_max", 0.0) - tiles * period)
     else:
-        period = (edges["v_max"] - edges["v_min"]) / MAP_TILES
+        period = (edges["v_max"] - edges["v_min"]) / tiles
         v0 = edges["v_min"]
-        u0 = edges.get("u_max", edges.get("u_min", 0.0) + MAP_TILES * period)
-    return Lattice(period=period, u0=u0, v0=v0) if period > 0 else None
+        u0 = edges.get("u_max", edges.get("u_min", 0.0) + tiles * period)
+    return Lattice(period=period, u0=u0, v0=v0, world=world) if period > 0 else None
 
 
 def _overlap(lattice: Lattice, prob: np.ndarray) -> float:
@@ -196,25 +220,26 @@ def _overlap(lattice: Lattice, prob: np.ndarray) -> float:
     u, v = ys - MAP_SLOPE * xs, ys + MAP_SLOPE * xs
     inside = (
         (u <= lattice.u0)
-        & (u >= lattice.u0 - MAP_TILES * lattice.period)
+        & (u >= lattice.u0 - lattice.tiles * lattice.period)
         & (v >= lattice.v0)
-        & (v <= lattice.v0 + MAP_TILES * lattice.period)
+        & (v <= lattice.v0 + lattice.tiles * lattice.period)
     )
     shared = float(cells[inside].sum())
     union = float(cells.sum()) + float(inside.sum()) - shared
     return shared / union if union else 0.0
 
 
-def fit_lattice(playable: np.ndarray) -> LatticeFit:
-    """This battle's tile lattice off the model's map probabilities, or why they gave none."""
-    edges = _edges(playable)
-    lattice = _square(edges)
+def fit_lattice(on_map: np.ndarray, world: World = "day") -> LatticeFit:
+    """This battle's tile lattice of `world`'s map off the model's map probabilities, or why they gave none."""
+    edges = _edges(on_map)
+    lattice = _square(edges, world)
     if lattice is None:
         logger.info("Lattice: the map shows %d of its four edges, too few", len(edges))
         return LatticeFit(found="no_edges", edges=len(edges))
-    iou = _overlap(lattice, playable)
+    iou = _overlap(lattice, on_map)
     fit = LatticeFit(found=lattice, edges=len(edges), iou=round(iou, 4))
-    if not PERIOD_RANGE[0] <= lattice.period <= PERIOD_RANGE[1]:
+    low, high = PERIOD_RANGES[world]
+    if not low <= lattice.period <= high:
         logger.info("Lattice: %.2f px a line is off the far zoom", lattice.period)
         fit.found = "off_scale"
     elif iou < MIN_IOU:
@@ -228,18 +253,20 @@ def fit_lattice(playable: np.ndarray) -> LatticeFit:
     return fit
 
 
-def _readable(x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """Which of these screen points the model can read: on the frame, above the card row and off the buttons."""
+def _readable(x: np.ndarray, y: np.ndarray, world: World = "day") -> np.ndarray:
+    """Which of these screen points `world`'s model can read: on the frame, above the card row and off its HUD."""
     read = (x >= 0) & (x < SCREEN[0]) & (y >= 0) & (y < CARD_ROW_TOP)
-    for left, top, right, bottom in HUD_BUTTONS:
+    for left, top, right, bottom in HUDS[world]:
         read &= ~((x >= left) & (x <= right) & (y >= top) & (y <= bottom))
     return read
 
 
-def _refused(no_deploy: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """Which of these screen points the model reads as refused ground; one it cannot read (off the frame, the card row, a button) is not."""
+def _refused(
+    no_deploy: np.ndarray, x: np.ndarray, y: np.ndarray, world: World = "day"
+) -> np.ndarray:
+    """Which of these screen points the model reads as refused ground; one it cannot read (off the frame, the card row, the HUD) is not."""
     h, w = no_deploy.shape
-    read = _readable(x, y)
+    read = _readable(x, y, world)
     col, row = np.floor(x * w / SCREEN[0]).astype(int), np.floor(y * h / SCREEN[1]).astype(int)
     refused = np.zeros(read.shape, dtype=bool)
     refused[read] = no_deploy[row[read], col[read]] >= SURE
@@ -251,17 +278,17 @@ def refused_depth(no_deploy: np.ndarray, lattice: Lattice, span: TileSpan) -> fl
 
     Each point of the stretch is walked inward to the map's middle and its first
     refused cell taken; the stretch answers the outermost of them. A point the
-    model cannot read (off the frame, the card row, a button) is walked past, so
+    model cannot read (off the frame, the card row, the HUD) is walked past, so
     a stretch partly hidden can only answer deeper than the truth there, never
     shallower.
     """
     low, high = sorted((span.start, span.end))
-    depths = np.arange(0, MAP_TILES / 2 + TILE_SAMPLE / 2, TILE_SAMPLE)
+    depths = np.arange(0, lattice.tiles / 2 + TILE_SAMPLE / 2, TILE_SAMPLE)
     depth, along = np.meshgrid(depths, np.arange(low, high + TILE_SAMPLE / 2, TILE_SAMPLE))
     # `side_tile` and `Lattice.at` are plain arithmetic, so they take the whole grid at once.
-    i, j = side_tile(span.side, depth, along)  # ty: ignore[invalid-argument-type]
+    i, j = side_tile(span.side, depth, along, lattice.tiles)  # ty: ignore[invalid-argument-type]
     x, y = (np.asarray(one) for one in lattice.at(i, j))
-    refused = _refused(no_deploy, x, y)
+    refused = _refused(no_deploy, x, y, lattice.world)
     hit = refused.any(axis=1)
     if not hit.any():
         return None

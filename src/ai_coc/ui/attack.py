@@ -22,7 +22,6 @@ from pydantic import Field, PrivateAttr
 
 from ai_coc import plans
 from ai_coc.models import (
-    MAP_TILES,
     World,
     CardRow,
     Lattice,
@@ -257,13 +256,15 @@ DEPLOY_LINES = {
 }
 DEPLOY_START, DEPLOY_END = DEPLOY_LINES["top_left"]
 LINE_POINTS = 12
-# How many lines the builder base spreads its army over, each a `PUSH_STEP`
-# further out than the last. One is what the home village uses and what this
-# used to do, and on a base it puts the whole army in single file: measured on a
-# recorded round, six troop cards emptied onto the twelve points of one 458 px
-# flank, about two troops a point and every one of them within a splash radius
-# of its neighbour. Three lanes turn that line into a 140 px band over the same
-# ground, which is 36 places to stand rather than 12.
+# How many lines the builder base spreads its army over on its preset flank,
+# each a `PUSH_STEP` further out than the last; a battle whose lattice places
+# the troops pours them along that one tile line instead, as the home village
+# does (the user, 2026-12-14). One line on the preset flank puts the whole army
+# in single file: measured on a recorded round, six troop cards emptied onto
+# the twelve points of one 458 px flank, about two troops a point and every one
+# of them within a splash radius of its neighbour. Three lanes turn that line
+# into a 140 px band over the same ground, which is 36 places to stand rather
+# than 12.
 #
 # Outwards rather than inwards, because inwards is the base: a drop inside the
 # boundary is refused, and a refused tap does not spend the troop — so a lane
@@ -793,13 +794,19 @@ def _reads(step: AttackStep) -> str:
 def planned_line(
     plan: AttackPlan | NightPlan | None,
 ) -> tuple[tuple[int, int], tuple[int, int]] | None:
-    """The line a plan drew, or None when it is not one the loop can work with.
+    """The line a plan drew on screen, or None when it is not one the loop can work with.
 
+    A line named by tile has no place on screen until a battle's lattice gives
+    it one (`_flank`), so here it is None and the plan's named flank stands in.
     A line whose midpoint sits on the village is the failure case: every probe
     along it is refused and `push_out` has no room to move it, so the caller
     needs to know to use a named flank instead rather than lose the army.
     """
-    if plan is None or plan.deploy_start is None or plan.deploy_end is None:
+    if (
+        plan is None
+        or not isinstance(plan.deploy_start, ScreenPoint)
+        or not isinstance(plan.deploy_end, ScreenPoint)
+    ):
         return None
     start, end = plan.deploy_start.pixels(), plan.deploy_end.pixels()
     dx = (start[0] + end[0]) / 2 - SCREEN_CENTRE[0]
@@ -860,9 +867,10 @@ def screen_span(line: tuple[tuple[int, int], ...], lattice: Lattice) -> TileSpan
     ends = [lattice.tile_of(*point) for point in (line[0], line[-1])]
     i = (ends[0][0] + ends[1][0]) / 2
     j = (ends[0][1] + ends[1][1]) / 2
-    gaps: dict[MapSide, float] = {"A": j, "B": MAP_TILES - i, "C": i, "D": MAP_TILES - j}
+    tiles = lattice.tiles
+    gaps: dict[MapSide, float] = {"A": j, "B": tiles - i, "C": i, "D": tiles - j}
     side = min(gaps, key=gaps.__getitem__)
-    along = [min(max(end[0] if side in "AD" else end[1], 0), MAP_TILES) for end in ends]
+    along = [min(max(end[0] if side in "AD" else end[1], 0), tiles) for end in ends]
     return TileSpan(side=side, start=round(along[0], 2), end=round(along[1], 2))
 
 
@@ -1183,15 +1191,14 @@ def planned_drops(
     lattice: Lattice | None = None
     gap: LatticeGap | None = None
     tiles: TileFlank | None = None
-    if isinstance(plan, AttackPlan):
-        field = read_field(frame)
-        if isinstance(field, str):
-            gap, plan = field, screen
-        else:
-            lattice, no_deploy = field
-            tiles = troop_tiles(no_deploy, lattice, plan.tile_span or screen_span(flank, lattice))
-            if tiles is not None:
-                anchors = tile_line(tiles) or flank
+    field = read_field(frame, "day" if isinstance(plan, AttackPlan) else "night")
+    if isinstance(field, str):
+        gap, plan = field, screen
+    else:
+        lattice, no_deploy = field
+        tiles = troop_tiles(no_deploy, lattice, plan.tile_span or screen_span(flank, lattice))
+        if tiles is not None:
+            anchors = tile_line(tiles) or flank
     line = (
         deploy_line(LINE_POINTS, *anchors)
         if tiles is not None
@@ -1199,11 +1206,18 @@ def planned_drops(
     )
     box = village_box(frame)
     below = sum(y for _, y in preset) / len(preset) > SCREEN_CENTRE[1]
-    row, steps = (
-        _night_steps(plan, frame, anchors, line, panned)
-        if isinstance(plan, NightPlan)
-        else _day_steps(plan, frame, line, panned, lattice)
-    )
+    if isinstance(plan, NightPlan):
+        lanes = (
+            [line]
+            if tiles is not None
+            else [
+                deploy_line(LINE_POINTS, *push_line(anchors, lane, centre))
+                for lane in range(NIGHT_LANES)
+            ]
+        )
+        row, steps = _night_steps(plan, frame, lanes, panned, lattice)
+    else:
+        row, steps = _day_steps(plan, frame, line, panned, lattice)
     return PlannedTactic(
         row=row,
         lattice=lattice,
@@ -1361,20 +1375,22 @@ def _bottles(
 def _night_steps(
     plan: NightPlan,
     frame: bytes,
-    anchors: tuple[tuple[int, int], ...],
-    line: list[tuple[int, int]],
+    lanes: list[list[tuple[int, int]]],
     panned: tuple[int, int],
+    lattice: Lattice | None,
 ) -> tuple[CardRow | None, list[PlannedDrop]]:
-    """A builder base plan as `_deploy_night` would place a first stage: the machine, then the lanes."""
+    """A builder base plan as `_deploy_night` would place a first stage: the machine, then `lanes`, the troop line or the preset flank's band."""
     centre = (SCREEN_CENTRE[0] + panned[0], SCREEN_CENTRE[1] + panned[1])
     slots = [slot for group in card_groups(frame) for slot in group]
     troops = counted_cards(frame, slots, NIGHT_COUNT_WHITE_RATIO)
     machines = live_cards(frame, [slot for slot in slots if slot not in troops])
+    shared = single_spots(lanes[0], centre)[0]
     aimed = [
-        push_out(spot, 0, centre)
-        for spot in _shifted((point.pixels() for point in plan.hero_points), panned)
+        push_out(plan_point(point, panned, lattice), 0, centre)
+        if isinstance(point, ScreenPoint) or lattice is not None
+        else shared
+        for point in plan.hero_points
     ]
-    shared = single_spots(line, centre)[0]
     return (
         CardRow(troops=[card_count(frame, x) for x in troops], singles=len(machines))
         if slots
@@ -1390,10 +1406,7 @@ def _night_steps(
         PlannedDrop(
             act="troops",
             seconds=plan.troops_after,
-            lines=[
-                deploy_line(LINE_POINTS, *push_line(anchors, lane, centre))
-                for lane in range(NIGHT_LANES)
-            ],
+            lines=lanes,
             cards=len(troops) if slots else None,
         ),
     ]
@@ -1671,13 +1684,13 @@ class AttackRunner(ScreenRunner):
         return tuple((x + self._panned[0], y + self._panned[1]) for x, y in points)
 
     def _spots(
-        self, points: Sequence[ScreenPoint], cards: list[int]
+        self, points: Sequence[ScreenPoint | TilePoint], cards: list[int]
     ) -> dict[int, tuple[int, int]]:
         """Where the plan wants each of these cards dropped, keyed by card.
 
         Left to right, one order per card, so a list shorter than the row simply
         leaves the cards past its end to the shared spot `_drop_singles` falls
-        back to.
+        back to, as does a tile on a battle that gave no lattice.
 
         Every point goes through the same corrections the drop line does: the
         camera may have been dragged clear of the card row since the plan drew
@@ -1690,10 +1703,9 @@ class AttackRunner(ScreenRunner):
         up at (30, 175) with the map spanning x 596 to 1004.
         """
         return {
-            card: push_out(spot, 0, self._middle)
-            for card, spot in zip(
-                cards, self._onscreen(tuple(point.pixels() for point in points)), strict=False
-            )
+            card: push_out(plan_point(point, self._panned, self._lattice), 0, self._middle)
+            for card, point in zip(cards, points, strict=False)
+            if isinstance(point, ScreenPoint) or self._lattice is not None
         }
 
     def _settle_ceilings(self, world: World) -> None:
@@ -2325,17 +2337,17 @@ class AttackRunner(ScreenRunner):
     ) -> tuple[tuple[tuple[int, int], ...], Plan | AttackPlan]:
         """The line to deploy along, and the plan to play along it.
 
-        **A home village plan is laid on this battle's own lattice.** The field
-        model reads the frame the camera stands on for the first drop: its
-        lattice places every tile the plan names, and its refused ground places
-        the troops, on the straight line `troop_tiles` lays one line outside it
-        along the plan's stretch of the map's edge, which is the plan's
-        `tile_span`, or for a plan drawn in screen points the edge its line runs
-        beside (`screen_span`). A frame that gives no lattice plays the plan on
-        the reference camera (`plans.on_screen`), and a stretch where no refused
-        ground reads lays the troops along the plan's preset flank; both say why
-        in the log. The builder base, which the model does not read, plays its
-        preset flank.
+        **A plan is laid on this battle's own lattice**, on either village,
+        each read by its own field model. The model reads the frame the camera
+        stands on for the first drop: its lattice places every tile the plan
+        names, and its refused ground places the troops, on the straight line
+        `troop_tiles` lays one line outside it along the plan's stretch of the
+        map's edge, which is the plan's `tile_span`, or for a plan drawn in
+        screen points the edge its line runs beside (`screen_span`). A frame
+        that gives no lattice plays a home plan on the reference camera
+        (`plans.on_screen`) and a builder base plan on its preset flank, and a
+        stretch where no refused ground reads lays the troops along the plan's
+        preset flank; each says why in the log.
 
         **Nothing is probed first, and that is deliberate.** This used to drop
         three troops at the ends and middle of a candidate line and ask whether
@@ -2355,9 +2367,12 @@ class AttackRunner(ScreenRunner):
         self._keep_opening(battle)
         self._lattice = self._tiles = None
         flank = self._onscreen(deploy_candidates(screen)[0])
-        if not isinstance(plan, AttackPlan):
+        field = read_field(battle, "day" if isinstance(plan, AttackPlan) else "night")
+        if isinstance(field, str) and isinstance(plan, NightPlan):
+            logger.warning(
+                "No lattice off this battle (%s); the troops take the preset flank", field
+            )
             return flank, plan
-        field = read_field(battle)
         if isinstance(field, str):
             logger.warning(
                 "No lattice off this battle (%s); the plan plays on the reference camera", field
@@ -3678,11 +3693,11 @@ class AttackRunner(ScreenRunner):
         the whole stage.
 
         Everything here is the home village's own machinery — the camera, the
-        preset flank, the passes — with the two things the builder
-        base does not have taken out. There are no spells to hold back and no
-        ability moment to schedule, so what is left after the drops is the
-        clock-free part of an attack: the army goes down and the machine is
-        offered its ability until the battle ends.
+        troop line `_flank` lays on the battle's lattice, the passes — with the
+        two things the builder base does not have taken out. There are no
+        spells to hold back and no ability moment to schedule, so what is left
+        after the drops is the clock-free part of an attack: the army goes down
+        and the machine is offered its ability until the battle ends.
 
         Which cards are troops is read rather than positional. The home village
         puts its heroes after the troops and the builder base puts its machine
@@ -3734,7 +3749,7 @@ class AttackRunner(ScreenRunner):
         # thing the line is tested by — which is what `_drop_singles` is already
         # for: it reads the card afterwards and offers another spot to whatever
         # the game refused.
-        line = deploy_line(LINE_POINTS, *push_line(anchors, pushed, self._middle))
+        line = self._troop_line(anchors, pushed)
         # Skipped outright rather than called with an empty row: `_drop_singles`
         # pays a settle and a capture before it reads what landed, and a stage
         # with no machine to send has nothing for either of them to say. The head
@@ -3811,7 +3826,9 @@ class AttackRunner(ScreenRunner):
     def _lanes(
         self, anchors: tuple[tuple[int, int], ...], pushed: int
     ) -> list[list[tuple[int, int]]]:
-        """The flank as a band of lines, each one `PUSH_STEP` further out than the last."""
+        """The troops' lines: the tile line alone where the lattice placed it, else the preset flank as a band, each one `PUSH_STEP` further out than the last."""
+        if self._tiles is not None:
+            return [self._troop_line(anchors, pushed)]
         return [
             deploy_line(LINE_POINTS, *push_line(anchors, pushed + lane, self._middle))
             for lane in range(NIGHT_LANES)
@@ -3820,12 +3837,13 @@ class AttackRunner(ScreenRunner):
     def _spread_night(
         self, troops: list[int], anchors: tuple[tuple[int, int], ...], pushed: int
     ) -> list[tuple[int, int]] | None:
-        """Empty the troop cards over the flank's band; returns the innermost lane.
+        """Empty the troop cards over the troops' lines (`_lanes`); returns the innermost.
 
-        **The band is `NIGHT_LANES` lines rather than one**, which is the
-        difference between an army in single file and one with a footprint —
-        see `night_drops` for the round that measured the file, and the constant
-        for why the lanes only ever go outwards.
+        **The preset flank's band is `NIGHT_LANES` lines rather than one**,
+        which is the difference between an army in single file and one with a
+        footprint — see `night_drops` for the round that measured the file, and
+        the constant for why the lanes only ever go outwards. A tile line is
+        pushed out a tile at a time and stops on the map's edge.
 
         **`live_cards` does not hold in the builder base, and that is what this
         exists for.** In the home village a card goes greyscale the moment it is

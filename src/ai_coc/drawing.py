@@ -20,7 +20,7 @@ import itertools
 
 from PIL import Image, ImageOps, ImageDraw, ImageFont
 
-from ai_coc.models import MAP_TILES, Lattice, TileFlank
+from ai_coc.models import Lattice, TileFlank
 from ai_coc.parsers.frame import open_frame
 from ai_coc.parsers.boundary import MAP_SLOPE, PLAYFIELD
 
@@ -431,7 +431,7 @@ def draw_plan(
 
 
 # The lattice layer: every tile line faint, every fifth stronger, the map red
-# and the buildable square in the corner colour, and the line numbers yellow
+# and the home village's buildable square in the corner colour, and the line numbers yellow
 # along i and cyan along j.
 LATTICE_LINE = (*WHITE, 60)
 LATTICE_FIFTH = (*WHITE, 150)
@@ -442,7 +442,7 @@ BAND_COLOUR: Colour = (90, 255, 120)
 
 
 def draw_lattice(frame: bytes, lattice: Lattice) -> bytes:
-    """The frame with the tile lattice, the 50- and 44-tile squares and the line numbers every five."""
+    """The frame with the tile lattice, the map (and the home village's 44-tile square) and the line numbers every five."""
     image = open_frame(frame).convert("RGBA")
     over = Image.new("RGBA", image.size, (0, 0, 0, 0))
     _lattice_layer(ImageDraw.Draw(over), lattice)
@@ -454,23 +454,26 @@ def draw_lattice(frame: bytes, lattice: Lattice) -> bytes:
 
 
 def _lattice_layer(draw: ImageDraw.ImageDraw, lattice: Lattice) -> None:
-    """Every tile line, the two squares and the line numbers every five.
+    """Every tile line, the map's square (and the buildable one) and the line numbers every five.
 
     i is numbered along the top-left edge and j along the top-right one, the
     two that stay on screen; the bottom two run under the card row.
     """
-    for k in range(MAP_TILES + 1):
+    tiles = lattice.tiles
+    for k in range(tiles + 1):
         shade = LATTICE_FIFTH if k % LATTICE_EVERY == 0 else LATTICE_LINE
-        draw.line([lattice.at(k, 0), lattice.at(k, MAP_TILES)], fill=shade, width=1)
-        draw.line([lattice.at(0, k), lattice.at(MAP_TILES, k)], fill=shade, width=1)
+        draw.line([lattice.at(k, 0), lattice.at(k, tiles)], fill=shade, width=1)
+        draw.line([lattice.at(0, k), lattice.at(tiles, k)], fill=shade, width=1)
     for square, colour in ((lattice.map, MAP_COLOUR), (lattice.buildable, CORNER_COLOUR)):
+        if square is None:
+            continue
         corners = [square.left, square.top, square.right, square.bottom, square.left]
         draw.line(corners, fill=(*colour, 255), width=2)
     font = _font(15)
-    for k in range(0, MAP_TILES + 1, LATTICE_EVERY):
+    for k in range(0, tiles + 1, LATTICE_EVERY):
         for (x, y), text, colour, dx in (
             (lattice.at(k, 0), f"i{k}", SIDE_COLOUR, -28),
-            (lattice.at(MAP_TILES, k), f"j{k}", CORNER_COLOUR, 6),
+            (lattice.at(tiles, k), f"j{k}", CORNER_COLOUR, 6),
         ):
             if (
                 PLAYFIELD[0] <= x + dx

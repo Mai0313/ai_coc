@@ -38,7 +38,7 @@ from .constants import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     # Only `FrameLog`'s private attribute names it, which pydantic never
     # resolves, and `adb.py` imports this module.
@@ -801,27 +801,35 @@ class ScreenPoint(BaseModel):
 # floor's border runs along line 50.
 MAP_TILES = 50
 BUILD_INSET = 3
+# The builder base's map in tiles: the inner ground coc-vision's night field
+# model marks (`inner_tiles` in its label file), the lighter diamond the base
+# stands in. A drop outside it is taken onto its nearest edge.
+NIGHT_TILES = 34
 # The map's four edges as `attack-plans` names them: A the top-left (j 0), B the
-# top-right (i 50), C the bottom-left (i 0) and D the bottom-right (j 50).
+# top-right (i 50), C the bottom-left (i 0) and D the bottom-right (j 50); on
+# the builder base i and j run to 34.
 MapSide = Literal["A", "B", "C", "D"]
 
 
-def side_tile(side: MapSide, depth: float, along: float) -> tuple[float, float]:
-    """The tile (i, j) `depth` tiles in from one edge of the map and `along` it, counted as that edge's own i or j."""
+def side_tile(
+    side: MapSide, depth: float, along: float, tiles: int = MAP_TILES
+) -> tuple[float, float]:
+    """The tile (i, j) `depth` tiles in from one edge of a `tiles`-tile map and `along` it, counted as that edge's own i or j."""
     return {
         "A": (along, depth),
-        "B": (MAP_TILES - depth, along),
+        "B": (tiles - depth, along),
         "C": (depth, along),
-        "D": (along, MAP_TILES - depth),
+        "D": (along, tiles - depth),
     }[side]
 
 
 class TilePoint(BaseModel):
-    """A spot on the home village map by tile, which the attack loop turns into a tap on each battle's own lattice.
+    """A spot on a village's map by tile, which the attack loop turns into a tap on each battle's own lattice.
 
-    i runs from the bottom-left edge (0) to the top-right one (50) and j from
-    the top-left edge (0) to the bottom-right one (50); a fraction lands inside
-    a tile. Only a written plan carries one: Gemini's schema leaves it out.
+    i runs from the bottom-left edge (0) to the top-right one (50 at home, 34
+    on the builder base) and j from the top-left edge (0) to the bottom-right
+    one; a fraction lands inside a tile. Only a written plan carries one:
+    Gemini's schema leaves it out.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -829,15 +837,33 @@ class TilePoint(BaseModel):
     i: float = Field(ge=0, le=MAP_TILES)
     j: float = Field(ge=0, le=MAP_TILES)
 
-    def sides(self) -> list[MapSide]:
-        """The edges of the map this tile lies on: none inside it, two at a corner."""
+    def sides(self, tiles: int = MAP_TILES) -> list[MapSide]:
+        """The edges of a `tiles`-tile map this tile lies on: none inside it, two at a corner."""
         on: list[tuple[MapSide, bool]] = [
             ("A", self.j == 0),
-            ("B", self.i == MAP_TILES),
+            ("B", self.i == tiles),
             ("C", self.i == 0),
-            ("D", self.j == MAP_TILES),
+            ("D", self.j == tiles),
         ]
         return [side for side, yes in on if yes]
+
+
+def edge_span(ends: Sequence[ScreenPoint | TilePoint], tiles: int) -> TileSpan | None:
+    """The stretch of one edge of a `tiles`-tile map a troop line's two ends name by tile; None where they are screen points.
+
+    Raises where they name tiles but not two apart on one edge, or mix a tile with a screen point.
+    """
+    named = [point for point in ends if isinstance(point, TilePoint)]
+    if not named:
+        return None
+    if len(named) != 2 or len(ends) != 2:
+        raise ValueError("a troop line that names tiles names exactly two")
+    one, two = named
+    shared = [side for side in one.sides(tiles) if side in two.sides(tiles)]
+    if not shared or one == two or max(one.i, one.j, two.i, two.j) > tiles:
+        raise ValueError(f"a troop line's two tiles lie apart on one edge of the {tiles}-tile map")
+    start, end = ((p.j if shared[0] in ("B", "C") else p.i) for p in (one, two))
+    return TileSpan(side=shared[0], start=start, end=end)
 
 
 class TileSpan(BaseModel):
@@ -1088,14 +1114,7 @@ class AttackPlan(BaseModel):
     def _one_edge(self) -> AttackPlan:
         """A `troops` step naming tiles names two, on one edge of the map, apart."""
         for step in self.acts("troops"):
-            tiles = [point for point in step.at if isinstance(point, TilePoint)]
-            if not tiles:
-                continue
-            if len(tiles) != 2 or len(step.at) != 2:
-                raise ValueError("a troops step that names tiles names exactly two")
-            shared = [side for side in tiles[0].sides() if side in tiles[1].sides()]
-            if not shared or tiles[0] == tiles[1]:
-                raise ValueError("a troops step's two tiles lie apart on one edge of the map")
+            edge_span(step.at, MAP_TILES)
         return self
 
     @property
@@ -1107,12 +1126,7 @@ class AttackPlan(BaseModel):
     def tile_span(self) -> TileSpan | None:
         """The edge and stretch the first `troops` step names by tile; None where it names screen points."""
         drops = self.acts("troops")
-        if not drops or not all(isinstance(point, TilePoint) for point in drops[0].at[:2]):
-            return None
-        one, two = (point for point in drops[0].at if isinstance(point, TilePoint))
-        side = next(side for side in one.sides() if side in two.sides())
-        start, end = ((p.j if side in ("B", "C") else p.i) for p in (one, two))
-        return TileSpan(side=side, start=start, end=end)
+        return edge_span(drops[0].at, MAP_TILES) if drops else None
 
     # The drop line, under the names the rest of the loop already reads it by.
     # `planned_line`, `deploy_candidates` and `_flank` all take a plan and ask
@@ -1141,6 +1155,10 @@ class AttackPlan(BaseModel):
 class NightPlan(BaseModel):
     """How to attack one builder base opponent: a drop line and where each hero goes.
 
+    A written plan may name tiles of the 34-tile map instead of screen points,
+    as a home village one does: its line's two ends then lie on one edge and
+    name the stretch of it the loop lays the troops along (`tile_span`).
+
     Deliberately not an `AttackPlan` with the spell fields left empty. The
     builder base has no spells at all, so `rage_points`, `freeze_points` and
     both of their clocks would be fields nothing could ever fill — and a
@@ -1156,11 +1174,11 @@ class NightPlan(BaseModel):
     # Required for the reason `AttackPlan`'s are: with a default they are
     # optional in the JSON schema, and a planner that leaves one out has drawn
     # half a line, which is no line.
-    deploy_start: ScreenPoint
-    deploy_end: ScreenPoint
+    deploy_start: ScreenPoint | SkipJsonSchema[TilePoint]
+    deploy_end: ScreenPoint | SkipJsonSchema[TilePoint]
     # Left to right, matching the cards on the row that carry no `xN` — the
     # machine, and the copter beside it once the base is high enough for one.
-    hero_points: list[ScreenPoint]
+    hero_points: list[ScreenPoint | SkipJsonSchema[TilePoint]]
     # How long after the machine lands the troops follow it, in seconds.
     #
     # **The machine goes first here, where the home village's heroes go last**,
@@ -1173,6 +1191,30 @@ class NightPlan(BaseModel):
     # the loop fall back to a number nobody chose.
     troops_after: int = Field(ge=0, le=60)
     reason: str = ""
+
+    @model_validator(mode="after")
+    def _on_the_map(self) -> NightPlan:
+        """A line naming tiles names two apart on one edge of the builder base's map, and every tile lies on that map."""
+        edge_span((self.deploy_start, self.deploy_end), NIGHT_TILES)
+        if any(
+            isinstance(point, TilePoint) and max(point.i, point.j) > NIGHT_TILES
+            for point in self.hero_points
+        ):
+            raise ValueError(f"a machine's tile lies off the {NIGHT_TILES}-tile map")
+        return self
+
+    @property
+    def tiled(self) -> bool:
+        """Whether any point names a tile, which only the battle's own lattice can place."""
+        return any(
+            isinstance(point, TilePoint)
+            for point in (self.deploy_start, self.deploy_end, *self.hero_points)
+        )
+
+    @property
+    def tile_span(self) -> TileSpan | None:
+        """The edge and stretch the line names by tile; None where it names screen points."""
+        return edge_span((self.deploy_start, self.deploy_end), NIGHT_TILES)
 
 
 GridCorner = Literal["top", "right", "bottom", "left"]
@@ -1250,9 +1292,10 @@ class PlannedTactic(BaseModel):
     # will not measure, or the camera had already been dragged.
     drag: int | None
     steps: list[PlannedDrop]
-    # For a home village plan: the lattice the field model fitted on the frame,
-    # or why it gave none, in which case the steps are the plan's on the
-    # reference camera (`plans.on_screen`), as the loop plays it then.
+    # The lattice the village's field model fitted on the frame, or why it
+    # gave none, in which case a home village plan's steps are the plan's on
+    # the reference camera (`plans.on_screen`) and a builder base plan's troops
+    # its preset flank, as the loop plays them then.
     lattice: Lattice | None = None
     lattice_gap: LatticeGap | None = None
     # The troop line laid by tile, None where no lattice fitted, or no refused
@@ -4152,13 +4195,13 @@ class MapDiamond(BaseModel):
 
 
 class Lattice(BaseModel):
-    """The home village's tile lattice fitted on one battle frame (`parsers.ground.fit_lattice`).
+    """A village's tile lattice fitted on one battle frame (`parsers.ground.fit_lattice`).
 
     Lines run along `u = y - 0.75x` and `v = y + 0.75x`. Tile corner (i, j)
     sits at `u = u0 - i * period`, `v = v0 + j * period`: i counts from the
-    bottom-left edge (0) to the top-right one (50), j from the top-left edge
-    (0) to the bottom-right one (50), so (0, 0) is the left corner, (50, 0) the
-    top, (50, 50) the right and (0, 50) the bottom.
+    bottom-left edge (0) to the top-right one (50 at home, 34 on the builder
+    base), j from the top-left edge (0) to the bottom-right one, so (0, 0) is
+    the left corner, (50, 0) the top, (50, 50) the right and (0, 50) the bottom.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -4166,6 +4209,12 @@ class Lattice(BaseModel):
     period: float
     u0: float
     v0: float
+    world: World = "day"
+
+    @property
+    def tiles(self) -> int:
+        """How many tiles the map spans each way."""
+        return MAP_TILES if self.world == "day" else NIGHT_TILES
 
     def at(self, i: float, j: float) -> tuple[float, float]:
         """Tile corner (i, j) on screen; fractions land inside a tile."""
@@ -4195,14 +4244,14 @@ class Lattice(BaseModel):
     @computed_field
     @property
     def map(self) -> MapDiamond:
-        """The whole 50-tile map."""
-        return self.diamond(0, MAP_TILES)
+        """The whole map."""
+        return self.diamond(0, self.tiles)
 
     @computed_field
     @property
-    def buildable(self) -> MapDiamond:
-        """The 44-tile square buildings stand in."""
-        return self.diamond(BUILD_INSET, MAP_TILES - BUILD_INSET)
+    def buildable(self) -> MapDiamond | None:
+        """The home village's 44-tile square buildings stand in; None on the builder base, built across its whole map."""
+        return self.diamond(BUILD_INSET, MAP_TILES - BUILD_INSET) if self.world == "day" else None
 
 
 class LatticeFit(BaseModel):
@@ -4329,7 +4378,7 @@ class TileFlank(BaseModel):
 
     def at(self, depth: float, along: float) -> tuple[float, float]:
         """A point `depth` tiles in from this side's edge and `along` it, on screen."""
-        return self.lattice.at(*side_tile(self.span.side, depth, along))
+        return self.lattice.at(*side_tile(self.span.side, depth, along, self.lattice.tiles))
 
     def band(self) -> list[tuple[float, float]]:
         """The ground between the map's edge and the refused ground over the plan's stretch, as four corners on screen."""
@@ -4361,7 +4410,7 @@ class DrawOptions(BaseModel):
     # A second plan whose own marks are drawn in white dashes, to hold `plan` against.
     against: str | None = None
     # Draw the plan without the grid or the grid without a plan; None draws both.
-    # `lattice` draws the fitted tile lattice alone, on the home village only.
+    # `lattice` draws the fitted tile lattice alone, of `world`'s map.
     only: Literal["plan", "grid", "lattice"] | None = None
     # A later frame of the same battle to paint on instead, to see where the
     # army stood against the grid and the plan read off the frame above.
@@ -4369,9 +4418,8 @@ class DrawOptions(BaseModel):
 
 
 # `no_lattice`: the lattice was asked for and the frame did not settle it
-# (`DrawReport.lattice_gap` says why); `on_night`: asked for on the builder
-# base, which has none. Neither draws anything.
-DrawOutcome = Literal["drawn", "no_frame", "no_lattice", "on_night"]
+# (`DrawReport.lattice_gap` says why), which draws nothing.
+DrawOutcome = Literal["drawn", "no_frame", "no_lattice"]
 
 
 class DrawReport(BaseModel):
@@ -4390,8 +4438,8 @@ class DrawReport(BaseModel):
     against: str | None = None
     # What was asked for alone (`--only`); None is both the plan and the grid.
     only: Literal["plan", "grid", "lattice"] | None = None
-    # None with a grid asked for is the builder base, which the field model does
-    # not read, or a frame it fits no lattice on or reads no refused ground on.
+    # None with a grid asked for is the builder base, which gets no grid, or a
+    # frame the field model fits no lattice on or reads no refused ground on.
     grid: BaseGrid | None = None
     tactic: PlannedTactic | None = None
     # A plan naming tiles is drawn on the lattice the field model fitted, in
