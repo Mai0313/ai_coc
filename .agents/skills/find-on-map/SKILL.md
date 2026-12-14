@@ -6,7 +6,7 @@ description: >-
 
 # Finding something on the map
 
-The result is a tap on the right thing, confirmed by what the game shows back, with the village left as it was found. The parsers read only the UI the game paints on top (`.agents/skills/dev-rules/references/screen.md`). `ai_coc detect` runs coc-vision's village model, which knows every home village building and the markers the game floats over the map (the boat's, the clock tower's) but no builder base building, and is on trial: what it finds is a candidate to confirm like any other, and where it finds nothing, finding the thing is your own reading of a frame, done fresh each time.
+The result is a tap on the right thing, confirmed by what the game shows back, with the village left as it was found. The parsers read only the UI the game paints on top (`.agents/skills/dev-rules/references/screen.md`). `ai_coc detect` runs coc-vision's village model, which knows every building of both villages and the markers the game floats over the map (the boat's, the clock tower's), and is on trial: what it finds is a candidate to confirm like any other, and where it finds nothing, finding the thing is your own reading of a frame, done fresh each time.
 
 ## A fixed route first
 

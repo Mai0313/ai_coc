@@ -3,8 +3,8 @@
 The model is coc-vision's village detector, run on the CPU through
 onnxruntime over the whole screen: it boxes every unit picture the game draws,
 at any size and place (the battle card row, the army editor's cards and tiles,
-the saved armies, the donation window, a chat request), every home village
-building with its level range, and the bubbles the game floats over the map
+the saved armies, the donation window, a chat request), every building of both
+villages with its level range, and the bubbles the game floats over the map
 (the boat's marker, the clock tower's, a full collector's), and names each
 among its classes. Its export decodes inside the graph, peaks, the strongest
 300 and no box overlapping a stronger one, so a picture comes back as one row
@@ -34,8 +34,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-MODEL_FILE = "coc-village-v6c.onnx"
-LABELS_FILE = "coc-village-v6c.labels.json"
+MODEL_FILE = "village_v7.onnx"
+LABELS_FILE = "village_v7.labels.json"
 
 
 def screen_input(png: bytes, width: int, height: int) -> np.ndarray:
