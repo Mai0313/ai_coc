@@ -193,10 +193,11 @@ class TestPlanFile:
 
     @pytest.mark.parametrize("kind", [AttackPlan, NightPlan])
     def test_gemini_is_never_asked_for_a_tile(self, kind: type[AttackPlan | NightPlan]) -> None:
-        """Its schema is the plan's; a tile is for written plans alone."""
+        """Its schema is the plan's, a point a bare reference as it always was; a tile is for written plans alone."""
         schema = json.dumps(kind.model_json_schema())
         assert "TilePoint" not in schema
         assert '"i"' not in schema
+        assert '"$ref": "#/$defs/ScreenPoint",' not in schema
 
     def test_the_builder_base_plan_names_the_whole_of_side_a(self) -> None:
         plan = plans.default_night()

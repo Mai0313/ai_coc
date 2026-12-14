@@ -1155,10 +1155,6 @@ class AttackPlan(BaseModel):
 class NightPlan(BaseModel):
     """How to attack one builder base opponent: a drop line and where each hero goes.
 
-    A written plan may name tiles of the 34-tile map instead of screen points,
-    as a home village one does: its line's two ends then lie on one edge and
-    name the stretch of it the loop lays the troops along (`tile_span`).
-
     Deliberately not an `AttackPlan` with the spell fields left empty. The
     builder base has no spells at all, so `rage_points`, `freeze_points` and
     both of their clocks would be fields nothing could ever fill — and a
@@ -1170,10 +1166,24 @@ class NightPlan(BaseModel):
     offers it the tap on every pass and the game takes the ones that are ready.
     """
 
+    # Hiding the tiles leaves the line's two ends a `$ref` with a `title` beside
+    # it, a shape no schema Gemini is sent had; dropped, the planner gets the
+    # schema it always answered.
+    model_config = ConfigDict(
+        json_schema_extra=lambda schema: [
+            schema["properties"][end].pop("title") for end in ("deploy_start", "deploy_end")
+        ]
+    )
+
     deploy_from: Literal["top_left", "top_right", "bottom_left", "bottom_right"] = "top_left"
     # Required for the reason `AttackPlan`'s are: with a default they are
     # optional in the JSON schema, and a planner that leaves one out has drawn
     # half a line, which is no line.
+    #
+    # A written plan may name tiles of the 34-tile map instead, as a home
+    # village one does: the two ends then lie on one edge and name the stretch
+    # of it the loop lays the troops along (`tile_span`). The docstring above
+    # is the schema's description Gemini reads, so this stays out of it.
     deploy_start: ScreenPoint | SkipJsonSchema[TilePoint]
     deploy_end: ScreenPoint | SkipJsonSchema[TilePoint]
     # Left to right, matching the cards on the row that carry no `xN` — the

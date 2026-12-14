@@ -1,15 +1,15 @@
 {
- "task": "field",
- "channels": [
-  "inner_ground",
-  "no_deploy",
-  "wall"
- ],
- "image_size": [
-  576,
-  1024
- ],
- "out_stride": 2,
- "world": "night",
- "inner_tiles": 34
+  "task": "field",
+  "channels": [
+    "inner_ground",
+    "no_deploy",
+    "wall"
+  ],
+  "image_size": [
+    576,
+    1024
+  ],
+  "out_stride": 2,
+  "world": "night",
+  "inner_tiles": 34
 }
