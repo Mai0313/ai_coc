@@ -1152,6 +1152,12 @@ class AttackPlan(BaseModel):
         return ends if len(ends) == len(drops[0].at) else None
 
 
+def _bare_line_ends(schema: dict[str, Any]) -> None:
+    """Strip the `title` pydantic writes beside `NightPlan`'s line ends; its config says why."""
+    for end in ("deploy_start", "deploy_end"):
+        del schema["properties"][end]["title"]
+
+
 class NightPlan(BaseModel):
     """How to attack one builder base opponent: a drop line and where each hero goes.
 
@@ -1169,11 +1175,7 @@ class NightPlan(BaseModel):
     # Hiding the tiles leaves the line's two ends a `$ref` with a `title` beside
     # it, a shape no schema Gemini is sent had; dropped, the planner gets the
     # schema it always answered.
-    model_config = ConfigDict(
-        json_schema_extra=lambda schema: [
-            schema["properties"][end].pop("title") for end in ("deploy_start", "deploy_end")
-        ]
-    )
+    model_config = ConfigDict(json_schema_extra=_bare_line_ends)
 
     deploy_from: Literal["top_left", "top_right", "bottom_left", "bottom_right"] = "top_left"
     # Required for the reason `AttackPlan`'s are: with a default they are
