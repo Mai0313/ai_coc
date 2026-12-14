@@ -4436,7 +4436,7 @@ class ModelOutput(BaseModel):
 
 
 class ModelLabels(BaseModel):
-    """The label file coc-vision's export writes beside a model (`coc-village-v6c.labels.json` for the village model)."""
+    """The label file coc-vision's export writes beside a model (`village_v7.labels.json` for the village model)."""
 
     model_config = TOLERANT
 
