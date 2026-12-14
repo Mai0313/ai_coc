@@ -227,7 +227,9 @@ log 的 `The camera was not at the far zoom` 量的是拉遠之前的鏡頭, 只
 
 **卡片列順序反過來**: 機器在最左邊. 用 `xN` 角標分 (`counted_cards`), 不用 group 位置.
 
-**出兵是帶狀** (`night_drops`, `NIGHT_LANES`): 三條線, 每條往外多一個 `PUSH_STEP`, 每一下換一條 lane, 濺射才打不到好幾隻. lane 只往外 (往內是基地, 被拒絕的點不消耗兵). 端點會被 `DEPLOY_BOUND` 夾住, 上面兩條側翼的第一個錨點在 lane 1 跟 2 重疊. 兵還擠成一坨, 先看是不是 lane 被夾掉, 再考慮動 `NIGHT_LANES`.
+**部隊線跟日世界一樣照格子放** (`_flank`, 夜世界自己的格線模型, 34 格): 一條直線, 在計畫那一段紅線外一格, 推一次往外一格. log 是 `Troops along side A ...`; `No lattice off this battle (...); the troops take the preset flank` 是這一場定不出格線, 改走下面的預設邊線.
+
+**預設邊線出兵是帶狀** (`night_drops`, `NIGHT_LANES`): 三條線, 每條往外多一個 `PUSH_STEP`, 每一下換一條 lane, 濺射才打不到好幾隻. lane 只往外 (往內是基地, 被拒絕的點不消耗兵). 端點會被 `DEPLOY_BOUND` 夾住, 上面兩條側翼的第一個錨點在 lane 1 跟 2 重疊. 兵還擠成一坨, 先看是不是 lane 被夾掉, 再考慮動 `NIGHT_LANES`.
 
 **機器技能每秒盲按一次** (`ABILITY_TAP`), 每 `ABILITY_POLL` 拍一張看階段結束沒. 驗證就開 `--debug` 看機器卡片**上方**的技能條: 洋紅是充飽, 青色由短變長是充能中 (約 14 秒), 都沒有是機器死了或還在卡片裡. 連續好幾張洋紅而 log 有在點, 才是沒按到.
 

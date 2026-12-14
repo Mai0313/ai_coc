@@ -7703,10 +7703,9 @@ DRAW_LINES: dict[DrawOutcome, str] = {
     "drawn": "圖畫好了",
     "no_frame": "找不到下兵前的畫面: 給的圖不存在, 或那次執行沒有打過一場、畫面已經清掉",
     "no_lattice": "這張圖定不出格線, 什麼都沒畫",
-    "on_night": "夜世界沒有格線 (格線模型只認得家鄉村莊), 什麼都沒畫",
 }
 LATTICE_GAP_LINES: dict[LatticeGap, str] = {
-    "no_model": "找不到格線模型 (套件裡的 weights/field_v3.onnx)",
+    "no_model": "找不到這個村莊的格線模型 (套件的 weights/ 裡)",
     "no_edges": "地圖的邊在畫面上露出不到三條, 定不出格子",
     "off_scale": "定出來的格子大小不像戰鬥畫面的縮放",
     "poor_fit": "定出來的地圖跟模型認的地圖對不太上",
@@ -7800,9 +7799,7 @@ def _draw_notes(report: DrawReport) -> list[str]:
             notes.append(
                 f"白色虛線 (標「{GHOST}」) 是 {os.path.basename(report.against)} 跟這一份不一樣的落點"
             )
-        notes += _tile_notes(tactic, drawn=report.on_lattice)
-        if tactic.lattice is None and tactic.lattice_gap is None:
-            notes.append("部隊的線是計畫寫的位置")
+        notes += _tile_notes(tactic, drawn=report.on_lattice, world=report.world)
         if tactic.drag:
             notes.append(
                 f"迴圈在這張圖上會先把鏡頭往{'下' if tactic.drag > 0 else '上'}拖約 {abs(tactic.drag)} px 才下兵, "
@@ -7813,7 +7810,9 @@ def _draw_notes(report: DrawReport) -> list[str]:
         )
     if report.grid is None:
         if report.only != "plan" and not report.on_lattice:
-            notes.append("這張圖定不出格線 (夜世界或不是戰鬥畫面), 沒有畫九宮格")
+            notes.append(
+                "沒有畫九宮格: 夜世界沒有九宮格, 日世界則是這張圖定不出格線 (不是戰鬥畫面)"
+            )
     else:
         notes.append(
             "九宮格是格線模型從這張圖讀到的不能下兵區域的外框菱形, 村莊不是正方形時它也不是"
@@ -7830,12 +7829,17 @@ def _draw_notes(report: DrawReport) -> list[str]:
 SIDE_NAMES: dict[MapSide, str] = {"A": "左上邊", "B": "右上邊", "C": "左下邊", "D": "右下邊"}
 
 
-def _tile_notes(tactic: PlannedTactic, *, drawn: bool) -> list[str]:
-    """How a home village plan was placed on this frame, on the lattice the field model fitted or on the reference camera where none fit; `drawn` is a picture of that lattice."""
+def _tile_notes(tactic: PlannedTactic, *, drawn: bool, world: World | None) -> list[str]:
+    """How a plan was placed on this frame, on the lattice the village's field model fitted, or as the loop plays it where none fit; `drawn` is a picture of that lattice."""
     if tactic.lattice_gap is not None:
+        played = (
+            "部隊走計畫的預設邊線"
+            if world == "night"
+            else "把計畫放在固定的參考鏡頭上打, 部隊線不貼村莊"
+        )
         return [
             f"這張圖定不出格線 ({LATTICE_GAP_LINES[tactic.lattice_gap]}): "
-            "迴圈這時把計畫放在固定的參考鏡頭上打, 部隊線不貼村莊, 圖上畫的就是它"
+            f"迴圈這時{played}, 圖上畫的就是它"
         ]
     if tactic.lattice is None:
         return []
@@ -7856,18 +7860,22 @@ def _tile_notes(tactic: PlannedTactic, *, drawn: bool) -> list[str]:
 
 def lattice_notes(lattice: Lattice) -> list[str]:
     """What a lattice picture shows as numbers, and how to name a spot on it."""
-    square = lattice.buildable
-    whole = lattice.map
+    whole, n = lattice.map, lattice.tiles
     point = lambda at: f"({at[0]:.0f}, {at[1]:.0f})"  # noqa: E731
     notes = [
         f"一格 {lattice.tile_width:.1f} px 寬 (格線間距 {lattice.period:.2f} px)",
-        f"50 格地圖 (紅框): 左角 {point(whole.left)}, 上角 {point(whole.top)}, "
+        f"{n} 格地圖 (紅框): 左角 {point(whole.left)}, 上角 {point(whole.top)}, "
         f"右角 {point(whole.right)}, 下角 {point(whole.bottom)}",
-        f"44 格可建區 (青框, 第 3 到 47 條線): 左角 {point(square.left)}, 上角 {point(square.top)}, "
-        f"右角 {point(square.right)}, 下角 {point(square.bottom)}",
-        "格子叫 (i, j): i 從左下邊 (0) 數到右上邊 (50), 標在左上邊; j 從左上邊 (0) 數到右下邊 (50), 標在右上邊; "
-        "(0, 0) 是左角, (50, 0) 上角, (50, 50) 右角, (0, 50) 下角",
     ]
+    if (square := lattice.buildable) is not None:
+        notes.append(
+            f"44 格可建區 (青框, 第 3 到 47 條線): 左角 {point(square.left)}, 上角 {point(square.top)}, "
+            f"右角 {point(square.right)}, 下角 {point(square.bottom)}"
+        )
+    notes.append(
+        f"格子叫 (i, j): i 從左下邊 (0) 數到右上邊 ({n}), 標在左上邊; j 從左上邊 (0) 數到右下邊 ({n}), 標在右上邊; "
+        f"(0, 0) 是左角, ({n}, 0) 上角, ({n}, {n}) 右角, (0, {n}) 下角"
+    )
     return notes
 
 
@@ -7902,16 +7910,13 @@ def draw_text(report: DrawReport) -> str:
 def _draw_lattice(
     asked: DrawOptions, report: DrawReport, png: bytes, canvas: bytes, frames: FrameLog
 ) -> DrawReport:
-    """The lattice layer alone; nothing drawn where the frame does not settle it or on the builder base."""
-    if asked.world == "night":
-        report.outcome = "on_night"
+    """The lattice layer of `asked.world`'s map alone; nothing drawn where the frame does not settle it."""
+    fitted = fit_field(png, asked.world).found
+    if isinstance(fitted, Lattice):
+        report.lattice = fitted
+        report.image = frames.write("drawn", draw_lattice(canvas, fitted))
     else:
-        fitted = fit_field(png).found
-        if isinstance(fitted, Lattice):
-            report.lattice = fitted
-            report.image = frames.write("drawn", draw_lattice(canvas, fitted))
-        else:
-            report.outcome, report.lattice_gap = "no_lattice", fitted
+        report.outcome, report.lattice_gap = "no_lattice", fitted
     logger.info("Draw: %s, on %s", DRAW_LINES[report.outcome], report.frame)
     return report
 
@@ -7958,9 +7963,7 @@ def draw(asked: DrawOptions, frames: FrameLog) -> DrawReport:
         report.plan, plan = _drawn_plan(asked.plan, asked.world)
         report.world = _PLAN_WORLD[type(plan)]
         report.tactic = planned_drops(plan, png, camera)
-        report.on_lattice = (
-            isinstance(plan, AttackPlan) and plan.tiled and report.tactic.lattice is not None
-        )
+        report.on_lattice = plan.tiled and report.tactic.lattice is not None
         if asked.against is not None:
             report.against = asked.against
             against = planned_drops(plans.resolve(asked.against), png, camera).steps
@@ -8082,6 +8085,7 @@ def _lattice_line(one: LatticeFrame) -> str:
             for side, (x, y) in zip("左上右下", (d.left, d.top, d.right, d.bottom), strict=True)
         )
         for name, d in (("地圖", found.map), ("可建區", found.buildable))
+        if d is not None
     ]
     return (
         f"{head}: 格距 {found.period:.3f} px ({found.period_by}), "

@@ -296,11 +296,17 @@ class TestDrawCommand:
         )
         assert commands.LATTICE_GAP_LINES["no_edges"] in commands.draw_text(report)
 
-    def test_the_builder_base_has_no_lattice(self, tmp_path: Path) -> None:
+    def test_the_builder_base_draws_its_own_34_tile_lattice(self, tmp_path: Path) -> None:
         report = self._draw(
             tmp_path, png=FRAMES / "night_flat_reference.png", only="lattice", world="night"
         )
-        assert (report.outcome, report.image) == ("on_night", None)
+        assert report.outcome == "drawn"
+        assert report.image is not None
+        assert report.lattice is not None
+        assert (report.lattice.tiles, report.lattice.buildable) == (34, None)
+        text = commands.draw_text(report)
+        assert "34 格地圖" in text
+        assert "44 格可建區" not in text
 
     def test_every_gap_has_a_line_of_its_own(self) -> None:
         assert set(commands.LATTICE_GAP_LINES) == set(get_args(LatticeGap))
@@ -413,8 +419,6 @@ class TestDrawCli:
 
     def test_no_lattice_is_not_exit_zero(self, tmp_path: Path) -> None:
         assert (
-            self._main(
-                tmp_path, str(FRAMES / "night_flat_reference.png"), "--night", "--only", "lattice"
-            )
+            self._main(tmp_path, str(FRAMES / "battle_result.png"), "--night", "--only", "lattice")
             == 1
         )

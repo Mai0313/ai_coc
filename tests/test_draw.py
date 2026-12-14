@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, get_args
 import logging
 from pathlib import Path
 import itertools
+from contextlib import nullcontext
 from unittest.mock import patch
 
 from PIL import Image, ImageDraw, ImageChops
@@ -40,7 +41,7 @@ from ai_coc.models import (
     LootThresholds,
 )
 from ai_coc.drawing import CARD_ROW_TOP, legend, row_line, draw_plan
-from ai_coc.ui.attack import CARD_ROW_Y, AttackRunner, planned_drops
+from ai_coc.ui.attack import CARD_ROW_Y, NIGHT_LANES, AttackRunner, planned_drops
 from ai_coc.adapters.adb import AdbController
 from ai_coc.parsers.ground import base_grid
 from ai_coc.adapters.ground import read_grid
@@ -295,9 +296,19 @@ class TestPlannedDrops:
         # Four off the first rage card and the fifth off the second, whose last bottle is the late one.
         assert (len(early.at), len(late.at)) == (5, 1)
 
-    @pytest.mark.parametrize("name", ["night_flat_reference", "night_countdown"])
-    def test_the_builder_base_plan_is_what_the_runner_taps(self, name: str) -> None:
-        """One row with no machine on it and one with: the machine's spot, then the three lanes."""
+    @pytest.mark.parametrize(
+        ("name", "gap", "lines"),
+        [
+            ("night_flat_reference", None, 1),
+            ("night_countdown", None, 1),
+            ("night_countdown", "no_edges", NIGHT_LANES),
+        ],
+        ids=["no_machine", "machine", "no_lattice"],
+    )
+    def test_the_builder_base_plan_is_what_the_runner_taps(
+        self, name: str, gap: str | None, lines: int
+    ) -> None:
+        """One row with no machine on it and one with: the machine's spot, then the troop line, or the preset flank's lanes where no lattice fits."""
         frame = (FRAMES / f"{name}.png").read_bytes()
         runner = _runner("night", plans.default_night())
         lanes: list[list[list[tuple[int, int]]]] = []
@@ -309,8 +320,10 @@ class TestPlannedDrops:
             with patch.object(AttackRunner, "_spread_night", spread):
                 runner._deploy_night(frame)
 
-        bursts = _field_taps(frame, play)
-        machine, troops = planned_drops(plans.default_night(), frame).steps
+        with patch.object(attack, "read_field", return_value=gap) if gap else nullcontext():
+            bursts = _field_taps(frame, play)
+            machine, troops = planned_drops(plans.default_night(), frame).steps
+        assert len(troops.lines) == lines
         assert lanes == [troops.lines]
         assert troops.seconds == plans.default_night().troops_after
         assert machine.cards == len(bursts[:1])
@@ -502,7 +515,7 @@ class TestDrawCommand:
     def test_the_builder_base_gets_no_grid_even_where_the_model_fits_one(
         self, tmp_path: Path
     ) -> None:
-        """A builder base second stage passes the model's fit, but the model was not trained on it."""
+        """A builder base second stage passes the home model's fit, but the grid is the home village's alone."""
         frame = FRAMES / "night_stage2_cards.png"
         assert read_grid(frame.read_bytes()) is not None
         assert self._draw(tmp_path, png=frame, world="night", only="grid").grid is None

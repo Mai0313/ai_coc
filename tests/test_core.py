@@ -30,6 +30,7 @@ from ai_coc.models import (
     FrameLog,
     OreStock,
     ProbeRay,
+    TileSpan,
     AppConfig,
     BattleRow,
     GameLevel,
@@ -1422,12 +1423,13 @@ class NightAttackTests(unittest.TestCase):
         # Troops are told from the machine on the builder base's own line.
         assert counted.call_args.args[2] == NIGHT_COUNT_WHITE_RATIO
 
-    def test_the_flat_plan_loads_and_carries_no_spells(self) -> None:
+    def test_the_flat_plan_names_side_a_by_tile_and_carries_no_spells(self) -> None:
         plan = plans.default_night()
-        assert plan.deploy_from == "top_left"
+        assert plan.tile_span == TileSpan(side="A", start=34, end=0)
         assert plan.troops_after > 0
         assert not plan.hero_points
-        assert deploy_candidates(plan)[0] == (plan.deploy_start.pixels(), plan.deploy_end.pixels())
+        # A battle whose frame gives no lattice plays the top-left preset flank.
+        assert deploy_candidates(plan)[0] == DEPLOY_LINES["top_left"]
 
     def test_a_stage_that_ends_on_a_village_ends_the_round(self) -> None:
         """The ordinary attack: one deployment, and the game goes home afterwards."""
