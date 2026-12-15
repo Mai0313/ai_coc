@@ -1,7 +1,7 @@
 ---
 name: repair-emulator
 description: >-
-  模擬器本身壞了就來修: 雷電 (LDPlayer) 或 MuMu 閃退、開不起來、一直開開關關、ADB 連不上, `ai_coc` 報「模擬器尚未開放 ADB 連接埠：127.0.0.1:0」, 解析度變成 1920x1080, 或者遊戲程序在卻沒出現在畫面上. 使用者說「模擬器閃退了」「雷電開不起來」「ADB 連不上」「launch 失敗」「模擬器怪怪的」的時候用這個 skill, takeover、watch-and-fix、upgrades 跑到一半因為模擬器掛掉而停下來的時候也用. 靠截圖跟模擬器自己的 CLI 分出是哪一種壞法, 弄回 `ai_coc launch` 站得上村莊的狀態, **不改程式碼**; 修不好, 或者要動模擬器設定畫面的, 停下來請人.
+  模擬器本身壞了就來修: 雷電 (LDPlayer) 或 MuMu 閃退、開不起來、一直開開關關、ADB 連不上, `ai_coc` 報「模擬器尚未開放 ADB 連接埠：127.0.0.1:0」, 解析度變成 1920x1080, 或者遊戲程序在卻沒出現在畫面上 (包括遊戲跳到 Google Play 要求先更新). 使用者說「模擬器閃退了」「雷電開不起來」「ADB 連不上」「launch 失敗」「模擬器怪怪的」的時候用這個 skill, takeover、watch-and-fix、upgrades 跑到一半因為模擬器掛掉而停下來的時候也用. 靠截圖跟模擬器自己的 CLI 分出是哪一種壞法, 弄回 `ai_coc launch` 站得上村莊的狀態, **不改程式碼**; 修不好, 或者要動模擬器設定畫面的, 停下來請人.
 ---
 
 # 修模擬器
@@ -105,6 +105,8 @@ description: >-
 處理: 再跑一次 `ai_coc launch`. 那天出事的那一次 log 有 `The session was dropped; restarting the game` (當時的程式還分不出是不是另一部裝置登入), 而且剛好是設定剛被洗成新機器之後; 當時沒留畫面, 原因沒查到, 之後重跑都正常. 再遇到就連拍留證據.
 
 **`look.py` 拍到的不是桌面而是雷電自己的儲值廣告**: 等村莊的指令 (`launch`、`world`、`status`、打資源回村莊) 現在認得它, 自己按它右上角的 X 關掉, log 是 `LDPlayer's top-up promotion is covering the village; pressing its X` (打資源回村莊、`world` 坐船前後的那一段寫 `is over the game`), 廣告上別的東西一律不按 (它賣真錢). 2026-11-06、11-20 兩次留下的紀錄都是 `the village has not painted yet`, 也就是找得到遊戲的 display, 這條路有效. 指令還是等滿 180 秒放棄而畫面是廣告, 就是廣告換了樣子讀不出來, 或者像 2026-10-25 那兩次寫的, 焦點在廣告上而找不到遊戲的 display (`the game is not on a display yet`, 那天沒留 log): 手動點 X 關掉 (`adb -s <adb_serial> shell input tap 1216 167`, `ai_coc tap` 照焦點找 display 一樣可能找不到), 把 `look.py` 那張圖留下來交給 `watch-and-fix` 修判讀.
+
+**`look.py` 拍到 Google Play 的「有可用的更新」, 部落衝突那一頁** (前景是 `com.android.vending`; 雷電的儲值廣告可能蓋在上面, 照上一段先點它的 X): 遊戲要先更新才登得進去, 不是他在用模擬器. **不用問, 直接按「更新」** (使用者 2026-12-15 定的: 「以後有這問題就自己更新就好」): `adb -s <adb_serial> shell input tap 990 562`, 再用 `look.py` 連拍到前景回到 `com.supercell.clashofclans` (那次 23 MB, 半分鐘就裝好, 遊戲自己開起來), 然後 `ai_coc launch`. 站上村莊就照原本的事接著做, 回報講更新到哪一版 (`adb -s <adb_serial> shell dumpsys package com.supercell.clashofclans` 的 `versionName`); 更新之後指令大面積讀不到, 照 `game-update`.
 
 ### 5. 雷電說在跑, ADB 卻是 `device offline`
 
