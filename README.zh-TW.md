@@ -117,7 +117,7 @@ ai_coc dataset bubbles --dir D:/dataset/bubbles                    # 從遊戲�
 ai_coc confirm --price 10800                 # 確認視窗要的價格剛好是這個才按確認
 ai_coc confirm --price 1600000 --pay gold    # 從面板選起來的那面牆, 用金幣付
 ai_coc confirm --price 10800 --item "加農炮 12 級"  # 一樣, 再把買的是什麼記進紀錄給 tended 列
-ai_coc listprice --day                      # 面板上的價格旁沒有劃掉的原價了: status 不再照之前的折扣估
+ai_coc listprice --day                      # 面板要的價格跟 search 的牌價一樣了: status 不再照之前的折扣估
 ai_coc helper send apprentice 神盾勇者 --recurring  # 派建築工人學徒 (assistant 是實驗助手) 去幫日世界那件正在升的; --recurring 勾「將被指派直到升級完成」, 冷卻完自己回去; 不花資源
 ai_coc helper cancel apprentice              # 停掉它的連續指派: 正在做的這一小時照做完, 冷卻完不再回去
 ai_coc prospector                           # 從建造面板的英雄裝備分頁讀三種礦石跟各自的上限; 不換

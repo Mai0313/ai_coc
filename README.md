@@ -117,7 +117,7 @@ While the settings file's `battle_screens` names a folder, every `attack` keeps 
 ai_coc confirm --price 10800                 # press the sheet's 確認 only if it asks exactly this
 ai_coc confirm --price 1600000 --pay gold    # pay in gold for the wall picked from the panel
 ai_coc confirm --price 10800 --item "Cannon 12"  # the same, recording what was bought for tended
-ai_coc listprice --day                      # the panel shows no struck-through list price any more: status stops scaling by the old discount
+ai_coc listprice --day                      # the panel asks what search lists: status stops scaling by the old discount
 ai_coc helper send apprentice "Royal Champion" --recurring  # send the Builder's Apprentice (assistant: the Lab Assistant) to that running home village upgrade; --recurring has it come back after every cooldown until the level is done; spends nothing
 ai_coc helper cancel apprentice              # stop its recurring dispatch: the hour under way still finishes, and after its cooldown it stays free
 ai_coc prospector                           # read the hero equipment ores and what each holds when full, off the build panel's equipment tab; converts nothing

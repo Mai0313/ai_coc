@@ -498,7 +498,9 @@ SHEET_DIGIT_WIDTHS: dict[World, tuple[int, int]] = {
 # (`SHEET_DIGIT_TOLERANCE`); the gem sheet's white 500 came back 35 to 40 off,
 # so it does not read as a price either. **The learned ink is the home sheet's
 # alone**: the builder base's lime button carries a highlight that passes for
-# yellow right across the price box, so there only white and red count.
+# yellow right across the price box, so there only white and red count. A
+# discounted price is white there too, with nothing struck through: 4 320 000
+# for a list price of 5 400 000 on 2026-12-22.
 SHEET_INK_WHITE = 225
 SHEET_INK_BRIGHT = 200
 SHEET_INK_APART = 120
