@@ -570,7 +570,10 @@ MENU_ROW_PATCH = 800
 # also has to be this tall. Measured over every committed frame, the patches of
 # 800 px or more are 10 and 11 tall on bars (a battle's included), 47 and 84 on
 # the two rows carrying 立即完成, and 20 or more on the tallest patch of every
-# frame showing a green button, the ones this box cuts through included.
+# frame showing a green button, the ones this box cuts through included. Live on
+# 2026-12-23 a bar was 14 tall at the zoom a build panel row leaves, and 27 at
+# the closest zoom, where it still refuses: a row nobody can press costs less
+# than a gem button let through.
 MENU_ROW_TALL = 16
 # **A unit list open under 我的軍隊** (troops, spells or siege machines, and the
 # same lists under a saved army's 編輯軍隊設定) sits in a flat grey-brown frame
