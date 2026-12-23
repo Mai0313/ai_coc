@@ -559,10 +559,19 @@ MENU_HALF_WIDTH = 80
 # here is 4159 px on that row, 1401 or more on every frame carrying a green
 # button in this band (hero hall cards, the night menu's 升級, 確定 on the
 # welcome report, the shield sheet's 繼續), and 159 at most on every village
-# and build panel frame committed.
+# and build panel frame committed but the one with a progress bar, below.
 MENU_ROW_BOX = (250, 600, 1170, 800)
 MENU_ROW_GREEN = ((0, 185), (200, 255), (0, 110))
 MENU_ROW_PATCH = 800
+# **A running upgrade's progress bar is the same green and no button.** It is
+# drawn on the map over its building, in this box wherever that building stands
+# low enough, and long enough it passes the floor above: another building's bar,
+# 1134 px over 125x11, refused an idle building's 升級 on 2026-12-23. So a patch
+# also has to be this tall. Measured over every committed frame, the patches of
+# 800 px or more are 10 and 11 tall on bars (a battle's included), 47 and 84 on
+# the two rows carrying 立即完成, and 20 or more on the tallest patch of every
+# frame showing a green button, the ones this box cuts through included.
+MENU_ROW_TALL = 16
 # **A unit list open under 我的軍隊** (troops, spells or siege machines, and the
 # same lists under a saved army's 編輯軍隊設定) sits in a flat grey-brown frame
 # across the whole bottom of the screen, whichever list it is, with the window
@@ -1495,7 +1504,7 @@ def green_button_row(png: bytes) -> bool:
     image = open_frame(png).crop(MENU_ROW_BOX)
     width, height = image.size
     return any(
-        patch.count >= MENU_ROW_PATCH
+        patch.count >= MENU_ROW_PATCH and patch.bottom - patch.top + 1 >= MENU_ROW_TALL
         for patch in patches(mask(image, MENU_ROW_GREEN), width, height)
     )
 
