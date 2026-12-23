@@ -1171,6 +1171,7 @@ class WorldTests(unittest.TestCase):
             "night_clock_ready.png": "night",
             "night_clock_selected.png": "night",
             "night_clock_boosting.png": "night",
+            "night_menu_beside_progress_bar.png": "night",
             "night_dock_view.png": "night",
             "night_cart_no_marker.png": "night",
             "night_cart_full.png": "night",
@@ -9666,6 +9667,7 @@ class SelectionRowTests(unittest.TestCase):
         selected = {
             "view_wall_selected.png",
             "night_clock_selected.png",
+            "night_menu_beside_progress_bar.png",
             "night_clock_boosting.png",
             "view_wall_batch_selected.png",
             "menu_upgrading.png",

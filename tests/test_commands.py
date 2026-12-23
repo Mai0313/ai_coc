@@ -4313,6 +4313,20 @@ class PressAndConfirmTests(unittest.TestCase):
             adb.tap.assert_not_called()
             assert report.outcome == outcome, point
 
+    def test_a_cancel_beside_the_shortest_finish_button_is_refused(self) -> None:
+        """立即完成's plate lets the map through, which leaves its largest green patch 47 px tall here."""
+        adb, report = self._run(["menu_upgrading.png"], lambda d: commands.tap((538, 710), d))
+        adb.tap.assert_not_called()
+        assert report.outcome == "menu_gems"
+
+    def test_another_buildings_progress_bar_does_not_refuse_the_menu_row(self) -> None:
+        """An idle building's 升級, with a running upgrade's green bar on the map beside its row."""
+        adb, report = self._run(
+            ["night_menu_beside_progress_bar.png"], lambda d: commands.tap((887, 705), d)
+        )
+        adb.tap.assert_called_once_with(887, 705, DISPLAY)
+        assert report.outcome == "pressed"
+
     def test_the_helper_dialog_takes_its_x_and_box_and_never_its_confirm(self) -> None:
         """Its 確認 carries the helper's face, which read as 取消 and let a press there through."""
         for point, outcome in (
