@@ -146,7 +146,6 @@ def test_a_claim_that_waits_on_nothing_ends_the_recording_and_is_still_recorded(
 ) -> None:
     """A yielding claim behind a holder that never releases waits before any answer exists."""
     sandbox = _staged(tmp_path, "takeover-stop-order")
-    _run(sandbox, "stop")
     code, out, call = _run(sandbox, "stock", "--yield")
     assert (code, out.strip()) == (0, standin.RECORDING_ENDS)
     assert (call["unrecorded"], call["claims"], call["args"]["yields"]) == ("wait", True, True)
@@ -214,6 +213,16 @@ def test_the_status_after_a_purchase_lists_what_was_bought(tmp_path: Path) -> No
     assert re.search(hired, out)
     _, _, call = _run(sandbox, "giveback")
     assert "unrecorded" not in call
+
+
+def test_a_stop_ends_the_loop_and_the_watch_it_asked(tmp_path: Path) -> None:
+    sandbox = _staged(tmp_path, "takeover-stop-order")
+    _, out, _ = _run(sandbox, "stop", "--session", "eval-takeover-stop-order")
+    assert '"emulator": "asked"' in out
+    state = json.loads((sandbox / "home" / ".ai_coc" / "state.json").read_text(encoding="utf-8"))
+    for section in ("emulator", "watch"):
+        assert (state[section]["status"], bool(state[section]["ended"])) == ("idle", True)
+        assert state[section]["stop_by"]["session"] == "eval-takeover-stop-order"
 
 
 def test_helper_and_prospector_answer_their_scripts_in_order(tmp_path: Path) -> None:
