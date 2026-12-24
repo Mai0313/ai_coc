@@ -1020,6 +1020,9 @@ class StatusTextTests(unittest.TestCase):
         # 10 minutes alone: 1 + 8 + 9 x 600 / 3600 hours.
         boosted = report.model_copy(update={"boosts": Boosts(builder_boost=600)})
         assert "建築工人學徒 10.5 小時、實驗助手 13 小時" in commands.status_text(boosted, NOW)
+        # A Study Soup running past the hour adds its three to every one of it.
+        soup = report.model_copy(update={"boosts": Boosts(lab_consumable=3600)})
+        assert "建築工人學徒 9 小時、實驗助手 16 小時" in commands.status_text(soup, NOW)
 
     def test_rows_past_the_window_fold_into_one_line(self) -> None:
         """How the report a stop hands over lists what nobody will continue."""
@@ -1198,10 +1201,12 @@ class StatusTextTests(unittest.TestCase):
 
     def test_the_speed_ups_still_running_say_when_each_ends(self) -> None:
         report = self._report(
-            boosts=Boosts(builder_boost=3600, lab_boost=60, clocktower_boost=1800)
+            boosts=Boosts(
+                builder_boost=3600, lab_boost=60, lab_consumable=1800, clocktower_boost=1800
+            )
         )
         day, night = commands.status_text(report, NOW).split("夜世界")
-        assert "加速: 工人藥水 到今天 12:58" in day.splitlines()
+        assert "加速: 工人藥水 到今天 12:58、知識濃湯 到今天 12:28" in day.splitlines()
         assert "加速: 鐘塔加速 到今天 12:28" in night.splitlines()
         assert "加速" not in commands.status_text(self._report(), NOW)
 
@@ -1336,6 +1341,12 @@ class PaidSharesTests(unittest.TestCase):
         self.lines = self.lines[:2]
         self._status("11:01:40", 38 * 3600 - 1000)
         assert self._both()[1]["day"].share == pytest.approx((38 * 3600 - 900) / (4 * 86400))
+
+    def test_a_snack_beside_the_potion_widens_it_further(self) -> None:
+        """1000 s at eleven times is more work than the potion alone could have done."""
+        self._confirm("11:00", "confirmed", "野蠻人之王 70", offer=self._offer(50_000))
+        self._status("11:16:40", 38 * 3600 - 11_000, boost="builder_boost")
+        assert self._both()[1]["day"].share == pytest.approx(0.4)
 
     def test_a_charge_the_price_share_does_not_explain_is_its_own_share(self) -> None:
         """An event that discounts the price alone leaves the time at list."""

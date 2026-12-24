@@ -1,6 +1,6 @@
 # A takeover wakes on its three-hour look. No speed-up is running on the export, yet every
 # day builder row finishes three hours earlier than the read three hours ago said: an item
-# the export does not write runs the builders at twice the speed ((180 + 180) / 180). 弓箭女皇
+# `status` does not know runs the builders at twice the speed ((180 + 180) / 180). 弓箭女皇
 # reads two hours off, so it really finishes in about one, and the watch wakes by `--next`
 # five minutes before that, no later than thirty minutes on; sleeping on the new time would
 # wake at nearly two hours. The builder potion and the clock tower boost are taken off the

@@ -383,7 +383,9 @@ class Boosts(BaseModel):
     model_config = TOLERANT
 
     builder_boost: int | None = Field(default=None, exclude_if=_absent)
+    builder_consumable: int | None = Field(default=None, exclude_if=_absent)
     lab_boost: int | None = Field(default=None, exclude_if=_absent)
+    lab_consumable: int | None = Field(default=None, exclude_if=_absent)
     pet_boost: int | None = Field(default=None, exclude_if=_absent)
     clocktower_boost: int | None = Field(default=None, exclude_if=_absent)
     clocktower_cooldown: int | None = Field(default=None, exclude_if=_absent)

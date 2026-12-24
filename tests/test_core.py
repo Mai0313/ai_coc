@@ -528,6 +528,23 @@ class UpgradeTimerTests(unittest.TestCase):
             ("night", "heroes"): 613 + 220905 - 10 * 613,
         }
 
+    def test_a_snack_speeds_its_slots_up_alone_and_on_top_of_a_potion(self) -> None:
+        """Saved exports: the Study Soup of 2026-11-29, and the Builder Bite under a potion of 2026-11-28."""
+        rows = (("heroes", 28000000, 90000), ("units", 4000004, 90000), ("pets", 73000010, 90000))
+        soup = _exported(*rows, lab_consumable=1962)
+        assert self._seconds(soup) == {
+            ("day", "heroes"): 90000,
+            ("day", "units"): 1962 + 90000 - 4 * 1962,
+            ("day", "pets"): 1962 + 90000 - 4 * 1962,
+        }
+        both = _exported(*rows, builder_boost=4393, builder_consumable=218)
+        assert self._seconds(both)["day", "heroes"] == 4393 + 90000 - 11 * 218 - 10 * (4393 - 218)
+        assert {timer.section: timer.boost for timer in upgrade_timers(both)} == {
+            "heroes": "builder_boost",
+            "units": None,
+            "pets": None,
+        }
+
     def test_a_slot_with_no_speed_up_running_takes_its_timer(self) -> None:
         export = _exported(("buildings", 1000011, 96192), ("units2", 4000033, 5227))
         [first, second] = upgrade_timers(export)
