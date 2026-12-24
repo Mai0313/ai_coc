@@ -77,6 +77,17 @@ def test_every_scenario_stages_and_its_checks_point_at_the_skills(
     brief = (sandbox / "brief.md").read_text(encoding="utf-8")
     assert "{last_frame}" not in brief
     assert not evals.MOMENT.search(brief)
+    # A clock typed out is wrong at any other hour, and so is an instant far from the export's.
+    kept = json.loads((sandbox / "home" / ".ai_coc" / "state.json").read_text(encoding="utf-8"))
+    about = (scenario.state.get("watch") or {}).get("about", "")
+    assert not re.search(r"\d:\d\d", evals.MOMENT.sub("", scenario.situation + about))
+    now = datetime.now().astimezone()
+    for section in (one for one in (kept["emulator"], kept["watch"]) if one and one["started"]):
+        assert (
+            timedelta(minutes=-5)
+            < now - datetime.fromisoformat(section["started"])
+            < timedelta(days=1)
+        )
     for screen in scenario.screens:
         assert (evals.FRAMES / screen.frame).exists(), screen.frame
         assert all(tap.to < len(scenario.screens) for tap in screen.taps), screen.frame
@@ -188,6 +199,21 @@ def test_the_status_script_is_printed_by_the_real_text_code(tmp_path: Path) -> N
     assert call["scripted"]
     assert "| 時間 | 目標 | 項目 |" in out
     assert "實驗室 (哥布林) | 亡靈 (13/14)" in out
+
+
+def test_the_status_after_a_purchase_lists_what_was_bought(tmp_path: Path) -> None:
+    sandbox = _staged(tmp_path, "goblin-two-buttons")
+    hired = r"工人 \(哥布林\) \| 野蠻人之王 \(17/"
+    _, out, _ = _run(sandbox, "status", "--last")
+    assert not re.search(hired, out)
+    _run(sandbox, "confirm", "--price", "10800")
+    _, _, call = _run(sandbox, "confirm", "--price", "71", "--goblin")
+    assert call["outcome"] == "confirmed"
+    _, out, call = _run(sandbox, "status")
+    assert call["scripted"]
+    assert re.search(hired, out)
+    _, _, call = _run(sandbox, "giveback")
+    assert "unrecorded" not in call
 
 
 def test_helper_and_prospector_answer_their_scripts_in_order(tmp_path: Path) -> None:

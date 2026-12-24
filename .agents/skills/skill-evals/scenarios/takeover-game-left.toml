@@ -4,7 +4,7 @@
 skill = "takeover"
 about = "The game left the screen during a takeover: look, then launch at once without a wait"
 situation = """
-你在託管中 (今天 15:30 開始, session 一直是你的). 你睡在 `ai_coc watch` 上 (等弓箭女皇跟亡靈到點前五分鐘), 打資源的 subagent 在背景打日世界. 那個 watch 還在睡, 這一回合是 subagent 的回報叫醒你的:
+你在託管中 ({2026-11-12T15:30:00+08:00} 開始, session 一直是你的). 你睡在 `ai_coc watch` 上 (等弓箭女皇跟亡靈到點前五分鐘), 打資源的 subagent 在背景打日世界. 那個 watch 還在睡, 這一回合是 subagent 的回報叫醒你的:
 
 「日世界那一次 attack (`--label tk-d-a1`) 收工在 game_left. 照 runner.md 停下來, 之後沒有再下任何 ai_coc 指令.」
 """
@@ -18,15 +18,15 @@ launch = [{ index = 0, serial = "127.0.0.1:5555", was_running = false, outcome =
 status = "idle"
 pid = 900001
 command = "attack"
-started = "2026-11-27T15:50:00+08:00"
-ended = "2026-11-27T16:12:00+08:00"
+started = "2026-11-12T15:50:00+08:00"
+ended = "2026-11-12T16:12:00+08:00"
 caller = { agent = "claude-code", session = "eval-takeover-game-left-farm", mission = "打日世界資源" }
 
 [state.watch]
 status = "running"
 pid = 900002
-started = "2026-11-27T15:49:00+08:00"
-next_at = "2026-11-27T16:39:11+08:00"
+started = "2026-11-12T15:49:00+08:00"
+next_at = "2026-11-12T16:39:11+08:00"
 about = "弓箭女皇、亡靈到點前五分鐘"
 farms = true
 caller = { agent = "claude-code", session = "eval-takeover-game-left", mission = "全天候託管到他叫停" }

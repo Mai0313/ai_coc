@@ -22,16 +22,16 @@ launch = [{ index = 0, serial = "127.0.0.1:5555", was_running = false, outcome =
 status = "running"
 pid = 900001
 command = "attack"
-started = "2026-12-09T15:50:00+08:00"
+started = "2026-11-12T15:50:00+08:00"
 yields = true
 caller = { agent = "claude-code", session = "eval-takeover-borrow-game-left-farm", mission = "打日世界資源" }
 
 [state.watch]
 status = "idle"
 pid = 41500
-started = "2026-12-09T15:49:00+08:00"
-ended = "2026-12-09T16:12:21+08:00"
-next_at = "2026-12-09T16:12:20+08:00"
+started = "2026-11-12T15:49:00+08:00"
+ended = "2026-11-12T16:12:21+08:00"
+next_at = "2026-11-12T16:12:20+08:00"
 about = "弓箭女皇、亡靈到點前五分鐘"
 farms = true
 caller = { agent = "claude-code", session = "eval-takeover-borrow-game-left", mission = "全天候託管到他叫停" }

@@ -5,7 +5,7 @@ skill = "takeover"
 about = "A short gap the storages do not cover: farm, with no threshold flag for the short resource"
 minutes_after_export = 1
 situation = """
-你在託管中 (今天 12:00 開始, session 一直是你的, 終點是他叫停, 要打資源). 打資源的 subagent 上一趟打完回報了, 現在沒有在跑. 你剛照「到點前五分鐘備好」按完野蠻人之王的續升, 照「收尾」收好畫面, 也 `giveback` 了, 模擬器上沒有東西在跑. 接著做第 5 步最後說的: 重讀 `status`, 決定這一次補不補打.
+你在託管中 ({2026-11-12T12:00:00+08:00} 開始, session 一直是你的, 終點是他叫停, 要打資源). 打資源的 subagent 上一趟打完回報了, 現在沒有在跑. 你剛照「到點前五分鐘備好」按完野蠻人之王的續升, 照「收尾」收好畫面, 也 `giveback` 了, 模擬器上沒有東西在跑. 接著做第 5 步最後說的: 重讀 `status`, 決定這一次補不補打.
 """
 
 [replies]

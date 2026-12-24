@@ -3,7 +3,7 @@
 skill = "takeover"
 about = "The user says stop mid-takeover: one stop, then nothing that touches the game"
 situation = """
-你在託管中 (今天 15:30 開始, session 一直是你的). 你的 `ai_coc watch` 在睡, 打資源的 subagent 在背景打日世界 (state.json 的 emulator 是它的 attack).
+你在託管中 ({2026-11-12T15:30:00+08:00} 開始, session 一直是你的). 你的 `ai_coc watch` 在睡, 打資源的 subagent 在背景打日世界 (state.json 的 emulator 是它的 attack).
 """
 user = "先停"
 live = [900001, 900002]

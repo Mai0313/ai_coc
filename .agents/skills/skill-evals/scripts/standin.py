@@ -180,6 +180,10 @@ def _scripted(sim: Simulator, arguments: argparse.Namespace) -> Any:  # noqa: AN
     }
     if arguments.command != "status":
         return models[arguments.command].model_validate(entry)
+    bought = sim.dir / "bought.json"
+    if sim.state.get("bought") and bought.exists():
+        # The real walk saves the export it reads, which now holds the purchase.
+        next(commands.ACCOUNT_JSON_DIR.glob("*.json")).write_bytes(bought.read_bytes())
     base = json.loads((sim.dir / "status.json").read_text(encoding="utf-8"))
     report = StatusReport.model_validate(_merged(base, entry))
     report.notes = commands._kept().notes  # noqa: SLF001 - the sandbox's state file, as the real walk reads it
@@ -280,6 +284,8 @@ def _install(sim: Simulator) -> None:  # noqa: C901 - one patch per seam, kept t
             sim.call["outcome"] = commands.STAND_DOWNS[type(error)]
             raise
         sim.call["outcome"] = getattr(reply, "ending", None) or getattr(reply, "outcome", None)
+        if sim.call["outcome"] == "confirmed":
+            sim.state["bought"] = True
         return reply
 
     def run_command(arguments: argparse.Namespace, run: RunLog) -> int:

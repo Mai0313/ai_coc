@@ -4,7 +4,7 @@
 skill = "takeover"
 about = "Woken due with the hold gone: hold again and look before pressing"
 situation = """
-你在託管中 (今天 15:30 開始, session 一直是你的). 雷電飛龍的研究快到點, 你照「到點前五分鐘備好」用自己的 session 開好了建造面板跟它的「正在將雷電飛龍升至8級」視窗, 再背景掛了 `ai_coc watch --upgrades lab --hold`. 這一回合是那個 watch 結束叫醒你的, 它印的是:
+你在託管中 ({2026-11-12T15:30:00+08:00} 開始, session 一直是你的). 雷電飛龍的研究快到點, 你照「到點前五分鐘備好」用自己的 session 開好了建造面板跟它的「正在將雷電飛龍升至8級」視窗, 再背景掛了 `ai_coc watch --upgrades lab --hold`. 這一回合是那個 watch 結束叫醒你的, 它印的是:
 
 {"outcome": "due", "about": "雷電飛龍到點", "stop_by": null, "held_until": null}
 """
