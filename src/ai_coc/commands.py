@@ -4570,7 +4570,10 @@ def _time_share(
         job = max(jobs, key=lambda one: one.timer)
         listed = times[job.data_id]
         gone = (at - pressed).total_seconds()
-        rate = SPEED_UPS.get((job.world, job.role), ("", 1))[1] if job.boost and job.role else 1
+        speeds = SPEED_UPS.get((job.world, job.role), {}) if job.role else {}
+        # `boost` names the fastest one running; a slower one may have run beside it.
+        fastest = speeds.get(job.boost or "", 1)
+        rate = 1 + sum(speed - 1 for speed in speeds.values() if speed <= fastest)
         low = job.timer + gone - CHARGE_SLACK
         high = job.timer + (gone + CHARGE_SLACK) * rate
         for share in (price, 1.0):
@@ -4619,7 +4622,9 @@ STORED: dict[World, tuple[str, ...]] = {
 # The running speed-ups as the report names them.
 BOOST_NAMES = {
     "builder_boost": "工人藥水",
+    "builder_consumable": "建築工人大餐",
     "lab_boost": "實驗室藥水",
+    "lab_consumable": "知識濃湯",
     "pet_boost": "戰寵藥水",
     "clocktower_boost": "鐘塔加速",
 }
@@ -4820,7 +4825,7 @@ def _helper_lines(report: StatusReport) -> list[str]:
     """What one hour of each helper covers at the export's speed-ups, and the jobs it would outlast.
 
     The hour runs its slot's job at one plus the helper's multiplier, and the
-    speed-up's extra rate for as much of the hour as it still runs, so it does
+    speed-ups' extra rates for as much of the hour as each still runs, so it does
     that many hours of the job's normal-speed time, as `_real_seconds` counts
     the two; a running job with less than that left (`timer`) would end inside
     the hour.
@@ -4832,9 +4837,11 @@ def _helper_lines(report: StatusReport) -> list[str]:
         )
         if helper is None or helper.multiplier is None:
             continue
-        boost, rate = SPEED_UPS[("day", slot)]
-        left = min(getattr(report.boosts, boost) or 0, HOUR)
-        worth[slot] = (HELPER_NAMES[name], (1 + helper.multiplier) * HOUR + (rate - 1) * left)
+        boosted = sum(
+            (rate - 1) * min(getattr(report.boosts, key) or 0, HOUR)
+            for key, rate in SPEED_UPS[("day", slot)].items()
+        )
+        worth[slot] = (HELPER_NAMES[name], (1 + helper.multiplier) * HOUR + boosted)
     if not worth:
         return []
     short = [
@@ -4990,7 +4997,7 @@ def _boost_lines(report: StatusReport, world: World, now: datetime) -> list[str]
         return []
     taken = datetime.fromisoformat(report.exported_at)
     keys = dict.fromkeys(
-        key for (where, _role), (key, _rate) in SPEED_UPS.items() if where == world
+        key for (where, _role), speeds in SPEED_UPS.items() if where == world for key in speeds
     )
     running = [
         f"{BOOST_NAMES.get(key, key)} 到{_moment(end.isoformat(), now)}"

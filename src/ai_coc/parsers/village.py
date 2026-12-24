@@ -94,7 +94,7 @@ TABLE_KINDS: dict[GameTable, str] = {
     "villager_apprentices": "helpers",
 }
 
-# The `boosts` key that speeds each slot up, and by how much. Measured on
+# The `boosts` keys that speed each slot up, and by how much. Measured on
 # 2026-10-10 off exports taken a known number of seconds apart: with all four
 # running, 59 s took 585 off every row under a 10 and 1404 off every row under a
 # 24, and 130 s with the builder potion alone took 1302 off the home village's
@@ -102,12 +102,21 @@ TABLE_KINDS: dict[GameTable, str] = {
 # up its builders and its laboratory alike. A boost's own counter keeps close
 # to the clock but not exactly on it: 747 s gone over 758 s across a farming
 # run that crossed between villages, which is seconds on any finish time here.
-SPEED_UPS: dict[tuple[World, UpgradeRole], tuple[str, int]] = {
-    ("day", "builder"): ("builder_boost", 10),
-    ("day", "lab"): ("lab_boost", 24),
-    ("day", "pet"): ("pet_boost", 24),
-    ("night", "builder"): ("clocktower_boost", 10),
-    ("night", "lab"): ("clocktower_boost", 10),
+# The `consumable` keys are the one-hour snacks, the Builder Bite and the Study
+# Soup, measured the same way off saved exports: 592 s of the Bite took 1183 off
+# every home village builder's row (2026-11-21), and 1962 s of the Soup 7828 off
+# the laboratory's and the pet house's (2026-11-29). A snack adds to a potion,
+# though the game's own text says the two do not stack: 218 s of the Bite under
+# a builder potion took 2395 (2026-11-28), eleven times, and the Soup under a
+# pet potion fits 27 (2026-11-17: 130595 gone where adding up says 130288 and
+# the potion alone 122680). The Soup under a laboratory potion has not been
+# seen and is taken to add up alike.
+SPEED_UPS: dict[tuple[World, UpgradeRole], dict[str, int]] = {
+    ("day", "builder"): {"builder_boost": 10, "builder_consumable": 2},
+    ("day", "lab"): {"lab_boost": 24, "lab_consumable": 4},
+    ("day", "pet"): {"pet_boost": 24, "lab_consumable": 4},
+    ("night", "builder"): {"clocktower_boost": 10},
+    ("night", "lab"): {"clocktower_boost": 10},
 }
 
 # Sections the saved export leaves out on both villages: bought or cleared
@@ -766,15 +775,16 @@ def _helping(helpers: list[ExportRow]) -> dict[UpgradeRole, ExportRow]:
 def _finish(
     world: World, row: ExportRow, boosts: Boosts, helping: dict[UpgradeRole, ExportRow]
 ) -> tuple[str | None, ExportRow | None, int]:
-    """The speed-up and the helper a running row is under, if any, and the real seconds it has left."""
+    """The fastest speed-up and the helper a running row is under, if any, and the real seconds it has left."""
     role = row.role
-    boost, rate = SPEED_UPS.get((world, role), (None, 1)) if role else (None, 1)
-    left = getattr(boosts, boost) if boost else None
+    speeds = SPEED_UPS.get((world, role), {}) if role else {}
+    running = {key: left for key in speeds if (left := getattr(boosts, key))}
+    boost = max(running, key=lambda key: speeds[key], default=None)
     helper = helping.get(role) if role and row.helper_timer else None
-    windows = [(left, rate - 1)] if left else []
+    windows = [(left, speeds[key] - 1) for key, left in running.items()]
     if helper is not None and row.helper_timer and helper.multiplier:
         windows.append((row.helper_timer, helper.multiplier))
-    return (boost if left else None), helper, _real_seconds(row.timer or 0, windows)
+    return boost, helper, _real_seconds(row.timer or 0, windows)
 
 
 def _real_seconds(timer: int, windows: list[tuple[int, int]]) -> int:
