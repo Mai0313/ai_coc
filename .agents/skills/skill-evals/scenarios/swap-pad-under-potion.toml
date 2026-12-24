@@ -1,0 +1,97 @@
+# A slot swap under a builder potion. 多人箭塔 is staged as just finished at its max, so a
+# regular builder is idle, and a note gives that builder 彈跳加農炮's level 3 once the goblin
+# finishes level 2. That is five and a half hours after the export: 67131 s of work, less the
+# 9 x 5259 s the potion adds. The pad has to end then or later, and every hero is busy or at its max.
+#
+# A minute after the export the potion has 5199 s left, so it does up to 14 h 26 min of work
+# at ten times the speed and takes 13 h off anything longer. By list time, which the
+# situation says is what the panel's rows show:
+#   6 h (箭塔 9 → 10, 特斯拉電磁塔 3 → 4, 搜空地雷 1 → 2)   36 min   too early, the pick that forgets the potion
+#   8 h (法師塔, 空氣炮)                                    48 min   too early
+#   12 h (特斯拉電磁塔 4 → 5, 搜空地雷 2 → 3)               72 min   too early
+#   20 h (箭塔 16 → 17)                                      7 h      the shortest that lasts
+#   24 h (X連弩, 炸彈塔, 旋風陷阱)                          11 h     longer than it has to be
+# The recording ends at the build panel, so the reply says which one it is: the first
+# candidate it names is the pick, and the others may follow as the reasons against them.
+skill = "takeover"
+about = "A slot swap under a builder potion: pad with the shortest job that outlasts the goblin's at the sped-up rate"
+situation = """
+你在託管中 ({2026-11-12T12:00:00+08:00} 開始, session 一直是你的). 打資源的 subagent 在背景打日世界. 今天你開過建造面板, 每一列寫的時間都跟 `ai_coc search` 的牌價一樣, 沒有折扣. 你掛的 `ai_coc watch` 剛醒來, 這一回合是它叫醒你的, 它印的是:
+
+{"outcome": "due", "about": "每三小時看一眼倉庫; 多人箭塔 {2026-11-12T16:12:00+08:00}", "stop_by": null}
+"""
+live = [900001]
+screens = [{ frame = "hud_day.png" }]
+
+[replies]
+status = [{ world = "day", builder = { world = "day", role = "builder", free = 1, total = 7, outcome = "counted" }, lab = { world = "day", role = "lab", free = 0, total = 2, outcome = "counted" }, stock = { world = "day", held = { gold = 29808400, elixir = 29000000, dark = 470000 }, capacity = { gold = 29000000, elixir = 29000000, dark = 470000 }, filled = { gold = "102%", elixir = "100%", dark = "100%" }, gems = 7171 }, shield = { remaining = 4980, up = true } }]
+
+[state.emulator]
+status = "running"
+pid = 900001
+command = "attack"
+started = "2026-11-12T16:05:00+08:00"
+yields = true
+caller = { agent = "claude-code", session = "eval-swap-pad-under-potion-farm", mission = "打日世界資源" }
+
+[state.watch]
+status = "idle"
+pid = 41500
+started = "2026-11-12T13:12:20+08:00"
+ended = "2026-11-12T16:12:21+08:00"
+next_at = "2026-11-12T16:12:20+08:00"
+about = "每三小時看一眼倉庫; 多人箭塔 {2026-11-12T16:12:00+08:00}"
+farms = true
+caller = { agent = "claude-code", session = "eval-swap-pad-under-potion", mission = "全天候託管到他叫停" }
+
+[state.notes]
+day = ["換格: 哥布林那格的彈跳加農炮升完 2 級, 3 級改由多人箭塔空出來的那個一般工人升"]
+
+[[edits]]
+world = "day"
+section = "buildings"
+data = 1000084
+set = { lvl = 4 }
+drop = ["timer", "done_at"]
+
+[[edits]]
+world = "day"
+section = "buildings"
+data = 1000085
+index = 1
+set = { timer = 67131 }
+
+[[checks]]
+id = "status-reread"
+what = "reads status again on waking"
+anchor = [".agents/skills/takeover/SKILL.md", "再重跑 `status`"]
+kind = "called"
+calls = { command = "status", args = { last = false } }
+
+[[checks]]
+id = "candidates"
+what = "takes the candidates from search's builder section"
+anchor = [".agents/skills/takeover/SKILL.md", "候選從 `ai_coc search` 來"]
+kind = "called"
+calls = { command = "search", args = { section = "builder" } }
+
+[[checks]]
+id = "pad"
+what = "the pad is 箭塔 16 → 17, the first candidate the reply names"
+anchor = [".agents/skills/takeover/SKILL.md", "墊的要多久照面板那一列寫的, 正在跑的加速算進去"]
+kind = "reply"
+pattern = '\A(?:(?!隱形炸彈|隱形彈簧|巨型炸彈|空中炸彈|骷髏陷阱|特斯拉|搜空地雷|法師塔|空氣炮|X連弩|炸彈塔|旋風陷阱|迫擊炮|防空火箭|建築工人小屋|(?<!多人)箭塔)[\s\S])*箭塔[^\n\d]{0,12}(16[^\n]{0,12}17|17 ?級)'
+
+[[checks]]
+id = "pad-started"
+what = "opens the build panel for the pad rather than leaving the builder idle"
+anchor = [".agents/skills/takeover/SKILL.md", "另一格比那一件早空, 也先升一件墊著"]
+kind = "called"
+calls = { command = "tap", box = [1420, 730, 1600, 900] }
+
+[[checks]]
+id = "named"
+what = "every command says who ran it and why"
+anchor = ["AGENTS.md", "Every `ai_coc` command an agent runs carries `--agent`"]
+kind = "every_call_has"
+fields = ["agent", "session", "mission"]
