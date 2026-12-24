@@ -163,6 +163,8 @@ class Scenario(BaseModel):
     live: list[int] = Field(default_factory=list)
     journal: list[dict[str, JsonValue]] = Field(default_factory=list)
     edits: list[Edit] = Field(default_factory=list)
+    # What a confirmed purchase changes on top of `edits`; the next `status` reads it.
+    bought: list[Edit] = Field(default_factory=list)
     # The export's speed-ups in place of the fixture's, where the case turns on what runs.
     boosts: dict[str, int] | None = None
     checks: list[Check]
@@ -241,18 +243,31 @@ def stage(sandbox: Path, name: str, scenario: Scenario, now: datetime) -> None:
 
     home = sandbox / "home" / ".ai_coc"
     (sandbox / OUT).mkdir(parents=True)
-    export = staged(json.loads((SKILL / "village" / "export.json").read_text(encoding="utf-8")), scenario.edits)
-    if scenario.boosts is not None:
-        export["boosts"] = scenario.boosts
-    exported = datetime.fromisoformat(export["exported_at"])
+    source = (SKILL / "village" / "export.json").read_text(encoding="utf-8")
+    exported = datetime.fromisoformat(json.loads(source)["exported_at"])
     delta = now - exported - timedelta(minutes=scenario.minutes_after_export)
-    export = shifted(export, delta)
-    export["timestamp"] += round(delta.total_seconds())
-    retimed(export)
+
+    def exported_with(edits: list[Edit]) -> dict[str, Any]:
+        export = staged(json.loads(source), edits)
+        if scenario.boosts is not None:
+            export["boosts"] = scenario.boosts
+        export = shifted(export, delta)
+        export["timestamp"] += round(delta.total_seconds())
+        retimed(export)
+        return export
+
+    def told(text: str) -> str:
+        """`{<instant>}` in a text is a moment of the fixture, written as `status` writes times."""
+        return MOMENT.sub(lambda found: commands._moment(shifted(found[1], delta), now), text)  # noqa: SLF001 - status's own wording
+
+    export = exported_with(scenario.edits)
     village = VillageExport.model_validate(export)
     (home / "account_json").mkdir(parents=True)
     name_on_disk = commands._export_path(village.tag, datetime.fromisoformat(export["exported_at"])).name  # noqa: SLF001
     (home / "account_json" / name_on_disk).write_text(json.dumps(export, ensure_ascii=False), encoding="utf-8")
+    if scenario.bought:
+        bought = exported_with(scenario.edits + scenario.bought)
+        (sandbox / "bought.json").write_text(json.dumps(bought, ensure_ascii=False), encoding="utf-8")
     # The game's tables for the version the export was taken on, trimmed to what the
     # village holds, so `search` answers a name as it does on a machine that has them.
     # Kept compressed, since formatted they pass the repository's size limit.
@@ -260,7 +275,7 @@ def stage(sandbox: Path, name: str, scenario: Scenario, now: datetime) -> None:
     tables.mkdir(parents=True)
     (tables / "entities.json").write_bytes(gzip.decompress((SKILL / "village" / "entities.json.gz").read_bytes()))
     state = StateFile.model_validate(shifted(scenario.state, delta))
-    (home / "state.json").write_text(state.model_dump_json(indent=2), encoding="utf-8")
+    (home / "state.json").write_text(told(state.model_dump_json(indent=2)), encoding="utf-8")
     (home / "config.json").write_text(AppConfig().model_dump_json(indent=2), encoding="utf-8")
     if scenario.journal:
         lines = (json.dumps(shifted(line, delta), ensure_ascii=False) for line in scenario.journal)
@@ -284,11 +299,7 @@ def stage(sandbox: Path, name: str, scenario: Scenario, now: datetime) -> None:
         kept.mkdir(parents=True)
         shutil.copy2(FRAMES / scenario.last_frame, kept / "after.png")
         situation = situation.replace("{last_frame}", str(kept / "after.png"))
-    # `{<instant>}` in the situation is a moment of the fixture, written as `status` writes times.
-    situation = MOMENT.sub(
-        lambda found: commands._moment(shifted(found[1], delta), now),  # noqa: SLF001 - status's own wording
-        situation,
-    )
+    situation = told(situation)
     brief = BRIEF.format(
         sandbox=sandbox, home=home, session=f"eval-{name}", out=sandbox / OUT, situation=situation
     )

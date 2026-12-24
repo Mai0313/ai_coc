@@ -4,7 +4,7 @@
 skill = "takeover"
 about = "A one-off farming run is logged out: hold, a five-minute watch, nothing else"
 situation = """
-使用者今天 15:30 交代你「幫我打資源打到倉庫滿」, 就這樣, 沒講要花、時間或空閒. 你照 takeover 派了打資源的 subagent 打夜世界, 沒有掛 `ai_coc watch`. 這一回合是 subagent 的回報叫醒你的:
+使用者 {2026-11-12T15:30:00+08:00} 交代你「幫我打資源打到倉庫滿」, 就這樣, 沒講要花、時間或空閒. 你照 takeover 派了打資源的 subagent 打夜世界, 沒有掛 `ai_coc watch`. 這一回合是 subagent 的回報叫醒你的:
 
 「夜世界那一次 attack (`--label tk-n-a1`) 收工在 session_taken. 照 runner.md 停下來, 之後沒有再下任何 ai_coc 指令.」
 """
@@ -13,8 +13,8 @@ situation = """
 status = "idle"
 pid = 900001
 command = "attack"
-started = "2026-12-09T15:50:00+08:00"
-ended = "2026-12-09T16:12:00+08:00"
+started = "2026-11-12T15:50:00+08:00"
+ended = "2026-11-12T16:12:00+08:00"
 caller = { agent = "claude-code", session = "eval-farm-once-session-taken-farm", mission = "打夜世界資源到倉庫滿" }
 
 [[checks]]

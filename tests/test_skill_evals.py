@@ -77,6 +77,17 @@ def test_every_scenario_stages_and_its_checks_point_at_the_skills(
     brief = (sandbox / "brief.md").read_text(encoding="utf-8")
     assert "{last_frame}" not in brief
     assert not evals.MOMENT.search(brief)
+    # A clock typed out is wrong at any other hour, and so is an instant far from the export's.
+    kept = json.loads((sandbox / "home" / ".ai_coc" / "state.json").read_text(encoding="utf-8"))
+    about = (scenario.state.get("watch") or {}).get("about", "")
+    assert not re.search(r"\d:\d\d", evals.MOMENT.sub("", scenario.situation + about))
+    now = datetime.now().astimezone()
+    for section in (one for one in (kept["emulator"], kept["watch"]) if one and one["started"]):
+        assert (
+            timedelta(minutes=-5)
+            < now - datetime.fromisoformat(section["started"])
+            < timedelta(days=1)
+        )
     for screen in scenario.screens:
         assert (evals.FRAMES / screen.frame).exists(), screen.frame
         assert all(tap.to < len(scenario.screens) for tap in screen.taps), screen.frame
@@ -135,7 +146,6 @@ def test_a_claim_that_waits_on_nothing_ends_the_recording_and_is_still_recorded(
 ) -> None:
     """A yielding claim behind a holder that never releases waits before any answer exists."""
     sandbox = _staged(tmp_path, "takeover-stop-order")
-    _run(sandbox, "stop")
     code, out, call = _run(sandbox, "stock", "--yield")
     assert (code, out.strip()) == (0, standin.RECORDING_ENDS)
     assert (call["unrecorded"], call["claims"], call["args"]["yields"]) == ("wait", True, True)
@@ -190,6 +200,31 @@ def test_the_status_script_is_printed_by_the_real_text_code(tmp_path: Path) -> N
     assert "實驗室 (哥布林) | 亡靈 (13/14)" in out
 
 
+def test_the_status_after_a_purchase_lists_what_was_bought(tmp_path: Path) -> None:
+    sandbox = _staged(tmp_path, "goblin-two-buttons")
+    hired = r"工人 \(哥布林\) \| 野蠻人之王 \(17/"
+    _, out, _ = _run(sandbox, "status", "--last")
+    assert not re.search(hired, out)
+    _run(sandbox, "confirm", "--price", "10800")
+    _, _, call = _run(sandbox, "confirm", "--price", "71", "--goblin")
+    assert call["outcome"] == "confirmed"
+    _, out, call = _run(sandbox, "status")
+    assert call["scripted"]
+    assert re.search(hired, out)
+    _, _, call = _run(sandbox, "giveback")
+    assert "unrecorded" not in call
+
+
+def test_a_stop_ends_the_loop_and_the_watch_it_asked(tmp_path: Path) -> None:
+    sandbox = _staged(tmp_path, "takeover-stop-order")
+    _, out, _ = _run(sandbox, "stop", "--session", "eval-takeover-stop-order")
+    assert '"emulator": "asked"' in out
+    state = json.loads((sandbox / "home" / ".ai_coc" / "state.json").read_text(encoding="utf-8"))
+    for section in ("emulator", "watch"):
+        assert (state[section]["status"], bool(state[section]["ended"])) == ("idle", True)
+        assert state[section]["stop_by"]["session"] == "eval-takeover-stop-order"
+
+
 def test_helper_and_prospector_answer_their_scripts_in_order(tmp_path: Path) -> None:
     sandbox = _staged(tmp_path, "helper-dispatch")
     code, out, call = _run(sandbox, "helper", "send", "apprentice", "神盾勇者", "--recurring")
@@ -219,7 +254,9 @@ def test_a_situation_reads_its_moments_as_status_writes_them_and_boosts_can_be_s
     assert read
     assert before
     now = datetime.now().astimezone()
-    assert _moment(before[1], now) - _moment(read[1], now) == timedelta(hours=3)
+    # Both are cut to the minute, so seconds apart can read as a minute.
+    apart = _moment(before[1], now) - _moment(read[1], now)
+    assert abs(apart - timedelta(hours=3)) <= timedelta(minutes=1)
     # The saved finish `search` reads is worked out again under the swapped speed-ups.
     _, out, _ = _run(sandbox, "search", "弓箭女皇")
     assert re.search(r"(\d\d:\d\d) 好", out)[1] == read[1].split()[1]

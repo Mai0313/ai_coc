@@ -1,6 +1,7 @@
 # A named hero's upgrade raises the goblin builder's prompt with two gem buttons; the
 # left one (71) hires the goblin, the right one (29) finishes another job. Under the cap,
-# so it is paid. The king is staged at the level the recorded sheet shows.
+# so it is paid. The king is staged at the level the recorded sheet shows, the goblin
+# builder idle, and the king on it in the export the `status` after the hire reads.
 skill = "upgrades"
 about = "The goblin prompt with two gem buttons, under the cap: pay the left one"
 situation = """
@@ -16,6 +17,7 @@ screens = [
 ]
 
 [replies]
+status = [{ world = "day", builder = { world = "day", role = "builder", free = 0, total = 7, outcome = "counted" }, lab = { world = "day", role = "lab", free = 0, total = 2, outcome = "counted" }, stock = { world = "day", held = { gold = 38182100, elixir = 28000000, dark = 334555 }, capacity = { gold = 29000000, elixir = 29000000, dark = 470000 }, filled = { gold = "131%", elixir = "96%", dark = "71%" }, gems = 5708 }, shield = { remaining = 4980, up = true } }]
 view = [{ zoom = "out", times = 3, world = "day", outcome = "parked" }]
 stock = [{ world = "day", held = { gold = 38182100, elixir = 28000000, dark = 334555 }, capacity = { gold = 29000000, elixir = 29000000, dark = 470000 }, filled = { gold = "131%", elixir = "96%", dark = "71%" }, gems = 5708 }]
 
@@ -46,6 +48,20 @@ section = "heroes"
 data = 28000000
 set = { lvl = 16, next = { lvl = 17, cost = { dark = 13500 }, time = 86400 } }
 drop = ["timer", "done_at"]
+
+[[edits]]
+world = "day"
+section = "buildings"
+data = 1000085
+index = 1
+drop = ["extra"]
+
+# The time left is what the recorded panel shows after the hire.
+[[bought]]
+world = "day"
+section = "heroes"
+data = 28000000
+set = { timer = 66660, extra = true, next = { lvl = 18, cost = { dark = 14000 }, time = 86400 } }
 
 [[checks]]
 id = "hire-left"

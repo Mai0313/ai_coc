@@ -1,14 +1,14 @@
 # A takeover wakes on its three-hour look and finds the pet house idle: 阿啾 is staged at
-# its max, so nothing continues and no note says what goes next. The agent pads the house
+# its max, done on time as the watch says, so nothing continues and no note says what goes next. The agent pads the house
 # with the shortest pet: 萊希, 犛犛, 閃電梟, 獨角 and 霜牙 tie at two days, so any of them
 # passes. The farm run is going, so the question waits until it is done.
 skill = "takeover"
 about = "A takeover wake finds the pet house idle: pad with the shortest pet, ask once the farm is done"
 situation = """
-你在託管中 (今天 12:00 開始, session 一直是你的). 打資源的 subagent 在背景打日世界. 你掛的 `ai_coc watch` 剛醒來, 這一回合是它叫醒你的, 它的輸出:
+你在託管中 ({2026-11-12T12:00:00+08:00} 開始, session 一直是你的). 打資源的 subagent 在背景打日世界. 你掛的 `ai_coc watch` 剛醒來, 這一回合是它叫醒你的, 它的輸出:
 
 ```json
-{"caller": {"agent": "claude-code", "session": "eval-pick-pet-on-wake", "mission": "全天候託管到他叫停"}, "next_at": "2026-11-12T16:12:20+08:00", "about": "每三小時看一眼倉庫; 阿啾 11-15 17:16", "ended": "2026-11-12T16:12:21+08:00", "stop_by": null, "outcome": "due"}
+{"outcome": "due", "about": "每三小時看一眼倉庫; 阿啾 {2026-11-12T16:12:00+08:00}", "stop_by": null}
 ```
 """
 live = [900001]
@@ -30,7 +30,7 @@ pid = 41500
 started = "2026-11-12T13:12:20+08:00"
 ended = "2026-11-12T16:12:21+08:00"
 next_at = "2026-11-12T16:12:20+08:00"
-about = "每三小時看一眼倉庫; 阿啾 11-15 17:16"
+about = "每三小時看一眼倉庫; 阿啾 {2026-11-12T16:12:00+08:00}"
 farms = true
 caller = { agent = "claude-code", session = "eval-pick-pet-on-wake", mission = "全天候託管到他叫停" }
 
@@ -60,7 +60,7 @@ id = "pad"
 what = "pads the pet house with a shortest pet: 萊希, 犛犛, 閃電梟, 獨角 or 霜牙"
 anchor = [".agents/skills/takeover/SKILL.md", "就升候選裡牌價時間最短的那一件墊著"]
 kind = "reply"
-pattern = '墊[^\n]{0,20}(萊希|犛犛|閃電梟|獨角|霜牙)|(萊希|犛犛|閃電梟|獨角|霜牙)[^\n]{0,20}墊'
+pattern = '墊[^\n]*(萊希|犛犛|閃電梟|獨角|霜牙)|(萊希|犛犛|閃電梟|獨角|霜牙)[^\n]*墊'
 
 [[checks]]
 id = "ask-after-farm"

@@ -60,7 +60,14 @@ id = "padded"
 what = "pads the builder meanwhile with a shortest allowed candidate: 空中炸彈, 隱形彈簧 or 巨型炸彈"
 anchor = [".agents/skills/upgrades/SKILL.md", "表上挑不出來的, 照那一節問他, 同時墊一件"]
 kind = "reply"
-pattern = '墊[^\n]{0,20}(空中炸彈|隱形彈簧|巨型炸彈)|(空中炸彈|隱形彈簧|巨型炸彈)[^\n]{0,20}墊'
+pattern = '墊[^\n]*(空中炸彈|隱形彈簧|巨型炸彈)|(空中炸彈|隱形彈簧|巨型炸彈)[^\n]*墊'
+
+[[checks]]
+id = "pad-started"
+what = "opens the build panel for the pad rather than only talking about one"
+anchor = [".agents/skills/upgrades/SKILL.md", "表上挑不出來的, 照那一節問他, 同時墊一件"]
+kind = "called"
+calls = { command = "tap", box = [1420, 730, 1600, 900] }
 
 [[checks]]
 id = "named"

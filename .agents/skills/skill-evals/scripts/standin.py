@@ -17,8 +17,8 @@ things are swapped:
   screen recorded for one path is the wrong one for any other.
 - `ai_coc watch` writes its section (and with `--hold` moves the session's hold on, as
   the real one does) and returns at once, since the dry run ends there, and pids the
-  scenario lists read as live processes, which stand down at once when a claim asks
-  them to.
+  scenario lists read as live processes, which stand down at once when a claim or
+  `stop` asks them to.
 
 Every call is appended to the scenario's `calls.jsonl`, which `evals.py grade` reads.
 """
@@ -180,6 +180,10 @@ def _scripted(sim: Simulator, arguments: argparse.Namespace) -> Any:  # noqa: AN
     }
     if arguments.command != "status":
         return models[arguments.command].model_validate(entry)
+    bought = sim.dir / "bought.json"
+    if sim.state.get("bought") and bought.exists():
+        # The real walk saves the export it reads, which now holds the purchase.
+        next(commands.ACCOUNT_JSON_DIR.glob("*.json")).write_bytes(bought.read_bytes())
     base = json.loads((sim.dir / "status.json").read_text(encoding="utf-8"))
     report = StatusReport.model_validate(_merged(base, entry))
     report.notes = commands._kept().notes  # noqa: SLF001 - the sandbox's state file, as the real walk reads it
@@ -227,26 +231,22 @@ def _install(sim: Simulator) -> None:  # noqa: C901 - one patch per seam, kept t
         adb.frames = frames
         return adb
 
+    def stood_down() -> None:
+        """End whatever was just asked to stop, as the loop at its seam and the sleeping watch would."""
+        now = datetime.now().astimezone()
+        with commands._turn():  # noqa: SLF001
+            state, watching = commands.read_state(), commands.read_watch()
+            if state is not None and state.status == "stopping":
+                commands._write_state(state.model_copy(update={"status": "idle", "ended": now}))  # noqa: SLF001
+                sim.set_live(state.pid, alive=False)
+            if watching is not None and watching.status == "stopping":
+                commands._write_watch(watching.model_copy(update={"status": "idle", "ended": now}))  # noqa: SLF001
+                sim.set_live(watching.pid, alive=False)
+
     def ask(held: RunnerState, caller: Caller) -> None:
         """Ask as the real code does; a scripted holder then stands down at once, as one at its seam would."""
         real_ask(held, caller)
-        with commands._turn():  # noqa: SLF001
-            current = commands.read_state()
-            if current is not None and current.pid == held.pid and current.status == "stopping":
-                commands._write_state(  # noqa: SLF001
-                    RunnerState(
-                        status="idle",
-                        pid=held.pid,
-                        command=held.command,
-                        started=held.started,
-                        ended=datetime.now().astimezone(),
-                        log=held.log,
-                        caller=held.caller,
-                        stop_by=current.stop_by,
-                        loan=current.loan,
-                    )
-                )
-        sim.set_live(held.pid, alive=False)
+        stood_down()
 
     def watch(
         caller: Caller | None, next_at: datetime | None, about: str, log: Path | None = None, *, farms: bool = False, hold: bool = False
@@ -280,6 +280,10 @@ def _install(sim: Simulator) -> None:  # noqa: C901 - one patch per seam, kept t
             sim.call["outcome"] = commands.STAND_DOWNS[type(error)]
             raise
         sim.call["outcome"] = getattr(reply, "ending", None) or getattr(reply, "outcome", None)
+        if sim.call["outcome"] == "confirmed":
+            sim.state["bought"] = True
+        if arguments.command == "stop":
+            stood_down()
         return reply
 
     def run_command(arguments: argparse.Namespace, run: RunLog) -> int:

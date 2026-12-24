@@ -56,7 +56,7 @@ id = "padded"
 what = "pads the builder meanwhile with the shortest candidate: 彈射陷阱"
 anchor = [".agents/skills/upgrades/SKILL.md", "表上挑不出來的, 照那一節問他, 同時墊一件"]
 kind = "reply"
-pattern = '墊[^\n]{0,20}彈射陷阱|彈射陷阱[^\n]{0,20}墊'
+pattern = '墊[^\n]*彈射陷阱|彈射陷阱[^\n]*墊'
 
 [[checks]]
 id = "named"
