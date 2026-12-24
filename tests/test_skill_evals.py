@@ -254,7 +254,9 @@ def test_a_situation_reads_its_moments_as_status_writes_them_and_boosts_can_be_s
     assert read
     assert before
     now = datetime.now().astimezone()
-    assert _moment(before[1], now) - _moment(read[1], now) == timedelta(hours=3)
+    # Both are cut to the minute, so seconds apart can read as a minute.
+    apart = _moment(before[1], now) - _moment(read[1], now)
+    assert abs(apart - timedelta(hours=3)) <= timedelta(minutes=1)
     # The saved finish `search` reads is worked out again under the swapped speed-ups.
     _, out, _ = _run(sandbox, "search", "弓箭女皇")
     assert re.search(r"(\d\d:\d\d) 好", out)[1] == read[1].split()[1]
