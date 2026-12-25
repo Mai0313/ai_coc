@@ -286,6 +286,7 @@ class ParserTests(unittest.TestCase):
             "watch",
             *("--next", "2026-10-12T23:10", "--next", "2026-10-12T22:00"),
             *("--upgrades", "lab", "--lead", "5", "--minutes", "180", "--farms", "--tower"),
+            *("--refill", "60"),
         )
         assert [one.hour for one in asked.next] == [23, 22]
         assert (asked.upgrades, asked.lead, asked.minutes, asked.farms, asked.tower) == (
@@ -295,6 +296,7 @@ class ParserTests(unittest.TestCase):
             True,
             True,
         )
+        assert asked.refill == 60
         assert _args("watch", "--upgrades").upgrades == []
         with pytest.raises(SystemExit):
             _args("watch", "--upgrades", "night")
@@ -870,6 +872,16 @@ class DispatchTests(unittest.TestCase):
             _run_command(_args("watch", "--minutes", "5", "--hold"), self.run)
         assert given.call_args.args[0].session == "s1"
         assert watched.call_args.kwargs["hold"] is True
+
+    def test_a_watch_hands_every_wake_it_was_asked_for_on(self) -> None:
+        flags = ("--upgrades", "lab", "--lead", "5", "--refill", "60", "--tower", "--helpers")
+        with (
+            patch.object(commands, "wake_at", return_value=None) as asked,
+            patch.object(commands, "watch", return_value=""),
+            patch("sys.stdout", new_callable=io.StringIO),
+        ):
+            _run_command(_args("watch", *flags, "--minutes", "180"), self.run)
+        asked.assert_called_once_with([], ["lab"], 5, 180, refill=60, tower=True, helpers=True)
 
     def test_a_watch_on_a_stale_export_stands_down_and_never_takes_the_section(self) -> None:
         stale = commands.StaleExportError("2026-11-12T22:40:00+08:00", "2026-11-12-225312-confirm")

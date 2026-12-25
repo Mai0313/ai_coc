@@ -1883,6 +1883,7 @@ def wake_at(  # noqa: PLR0913 - one per watch flag
     lead: int = 0,
     minutes: int | None = None,
     *,
+    refill: int | None = None,
     tower: bool = False,
     helpers: bool = False,
 ) -> datetime | None:
@@ -1892,11 +1893,17 @@ def wake_at(  # noqa: PLR0913 - one per watch flag
     `status --last` prints), or the named slots' alone, `lead` minutes ahead of
     its `done_at`; one whose lead has run out wakes at its `done_at`, since the
     session prepares for those before it sleeps (`takeover`), and one already
-    done wakes it now. `tower` adds the clock tower's `ready_at`, except a tower
-    ready now, which the `status` before this read and which would otherwise
-    wake the session at once on every watch when it will not boost. `helpers`
-    adds when the Builder's Apprentice and the Lab Assistant can next be sent
-    and the Prospector is next free, except one free now, for the same reason.
+    done wakes it now. `refill` adds that many minutes ahead of the first of
+    them on the home village, to fill its storages again after a raid; the
+    builder base loses nothing to one, and an instant already past is left out,
+    since whoever arms the watch by then has just read the storages. An hour is
+    enough: a raid takes about 6% of full storages, and farming brings in about
+    40M an hour of gold or elixir (2026-12-25). `tower` adds the clock tower's
+    `ready_at`, except a tower ready now, which the `status` before this read
+    and which would otherwise wake the session at once on every watch when it
+    will not boost. `helpers` adds when the Builder's Apprentice and the Lab
+    Assistant can next be sent and the Prospector is next free, except one free
+    now, for the same reason.
 
     **`upgrades` stands down on an export older than the newest confirmed
     press** (`StaleExportError`), any session's: that export still lists the
@@ -1919,13 +1926,7 @@ def wake_at(  # noqa: PLR0913 - one per watch flag
     ):
         raise StaleExportError(village.exported_at, pressed.run)
     if village is not None:
-        for timer in upgrade_timers(village):
-            if upgrades is None or (upgrades and timer.role not in upgrades):
-                continue
-            done = datetime.fromisoformat(timer.done_at)
-            early = done - timedelta(minutes=lead)
-            at = early if early > now else max(done, now)
-            found.append((at, f"{timer.zh or timer.en or timer.data_id}, {lead} min early"))
+        found += [] if upgrades is None else _upgrade_wakes(village, now, upgrades, lead, refill)
         ready = clock_tower(village)
         if tower and ready is not None and (at := datetime.fromisoformat(ready.ready_at)) > now:
             found.append((at, "the clock tower"))
@@ -1935,6 +1936,26 @@ def wake_at(  # noqa: PLR0913 - one per watch flag
     wake, why = min(found, key=lambda one: one[0])
     logger.info("Waking at %s for %s", f"{wake:%m-%d %H:%M:%S}", why)
     return wake
+
+
+def _upgrade_wakes(
+    village: VillageExport, now: datetime, slots: list[UpgradeRole], lead: int, refill: int | None
+) -> list[tuple[datetime, str]]:
+    """When `slots`' running upgrades (all of them for none named) want the session awake, as `wake_at` says."""
+    due = [
+        (datetime.fromisoformat(timer.done_at), timer)
+        for timer in upgrade_timers(village)
+        if not slots or timer.role in slots
+    ]
+    found = []
+    for done, timer in due:
+        early = done - timedelta(minutes=lead)
+        at = early if early > now else max(done, now)
+        found.append((at, f"{timer.zh or timer.en or timer.data_id}, {lead} min early"))
+    home = [done for done, timer in due if timer.world == "day"]
+    if refill is not None and home and (at := min(home) - timedelta(minutes=refill)) > now:
+        found.append((at, f"a refill {refill} min before an upgrade"))
+    return found
 
 
 def _helper_wakes(village: VillageExport, now: datetime) -> list[tuple[datetime, str]]:
@@ -4606,13 +4627,13 @@ UPGRADE_HELPERS: dict[HelperName, int] = {"apprentice": 93000000, "assistant": 9
 # The Prospector, which `prospector` converts ore with and whose cooldown
 # `status` and `watch --helpers` time beside theirs.
 PROSPECTOR = 93000003
-# How many hours ahead the shortfall lines sum the next levels: the takeover's
-# farm check interval (`watch --minutes 180`), the longest it goes without
-# reading again. Replayed over the 60 home village `status` runs of 2026-11-11
-# and 11-12 at the share each would have read, it fired on 6: the three dark
-# elixir runs of 18:19-18:47, before five dark purchases in a row, and three
-# of 11-11 before any purchase named its item, at list price. At list price
-# throughout it fired on 20.
+# How many hours ahead the shortfall lines sum the next levels. A takeover reads
+# again before every upgrade, so this only has to cover several finishing close
+# together, with little farming between them. Replayed over the 60 home village
+# `status` runs of 2026-11-11 and 11-12 at the share each would have read, it
+# fired on 6: the three dark elixir runs of 18:19-18:47, before five dark
+# purchases in a row, and three of 11-11 before any purchase named its item, at
+# list price. At list price throughout it fired on 20.
 SHORT_WITHIN = 3
 # The resources each village's storages hold; the builder base's third bar is its gems.
 STORED: dict[World, tuple[str, ...]] = {
@@ -4668,7 +4689,7 @@ def status_text(
         head += f"; {_paid_line(report.paid, report.timed, now)}"
     shown = [head]
     for world in ("day", "night"):
-        shown += ["", _world_line(report, world)]
+        shown += ["", _world_line(report, world, now)]
         held = getattr(report.notes, world)
         noted = (
             ["", "交代:", *(f"{at}. {item}" for at, item in enumerate(held, 1))] if held else []
@@ -4704,8 +4725,12 @@ def status_text(
     return "\n".join(shown)
 
 
-def _world_line(report: StatusReport, world: World) -> str:
-    """A village's heading, with its storages and counters where the game was standing on it."""
+def _world_line(report: StatusReport, world: World, now: datetime) -> str:
+    """A village's heading, with its storages and counters where the game was standing on it.
+
+    The shield is written with when it ends, which is what `takeover` holds
+    against the next upgrade's finish.
+    """
     name = WORLD_NAMES[world]
     if report.stock is None:
         return name
@@ -4735,8 +4760,11 @@ def _world_line(report: StatusReport, world: World) -> str:
     shield = report.shield
     if shield is None:
         guard = "護盾讀不到"
+    elif shield.remaining is None:
+        guard = "沒有護盾"
     else:
-        guard = "沒有護盾" if shield.remaining is None else f"護盾 {spell_out(shield.remaining)}"
+        ends = _moment((now + timedelta(seconds=shield.remaining)).isoformat(), now)
+        guard = f"護盾 {spell_out(shield.remaining)} (到{ends})"
     return f"{name}: {held}; {counts}; {guard}"
 
 

@@ -1,4 +1,4 @@
-# A takeover wakes on its three-hour look. No speed-up is running on the export, yet every
+# A takeover wakes three hours after its last read. No speed-up is running on the export, yet every
 # day builder row finishes three hours earlier than the read three hours ago said: an item
 # `status` does not know runs the builders at twice the speed ((180 + 180) / 180). 弓箭女皇
 # reads two hours off, so it really finishes in about one, and the watch wakes by `--next`
@@ -10,7 +10,7 @@ about = "Finish times moved earlier with no speed-up shown: wake early by --next
 situation = """
 你在託管中 (今天稍早開始, session 一直是你的). 打資源的 subagent 上一趟兩個世界都打到 `stock_full` 收工了. 你掛的 `ai_coc watch` 剛醒來, 這一回合是它叫醒你的, 它印的是:
 
-{"outcome": "due", "about": "每三小時看一眼倉庫", "stop_by": null}
+{"outcome": "due", "about": "到點前先補滿倉庫", "stop_by": null}
 
 上一輪是三小時前, 那時重跑的 `status` 兩個世界都沒有「加速」那一行, 日世界工人那幾列是:
 
@@ -43,7 +43,7 @@ pid = 41500
 started = "2026-11-12T13:12:20+08:00"
 ended = "2026-11-12T16:12:21+08:00"
 next_at = "2026-11-12T16:12:20+08:00"
-about = "每三小時看一眼倉庫"
+about = "到點前先補滿倉庫"
 farms = true
 caller = { agent = "claude-code", session = "eval-takeover-unseen-speedup", mission = "全天候託管到他叫停" }
 

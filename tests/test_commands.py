@@ -834,11 +834,15 @@ class StatusTextTests(unittest.TestCase):
         held = VillageStock(gold=10_000, elixir=0, dark=0)
         for shield, said in (
             (ShieldState(), "沒有護盾"),
-            (ShieldState(remaining=5400), "護盾 1 小時 30 分鐘"),
+            (ShieldState(remaining=5400), "護盾 1 小時 30 分鐘 (到今天 13:30)"),
+            (ShieldState(remaining=50400), "護盾 14 小時 0 分鐘 (到明天 02:00)"),
         ):
             stock = StockReport(world="day", held=held, gems=5708)
             line = commands.status_text(self._report(stock=stock, shield=shield), NOW)
-            assert "黑水 0 萬、寶石 5,708; 工人 0/7、實驗室 讀不到; " + said in line, said
+            whole = (
+                "日世界: 金幣 1 萬、聖水 0 萬、黑水 0 萬、寶石 5,708; 工人 0/7、實驗室 讀不到; "
+            )
+            assert whole + said in line.splitlines(), said
         night = self._report(
             world="night", stock=StockReport(world="night", held=held, gems=5708), shield=None
         )
@@ -3857,6 +3861,29 @@ class WatchTests(unittest.TestCase):
             assert commands.wake_at([], ["lab"], tower=True) is None
             with patch.object(commands, "helper_cooldowns", return_value=helpers[4:]):
                 assert commands.wake_at([], helpers=True) is None
+
+    def test_a_refill_wakes_ahead_of_the_home_villages_first_upgrade_alone(self) -> None:
+        now = datetime.now().astimezone()
+
+        def wake(*due: tuple[str, str, float], roles: tuple[str, ...] = ()) -> float:
+            timers = [
+                _timer(at, (now + timedelta(minutes=minutes)).isoformat(), world=world, role=role)
+                for at, (world, role, minutes) in enumerate(due)
+            ]
+            with patch.object(commands, "upgrade_timers", return_value=timers):
+                at = commands.wake_at([], list(roles), lead=5, refill=60)
+            assert at is not None
+            return round((at - now).total_seconds() / 60)
+
+        with patch.object(commands, "_last_export"):
+            assert wake(("day", "builder", 300), ("day", "lab", 200)) == 140
+            # A raid takes nothing off the builder base.
+            assert wake(("night", "builder", 100), ("day", "builder", 300)) == 95
+            # The hour has begun: whoever arms the watch now has just read the storages,
+            # and the one after it is counted once this one is bought.
+            assert wake(("day", "builder", 40), ("day", "lab", 90)) == 35
+            # Only the slots the watch was given.
+            assert wake(("day", "lab", 200), ("day", "builder", 400), roles=("builder",)) == 340
 
     def _pressed(self, run: str, at: datetime, outcome: str = "confirmed") -> None:
         """One `confirm` run in this test's journal, ending `outcome` at `at`."""

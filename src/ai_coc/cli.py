@@ -479,6 +479,12 @@ def _watch_flags(
         "--lead", type=int, default=0, metavar="分鐘", help="--upgrades 的每一件提早幾分鐘醒"
     )
     watcher.add_argument(
+        "--refill",
+        type=int,
+        metavar="分鐘",
+        help="也算進 --upgrades 裡日世界最早好的那一件之前這麼多分鐘，好先上去把被打掉的資源補滿；已經過了的不算",
+    )
+    watcher.add_argument(
         "--tower", action="store_true", help="也算進鐘塔能開的時間；現在就能開的不算"
     )
     watcher.add_argument(
@@ -995,7 +1001,13 @@ def _answer(arguments: argparse.Namespace, run: RunLog) -> BaseModel | str:
         "watch": lambda: commands.watch(
             _caller(a),
             commands.wake_at(
-                a.next, a.upgrades, a.lead, a.minutes, tower=a.tower, helpers=a.helpers
+                a.next,
+                a.upgrades,
+                a.lead,
+                a.minutes,
+                refill=a.refill,
+                tower=a.tower,
+                helpers=a.helpers,
             ),
             a.about,
             run.directory,
