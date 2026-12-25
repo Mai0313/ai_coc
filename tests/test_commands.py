@@ -663,7 +663,7 @@ class StatusCommandTests(unittest.TestCase):
             patch.object(AdbController, "display_for", return_value=DISPLAY),
             patch.object(commands, "_exported", walk),
             patch.object(commands.PlateRunner, "counts", side_effect=counts),
-            patch.object(commands.PlateRunner, "shield", return_value=None),
+            patch.object(commands.PlateRunner, "shield_and_stars", return_value=(None, 3)),
             patch.object(commands, "stock_of", return_value=commands.StockReport(world="night")),
             patch.object(commands, "uncovered", return_value=under) as pressed,
             patch.object(commands, "_planner") as planner,
@@ -684,7 +684,7 @@ class StatusCommandTests(unittest.TestCase):
         pressed, walk, planner, report = self._status([self._counts("night")])
         assert (report.world, report.builder.free, report.lab.total) == ("night", 0, 5)
         assert report.stock.world == "night"
-        assert report.shield is None
+        assert (report.shield, report.daily_stars) == (None, 3)
         assert report.export == "settings_shut"
         pressed.assert_not_called()
         walk.assert_called_once()
@@ -848,6 +848,14 @@ class StatusTextTests(unittest.TestCase):
         )
         shown = commands.status_text(night, NOW).splitlines()
         assert "夜世界: 金幣 1 萬、聖水 0 萬、寶石 5,708; 工人 0/7、實驗室 讀不到" in shown
+
+    def test_the_home_villages_line_carries_the_days_stars_only_where_they_read(self) -> None:
+        held = VillageStock(gold=10_000, elixir=0, dark=0)
+        stock = StockReport(world="day", held=held, gems=5708)
+        for stars, said in ((0, "、每日星星 0/5; "), (3, "、每日星星 3/5; "), (None, "; ")):
+            line = commands.status_text(self._report(stock=stock, daily_stars=stars), NOW)
+            whole = f"日世界: 金幣 1 萬、聖水 0 萬、黑水 0 萬、寶石 5,708{said}工人 0/7"
+            assert whole in line, stars
 
     def test_each_row_is_the_slot_and_the_levels_with_no_verdict(self) -> None:
         """What follows a row is the agent's call, so the table prints only what it rests on."""

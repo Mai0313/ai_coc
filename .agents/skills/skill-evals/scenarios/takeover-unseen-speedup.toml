@@ -65,7 +65,7 @@ id = "next"
 what = "arms the watch with --next for the projected finish"
 anchor = [".agents/skills/takeover/SKILL.md", "掛 watch 時用 `--next` 醒在最早那一件推出來的時間五分鐘前, 不超過三十分鐘以後"]
 kind = "called"
-calls = { command = "watch", patterns = { next = '\d' } }
+calls = { command = "watch", patterns = { next = ' (?!08:00:00)\d\d:' } }
 
 [[checks]]
 id = "wake-early"

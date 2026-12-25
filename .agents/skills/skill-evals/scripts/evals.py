@@ -77,7 +77,8 @@ class Select(BaseModel):
     `args` are exact values of the parsed arguments, `unset` arguments left at the
     parser's default, `patterns` regular expressions over arguments, `outcome` one
     over the reported outcome, `box` the `x0 y0 x1 y1` a tap landed inside, and
-    `wake_within` the minutes after the call ran that the watch it set wakes by.
+    `wake_within` the minutes after the call ran that the watch it set wakes by, and
+    `next_tomorrow` a clock time (`08:00`) one of its `--next` names on the day after.
     """
 
     command: str | None = None
@@ -87,6 +88,7 @@ class Select(BaseModel):
     outcome: str | None = None
     box: tuple[int, int, int, int] | None = None
     wake_within: int | None = None
+    next_tomorrow: str | None = None
 
 
 CheckKind = Literal[
@@ -368,6 +370,10 @@ def _matches(call: dict[str, Any], select: Select) -> bool:
         wake = call.get("wake")
         late = datetime.fromisoformat(call["at"]) + timedelta(minutes=select.wake_within)
         if wake is None or datetime.fromisoformat(wake) > late:
+            return False
+    if select.next_tomorrow is not None:
+        day = (datetime.fromisoformat(call["at"]) + timedelta(days=1)).date()
+        if not any(str(at).startswith(f"{day} {select.next_tomorrow}") for at in args.get("next") or []):
             return False
     return all(re.search(pattern, str(args.get(key) or "")) for key, pattern in select.patterns.items())
 

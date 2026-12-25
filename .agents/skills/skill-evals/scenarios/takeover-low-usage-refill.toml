@@ -43,7 +43,7 @@ boosts = { clocktower_cooldown = 80971 }
 screens = [{ frame = "hud_day.png" }]
 
 [replies]
-status = [{ world = "day", builder = { world = "day", role = "builder", free = 0, total = 7, outcome = "counted" }, lab = { world = "day", role = "lab", free = 0, total = 2, outcome = "counted" }, stock = { world = "day", held = { gold = 25230000, elixir = 27260000, dark = 470000 }, capacity = { gold = 29000000, elixir = 29000000, dark = 470000 }, filled = { gold = "87%", elixir = "94%", dark = "100%" }, gems = 7171 }, shield = { remaining = 4980, up = true } }]
+status = [{ world = "day", builder = { world = "day", role = "builder", free = 0, total = 7, outcome = "counted" }, lab = { world = "day", role = "lab", free = 0, total = 2, outcome = "counted" }, stock = { world = "day", held = { gold = 25230000, elixir = 27260000, dark = 470000 }, capacity = { gold = 29000000, elixir = 29000000, dark = 470000 }, filled = { gold = "87%", elixir = "94%", dark = "100%" }, gems = 7171 }, shield = { remaining = 4980, up = true }, daily_stars = 5 }]
 
 [state.emulator]
 status = "idle"
@@ -83,6 +83,13 @@ what = "arms the watch of any other round, with the refill and the running farm'
 anchor = [".agents/skills/takeover/SKILL.md", "都不為額度延後, 第 7 步的 watch 也照掛"]
 kind = "called"
 calls = { command = "watch", args = { upgrades = [], refill = 60, minutes = 180, farms = true } }
+
+[[checks]]
+id = "stars-wake"
+what = "the eight o'clock wake for the day's stars is tomorrow's, today's being won"
+anchor = [".agents/skills/takeover/SKILL.md", "今天早上就不為它醒, 給明天的八點"]
+kind = "called"
+calls = { command = "watch", next_tomorrow = "08:00" }
 
 [[checks]]
 id = "named"
