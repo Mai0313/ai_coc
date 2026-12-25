@@ -2088,7 +2088,7 @@ class StatusReport(BaseModel):
     so `timers` is that worked through, soonest first, and nothing sails.
 
     What the export does not carry comes off the village on screen: the plates'
-    idle counts, the storages, and the shield. `export` says whether the timers
+    idle counts, the storages, the shield and the day's stars. `export` says whether the timers
     were read at all, since an empty list is also a village with nothing
     running. `status --last` reads the newest saved export and nothing on
     screen, so its `builder`, `lab` and `stock` are None and its `export`
@@ -2102,6 +2102,9 @@ class StatusReport(BaseModel):
     # None on the builder base, which has no shield plate at all rather than one
     # saying there is no shield.
     shield: ShieldState | None = None
+    # How many of the home village's five daily bonus stars are won; None where
+    # the row did not read, and on the builder base, which has none.
+    daily_stars: int | None = None
     export: ExportOutcome
     exported_at: str | None = None
     boosts: Boosts = Field(default_factory=Boosts)

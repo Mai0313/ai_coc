@@ -4336,9 +4336,9 @@ def status(frames: FrameLog, last: bool = False) -> StatusReport:
 
     The timers come off the game's own export, worked through whatever
     speed-ups are running, so both villages are read without sailing and no
-    model is asked anything. The plates' idle counts, the storages and the
-    shield come off the village on screen, which is the only one that draws
-    them. `last` reads the newest saved export instead and touches nothing,
+    model is asked anything. The plates' idle counts, the storages, the shield
+    and the day's stars come off the village on screen, which is the only one
+    that draws them. `last` reads the newest saved export instead and touches nothing,
     which is how a report is written after a stop, when a new run would log
     the player out.
     """
@@ -4357,7 +4357,7 @@ def status(frames: FrameLog, last: bool = False) -> StatusReport:
     builder, lab = runner.counts()
     if builder.outcome == "not_a_village" and uncovered(adb, display) is not None:
         builder, lab = runner.counts()
-    shield = runner.shield()
+    shield, stars = runner.shield_and_stars()
     # **Only on a village**, because every tap of the walk aims at a fixed place
     # and `uncovered` leaves a battle alone on purpose: one of those taps on a
     # battle can deploy the card selected there. And **ahead of the storages**,
@@ -4376,6 +4376,7 @@ def status(frames: FrameLog, last: bool = False) -> StatusReport:
             lab=lab,
             stock=stock,
             shield=shield,
+            daily_stars=stars,
             export=exported.outcome,
             notes=_kept().notes,
         ),
@@ -4749,6 +4750,8 @@ def _world_line(report: StatusReport, world: World, now: datetime) -> str:
         )
         if stock.gems is not None:
             held += f"、寶石 {stock.gems:,}"
+    if world == "day" and report.daily_stars is not None:
+        held += f"、每日星星 {report.daily_stars}/5"
     counts = "、".join(
         f"{COUNT_NAMES[count.role]} "
         + (f"{count.free}/{count.total}" if count.outcome == "counted" else "讀不到")

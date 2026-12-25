@@ -128,6 +128,7 @@ from ai_coc.parsers.home import (
     chest_skip,
     boat_marker,
     cart_marker,
+    daily_stars,
     plate_count,
     reward_chest,
     shield_state,
@@ -1193,6 +1194,8 @@ class WorldTests(unittest.TestCase):
             "night_cart_no_marker.png": "night",
             "night_cart_full.png": "night",
             "hud_day_shield_up.png": "day",
+            "daily_stars_none.png": "day",
+            "daily_stars_four.png": "day",
             "view_wall_selected.png": "night",
             "view_wall_batch_selected.png": "night",
             "night_pinch_in_before.png": "night",
@@ -8999,6 +9002,8 @@ class HomeHudTests(unittest.TestCase):
             "hud_tip_day_gold_pale.png",
             "hud_tip_day_elixir_pale.png",
             "hud_tip_day_dark_pale.png",
+            "daily_stars_none.png",
+            "daily_stars_four.png",
             "world_day_boat_marker.png",
             "world_day_occluded.png",
             "world_day_shield_only.png",
@@ -9172,6 +9177,43 @@ class HomeHudTests(unittest.TestCase):
         """The builder base has none, and a cover over the corner is no evidence of 無."""
         for name in ("hud_night.png", "hud_day_build_panel.png", "hud_scout.png"):
             assert shield_state((FRAMES / name).read_bytes()) is None, name
+
+    def test_the_days_stars_are_counted_off_their_row_and_off_nothing_else(self) -> None:
+        """A frame without the row is None, never 0: the older home villages, the
+        dark plate with grey stars before the restyle, and the builder base's `0/9`.
+        """
+        rows = {
+            "daily_stars_none.png": 0,
+            "daily_stars_four.png": 4,
+            "hud_tip_day_elixir_pale.png": 5,
+            "hud_tip_day_gold_pale.png": 5,
+        }
+        for path in sorted(FRAMES.glob("*.png")):
+            try:
+                found = daily_stars(path.read_bytes())
+            except ValueError:
+                continue  # a fixture masked to another size, not a screen
+            assert found == rows.get(path.name), path.name
+
+    def _stars(self, frame: Image.Image) -> int | None:
+        out = io.BytesIO()
+        frame.save(out, format="PNG")
+        return daily_stars(out.getvalue())
+
+    def test_a_row_part_won_is_counted_star_by_star(self) -> None:
+        """One to three have never been recorded, so they are built from the two
+        real rows, a won cell laid over the empty one at a time.
+        """
+        won = Image.open(FRAMES / "daily_stars_four.png").convert("RGB")
+        row = Image.open(FRAMES / "daily_stars_none.png").convert("RGB")
+        for count, (left, right) in enumerate(((28, 58), (58, 90), (90, 120)), 1):
+            row.paste(won.crop((left, 676, right, 716)), (left, 676))
+            assert self._stars(row) == count
+
+    def test_a_row_with_something_over_one_star_is_not_counted(self) -> None:
+        row = Image.open(FRAMES / "daily_stars_four.png").convert("RGB")
+        row.paste((200, 40, 40), (160, 680, 176, 700))
+        assert self._stars(row) is None
 
 
 class BuildingUpgradeTests(unittest.TestCase):

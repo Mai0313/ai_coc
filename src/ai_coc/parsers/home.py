@@ -27,7 +27,7 @@ from PIL import Image
 from ai_coc.models import Patch, ShieldState, ResourceBubble
 from ai_coc.parsers.frame import open_frame
 from ai_coc.parsers.scout import bar_ink
-from ai_coc.parsers.world import DAY_SHIELD_PLUS, plus_button
+from ai_coc.parsers.world import DAY_SHIELD_PLUS, plus_button, current_world
 
 # The digit reader and the mask it wants; nothing here is worth a second copy of
 # either. It used to be reached for through `parsers.scout`, by private name,
@@ -321,6 +321,22 @@ SHIELD_UNIT_WORDS = {
 }
 SHIELD_UNIT_TOLERANCE = 30
 
+# The five stars of the daily star bonus (勝利之星獎勵) above 戰鬥, at the same
+# place at any zoom; the builder base draws its own `0/9` there. Each is read in
+# the middle of its shape, 7 px square. A won one is near white, 230 at the
+# lowest. One not yet won shows its cell darkened: the second and the fifth, which
+# open the chests, sit on gold and came to (110-133, 80-110, 42-68), the others to
+# (81-107, 70-95, 64-88). Measured on the home village frames recorded from
+# 2026-11-16 to 2026-12-26, with none, four and all five won; one to three have
+# not been seen. The dark plate with grey stars the game drew before that is not
+# read, nor is a row a dialog dims.
+DAILY_STARS_X = (43, 73, 104, 136, 168)
+DAILY_STARS_Y = 695
+DAILY_STAR_REACH = 3
+DAILY_STAR_WON = ((220, 255), (220, 255), (220, 255))
+DAILY_STAR_LEFT = ((72, 116), (61, 104), (55, 97))
+DAILY_STAR_LEFT_GOLD = ((101, 142), (71, 119), (33, 77))
+
 
 def _in_storage_bars(point: tuple[int, int]) -> bool:
     left, top, right, bottom = STORAGE_BARS
@@ -589,6 +605,28 @@ def build_panel_open(png: bytes) -> bool:
         )
     )
     return reds / (len(red) // 3) >= PANEL_X_RED and flat / (len(title) // 3) >= PANEL_TITLE_SHARE
+
+
+def daily_stars(png: bytes) -> int | None:
+    """How many of the day's five bonus stars are won, or None where the row does not read.
+
+    Every one of the five has to read as won or as not yet won, so a frame
+    without the row, or with something over part of it, is None and never 0.
+    Only on the home village, since a white page reads as five won.
+    """
+    if current_world(png) != "day":
+        return None
+    image = open_frame(png)
+    won = 0
+    for at, x in enumerate(DAILY_STARS_X):
+        left, top = x - DAILY_STAR_REACH, DAILY_STARS_Y - DAILY_STAR_REACH
+        size = 2 * DAILY_STAR_REACH + 1
+        star = image.crop((left, top, left + size, top + size))
+        if all(mask(star, DAILY_STAR_WON)):
+            won += 1
+        elif not all(mask(star, DAILY_STAR_LEFT_GOLD if at in (1, 4) else DAILY_STAR_LEFT)):
+            return None
+    return won
 
 
 def _time_runs(

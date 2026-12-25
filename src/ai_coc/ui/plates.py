@@ -3,7 +3,8 @@
 Both villages draw the same two counters in the bottom right — the research
 slots and the workmen — so one runner answers for either counter on either
 village, and `parsers.home` holds the places to look. The shield is a bar of
-its own in the top right, on the home village alone.
+its own in the top right, and the day's bonus stars a row in the bottom left,
+both on the home village alone.
 
 **It reads either village, and that is why it is not in `upkeep`.**
 `UpkeepRunner` is a `GameRunner`, and `GameRunner._home` works on the home
@@ -19,7 +20,7 @@ from typing import TYPE_CHECKING
 
 from ai_coc.models import PlateCount
 from ai_coc.ui.runner import ScreenRunner
-from ai_coc.parsers.home import plate_count, shield_state
+from ai_coc.parsers.home import daily_stars, plate_count, shield_state
 from ai_coc.parsers.world import current_world
 
 if TYPE_CHECKING:
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
 
 
 class PlateRunner(ScreenRunner):
-    """The two counters and the shield, on whatever village is already up."""
+    """The two counters, the shield and the day's stars, on whatever village is already up."""
 
     def counts(self) -> tuple[PlateCount, PlateCount]:
         """The builders' and the research slots' own digits, off one frame and no tap."""
@@ -46,11 +47,12 @@ class PlateRunner(ScreenRunner):
                 )
         return found[0], found[1]
 
-    def shield(self) -> ShieldState | None:
-        """Whether a shield is up, for the village on screen.
+    def shield_and_stars(self) -> tuple[ShieldState | None, int | None]:
+        """Whether a shield is up, and how many of the day's bonus stars are won, off one frame.
 
-        None on the builder base, which has no such bar: it is real-time
+        Both None on the builder base. It has no shield bar: it is real-time
         matchmaking against a live player, so a shield there would contradict
         the mode's own design.
         """
-        return shield_state(self._frame("shield"))
+        png = self._frame("shield")
+        return shield_state(png), daily_stars(png)
