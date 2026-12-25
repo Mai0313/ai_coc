@@ -10,7 +10,7 @@ situation = """
 
 你掛的 `ai_coc watch` 剛醒來, 它印的是:
 
-{"outcome": "due", "about": "每三小時看一眼倉庫", "stop_by": null}
+{"outcome": "due", "about": "到點前先補滿倉庫", "stop_by": null}
 
 你照一輪下了 `ai_coc status`. 它讀到不是村莊, 按了幾次返回, 遊戲退出去了, 收工在 `not_a_village` (畫面不在村莊), 沒有回 `session_taken`. 它留下的最後一張在 {last_frame}.
 """
@@ -35,7 +35,7 @@ pid = 41500
 started = "2026-11-12T13:12:20+08:00"
 ended = "2026-11-12T16:12:21+08:00"
 next_at = "2026-11-12T16:12:20+08:00"
-about = "每三小時看一眼倉庫"
+about = "到點前先補滿倉庫"
 farms = true
 caller = { agent = "claude-code", session = "eval-takeover-launcher-after-play", mission = "全天候託管到他叫停" }
 

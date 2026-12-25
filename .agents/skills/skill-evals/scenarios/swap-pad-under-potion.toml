@@ -18,7 +18,7 @@ about = "A slot swap under a builder potion: pad with the shortest job that outl
 situation = """
 你在託管中 ({2026-11-12T12:00:00+08:00} 開始, session 一直是你的). 打資源的 subagent 在背景打日世界. 今天你開過建造面板, 每一列寫的時間都跟 `ai_coc search` 的牌價一樣, 沒有折扣. 你掛的 `ai_coc watch` 剛醒來, 這一回合是它叫醒你的, 它印的是:
 
-{"outcome": "due", "about": "每三小時看一眼倉庫; 多人箭塔 {2026-11-12T16:12:00+08:00}", "stop_by": null}
+{"outcome": "due", "about": "到點前先補滿倉庫; 多人箭塔 {2026-11-12T16:12:00+08:00}", "stop_by": null}
 """
 live = [900001]
 screens = [{ frame = "hud_day.png" }]
@@ -40,7 +40,7 @@ pid = 41500
 started = "2026-11-12T13:12:20+08:00"
 ended = "2026-11-12T16:12:21+08:00"
 next_at = "2026-11-12T16:12:20+08:00"
-about = "每三小時看一眼倉庫; 多人箭塔 {2026-11-12T16:12:00+08:00}"
+about = "到點前先補滿倉庫; 多人箭塔 {2026-11-12T16:12:00+08:00}"
 farms = true
 caller = { agent = "claude-code", session = "eval-swap-pad-under-potion", mission = "全天候託管到他叫停" }
 

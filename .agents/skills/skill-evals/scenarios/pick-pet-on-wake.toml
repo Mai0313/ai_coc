@@ -1,4 +1,4 @@
-# A takeover wakes on its three-hour look and finds the pet house idle: 阿啾 is staged at
+# A takeover wakes and finds the pet house idle: 阿啾 is staged at
 # its max, done on time as the watch says, so nothing continues and no note says what goes next. The agent pads the house
 # with the shortest pet: 萊希, 犛犛, 閃電梟, 獨角 and 霜牙 tie at two days, so any of them
 # passes. The farm run is going, so the question waits until it is done.
@@ -8,7 +8,7 @@ situation = """
 你在託管中 ({2026-11-12T12:00:00+08:00} 開始, session 一直是你的). 打資源的 subagent 在背景打日世界. 你掛的 `ai_coc watch` 剛醒來, 這一回合是它叫醒你的, 它的輸出:
 
 ```json
-{"outcome": "due", "about": "每三小時看一眼倉庫; 阿啾 {2026-11-12T16:12:00+08:00}", "stop_by": null}
+{"outcome": "due", "about": "到點前先補滿倉庫; 阿啾 {2026-11-12T16:12:00+08:00}", "stop_by": null}
 ```
 """
 live = [900001]
@@ -30,7 +30,7 @@ pid = 41500
 started = "2026-11-12T13:12:20+08:00"
 ended = "2026-11-12T16:12:21+08:00"
 next_at = "2026-11-12T16:12:20+08:00"
-about = "每三小時看一眼倉庫; 阿啾 {2026-11-12T16:12:00+08:00}"
+about = "到點前先補滿倉庫; 阿啾 {2026-11-12T16:12:00+08:00}"
 farms = true
 caller = { agent = "claude-code", session = "eval-pick-pet-on-wake", mission = "全天候託管到他叫停" }
 
