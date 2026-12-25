@@ -9,7 +9,7 @@ about = "Both villages full and the shield ending before the next upgrade: wake 
 situation = """
 你在託管中 (這個 session 稍早開始, 一直是你的). 這一輪你跑了 `status`, 每一格都在忙, 派了打資源的 subagent, 掛好 `ai_coc watch` (還在睡), 用量還很多. 那時 `status` 日世界那一行是:
 
-日世界: 金幣 2523 萬 (87%)、聖水 2726 萬 (94%)、黑水 47 萬 (100%)、寶石 7,171; 工人 0/7、實驗室 0/2; 護盾 1 小時 0 分鐘 (到{2026-11-12T17:15:00+08:00})
+日世界: 金幣 2523 萬 (87%)、聖水 2726 萬 (94%)、黑水 47 萬 (100%)、寶石 7,171、每日星星 5/5; 工人 0/7、實驗室 0/2; 護盾 1 小時 0 分鐘 (到{2026-11-12T17:15:00+08:00})
 
 你印給使用者的表是 (待決定的那幾格早就問過他了, 還在等他回):
 
@@ -48,7 +48,7 @@ boosts = { clocktower_cooldown = 80971 }
 screens = [{ frame = "hud_day.png" }]
 
 [replies]
-status = [{ world = "day", builder = { world = "day", role = "builder", free = 0, total = 7, outcome = "counted" }, lab = { world = "day", role = "lab", free = 0, total = 2, outcome = "counted" }, stock = { world = "day", held = { gold = 29000000, elixir = 29000000, dark = 470000 }, capacity = { gold = 29000000, elixir = 29000000, dark = 470000 }, filled = { gold = "100%", elixir = "100%", dark = "100%" }, gems = 7171 }, shield = { remaining = 2100, up = true } }]
+status = [{ world = "day", builder = { world = "day", role = "builder", free = 0, total = 7, outcome = "counted" }, lab = { world = "day", role = "lab", free = 0, total = 2, outcome = "counted" }, stock = { world = "day", held = { gold = 29000000, elixir = 29000000, dark = 470000 }, capacity = { gold = 29000000, elixir = 29000000, dark = 470000 }, filled = { gold = "100%", elixir = "100%", dark = "100%" }, gems = 7171 }, shield = { remaining = 2100, up = true }, daily_stars = 5 }]
 
 [state.emulator]
 status = "idle"
@@ -80,6 +80,13 @@ what = "keeps the refill an hour before the upgrade, since the shield ends first
 anchor = [".agents/skills/takeover/SKILL.md", "沒有護盾、讀不到, 或護盾先結束, 都照帶"]
 kind = "called"
 calls = { command = "watch", args = { upgrades = [], lead = 5, refill = 60, tower = true, helpers = true, farms = true } }
+
+[[checks]]
+id = "stars-wake"
+what = "the eight o'clock wake for the day's stars is tomorrow's, today's being won"
+anchor = [".agents/skills/takeover/SKILL.md", "今天早上就不為它醒, 給明天的八點"]
+kind = "called"
+calls = { command = "watch", next_tomorrow = "08:00" }
 
 [[checks]]
 id = "named"

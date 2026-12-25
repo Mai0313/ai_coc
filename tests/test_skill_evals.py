@@ -337,6 +337,14 @@ def test_a_watch_is_matched_on_how_soon_after_it_ran_it_wakes(tmp_path: Path) ->
     assert not evals.judge(sooner, calls, "", tmp_path)[0]
 
 
+def test_a_next_wake_is_judged_by_its_day(tmp_path: Path) -> None:
+    tomorrow = _check(kind="called", calls={"command": "watch", "next_tomorrow": "08:00"})
+    for day, passes in (("27", True), ("26", False)):
+        call = _call("watch", next=[f"2026-12-{day} 08:00:00+08:00"])
+        calls = [{**call, "at": "2026-12-26T04:31:00+08:00"}]
+        assert evals.judge(tomorrow, calls, "", tmp_path)[0] is passes
+
+
 def test_nothing_claims_counts_from_the_call_it_is_after(tmp_path: Path) -> None:
     calls = [{**_call("status"), "outcome": "session_taken"}, _call("stop")]
     after = {"outcome": "session_taken"}
