@@ -3037,6 +3037,7 @@ def attack(
         plan=chosen.plan,
         settled=chosen.settled,
         fallbacks=chosen.fallbacks,
+        stars_reset=_stars_reset(datetime.now().astimezone()),
         screens=screens,
         screen_prefix=frames.directory.parent.name or "attack",
         should_stop=should_stop,

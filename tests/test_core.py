@@ -1743,7 +1743,7 @@ class NightAttackTests(unittest.TestCase):
         assert tapped.call_count == 0
 
     def test_the_menu_it_opens_tells_the_journal_when_the_stars_reset(self) -> None:
-        """The minute under way is added, so no wake lands before the reset, and one run says it once."""
+        """The minute under way is added, so no wake lands before the reset, and it is read once."""
         runner = self._runner()
         runner.world = "day"
         village = (FRAMES / "hud_day.png").read_bytes()
@@ -1754,13 +1754,19 @@ class NightAttackTests(unittest.TestCase):
             patch.object(AttackRunner, "_settle_ceilings"),
             patch.object(AttackRunner, "_visit_cart", return_value=village),
             patch.object(AdbController, "tap"),
+            patch.object(attack, "stars_reset_in", wraps=stars_reset_in) as read,
             self.assertLogs(attack.logger, "INFO") as said,
         ):
             before = datetime.now().astimezone()
             assert runner._open_attack_menu() == village
             assert runner._open_attack_menu() == village
+            assert read.call_count == 1
+            # Past, it is read again on the next menu.
+            runner.stars_reset = before
+            runner._note_stars_reset(menu)
+            assert read.call_count == 2
         told = [one.journal for one in said.records if hasattr(one, "journal")]
-        assert [type(one) for one in told] == [StarsReset]
+        assert [type(one) for one in told] == [StarsReset] * 2
         ahead = told[0].reset_at - before
         assert timedelta(hours=22, minutes=20) <= ahead < timedelta(hours=22, minutes=21)
 
