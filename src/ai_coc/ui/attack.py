@@ -571,9 +571,6 @@ BATTLE_TIMEOUT = 240
 # capture of a payout if a run is ever seen stuck on one.
 HOME_ATTEMPTS = 5
 HOME_RETRY_DELAY = 3
-# How far a new reading of the daily stars' reset has to move to be told again:
-# the countdown names minutes, so two readings of one reset differ by under one.
-STARS_RESET_SLACK = timedelta(minutes=2)
 # How the loading screen is waited out. Nothing on it answers a tap, and the
 # two outages measured ran 25 to 40 minutes with the game coming back on its
 # own; restarting it, or the emulator, shortened neither. So the wait is long,
@@ -1533,6 +1530,9 @@ class AttackRunner(ScreenRunner):
     # What a village plays where `ai` is not asked, cannot answer or fails: its
     # configured plan, or the shipped default of one configured for `ai`.
     fallbacks: dict[World, AttackPlan | NightPlan] = Field(default_factory=dict)
+    # The daily stars' next reset, the journal's or the one this run read. While
+    # it is ahead nothing reads it again: once a day is enough (the user, 2026-12-27).
+    stars_reset: datetime | None = None
     # External dataset folder for pre-drop battle PNGs and `worlds.tsv`; None disables it.
     screens: Path | None = None
     screen_prefix: str = ""
@@ -1627,8 +1627,6 @@ class AttackRunner(ScreenRunner):
     # outlasted `SERVER_POLLS`, one that came back after a wait, or a stop that
     # landed during it. None is the ordinary failure.
     _stuck: AttackOutcome | None = PrivateAttr(default=None)
-    # The daily stars' next reset as this run last told the journal.
-    _stars_reset: datetime | None = PrivateAttr(default=None)
     # Rounds this runner has lost to the emulator back to back, which is what
     # tells a blip from an emulator that has gone. Consecutive rather than
     # total, and kept here because one runner plays one series: the series is
@@ -2001,16 +1999,16 @@ class AttackRunner(ScreenRunner):
         """Put the daily bonus stars' next reset on the journal, where the menu names it.
 
         The countdown leaves its seconds out, so the minute under way is added:
-        whoever wakes at this must not find the old stars still standing. Once
-        a run, unless it has moved by more than that minute.
+        whoever wakes at this must not find the old stars still standing. Not
+        read at all while the reset already known is ahead.
         """
+        now = datetime.now().astimezone()
+        if self.stars_reset is not None and self.stars_reset > now:
+            return
         left = stars_reset_in(menu)
         if left is None:
             return
-        reset = datetime.now().astimezone() + timedelta(seconds=left + 60)
-        if self._stars_reset is not None and abs(reset - self._stars_reset) <= STARS_RESET_SLACK:
-            return
-        self._stars_reset = reset
+        reset = self.stars_reset = now + timedelta(seconds=left + 60)
         logger.info(
             "The daily stars reset at %s",
             f"{reset:%m-%d %H:%M:%S}",

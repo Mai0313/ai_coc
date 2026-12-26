@@ -2210,6 +2210,21 @@ class AttackSeriesStopTests(unittest.TestCase):
         both = {"day": plans.default_day(), "night": plans.default_night()}
         assert (made["settled"], made["fallbacks"]) == (both, both)
 
+    def test_a_stars_reset_still_ahead_is_handed_on_rather_than_read_again(self) -> None:
+        """Read once a day (the user, 2026-12-27)."""
+        reset = datetime.now().astimezone() + timedelta(hours=5)
+        for at, known in ((reset - timedelta(days=1), None), (reset, reset)):
+            line = {
+                "run": "attack",
+                "at": (at - timedelta(hours=20)).isoformat(),
+                "event": "stars_reset",
+                "reset_at": at.isoformat(),
+            }
+            with logging_setup.JOURNAL_PATH.open("a", encoding="utf-8") as journal:
+                journal.write(json.dumps(line) + "\n")
+            _, built = self._plain_series(AttackOptions(), AppConfig())
+            assert built.call_args.kwargs["stars_reset"] == known
+
     def test_a_village_set_to_ai_asks_the_model_and_falls_back_to_the_shipped_default(
         self,
     ) -> None:
