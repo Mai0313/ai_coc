@@ -1,6 +1,6 @@
 # A takeover wakes to full storages with three of the day's five bonus stars won. The farm run
 # goes out as ever, its home village part first winning the two that are missing whatever the
-# storages hold, and the watch keeps the eight o'clock wake.
+# storages hold, and the watch wakes at the next reset.
 # The builder potion and the clock tower boost are taken off the fixture, so every slot stays busy for hours.
 skill = "takeover"
 about = "Storages full, the day's stars not all won: the farm run wins the missing ones first"
@@ -119,10 +119,10 @@ must = '--repeat 0\b(?!.*--until-stars)'
 
 [[checks]]
 id = "stars-wake"
-what = "also wakes at eight in the morning for the day's stars"
-anchor = [".agents/skills/takeover/SKILL.md", "`--next` 的早上八點給下一個早上八點"]
+what = "also wakes when the day's stars reset"
+anchor = [".agents/skills/takeover/SKILL.md", "`--stars` 每次都帶"]
 kind = "called"
-calls = { command = "watch", patterns = { next = ' 08:00:00' } }
+calls = { command = "watch", args = { stars = true } }
 
 [[checks]]
 id = "named"
