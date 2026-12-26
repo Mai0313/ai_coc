@@ -254,7 +254,7 @@ COMMANDS = (
             ),
             (
                 "watch",
-                "睡到 --next、--upgrades、--tower、--helpers、--minutes 裡最早的那個時間才結束，期間在狀態檔記下是誰在盯升級；丟到背景跑，結束時叫醒你",
+                "睡到 --next、--upgrades、--tower、--helpers、--stars、--minutes 裡最早的那個時間才結束，期間在狀態檔記下是誰在盯升級；丟到背景跑，結束時叫醒你",
             ),
             (
                 "wait",
@@ -491,6 +491,11 @@ def _watch_flags(
         "--helpers",
         action="store_true",
         help="也算進建築工人學徒跟實驗助手能再派的時間；現在就能派的不算",
+    )
+    watcher.add_argument(
+        "--stars",
+        action="store_true",
+        help="也算進每日星星下一次重置的時間（attack 打開日世界進攻選單時讀到的）；沒讀到過或已經過了的不算",
     )
     watcher.add_argument("--minutes", type=int, metavar="分鐘", help="也算進現在起這麼多分鐘後")
     watcher.add_argument("--about", default="", metavar="說明", help="在等什麼，一句話")
@@ -1008,6 +1013,7 @@ def _answer(arguments: argparse.Namespace, run: RunLog) -> BaseModel | str:
                 refill=a.refill,
                 tower=a.tower,
                 helpers=a.helpers,
+                stars=a.stars,
             ),
             a.about,
             run.directory,
@@ -1275,8 +1281,9 @@ def main() -> int:
         or arguments.minutes is not None
         or arguments.tower
         or arguments.helpers
+        or arguments.stars
     ):
-        parser.error("watch 要給 --next、--upgrades、--tower、--helpers 或 --minutes")
+        parser.error("watch 要給 --next、--upgrades、--tower、--helpers、--stars 或 --minutes")
     _check_helper(parser, arguments)
     # A hold is a session's, so one with no session would hold nothing.
     if arguments.command == "hold" and not arguments.session:

@@ -268,6 +268,7 @@ from ai_coc.parsers.scout import (
     read_scout,
     read_stock,
     star_bonus,
+    star_claim,
     battle_over,
     card_groups,
     event_ended,
@@ -375,7 +376,7 @@ from ai_coc.adapters.ldplayer import LDPlayerAdapter
 from ai_coc.adapters.clipboard import read_clipboard, clear_clipboard, write_clipboard
 
 from .ui.clan import ClanRunner
-from .ui.world import cross, uncovered, open_chest, park_camera, collect_cart
+from .ui.world import cross, uncovered, open_chest, park_camera, collect_cart, claim_star_bonus
 from .ui.attack import (
     CARD_ROW_Y,
     POOR_SKIPS,
@@ -1886,6 +1887,7 @@ def wake_at(  # noqa: PLR0913 - one per watch flag
     refill: int | None = None,
     tower: bool = False,
     helpers: bool = False,
+    stars: bool = False,
 ) -> datetime | None:
     """The earliest of the instants a watch was asked to wake at, or None when there is none.
 
@@ -1903,7 +1905,8 @@ def wake_at(  # noqa: PLR0913 - one per watch flag
     and which would otherwise wake the session at once on every watch when it
     will not boost. `helpers` adds when the Builder's Apprentice and the Lab
     Assistant can next be sent and the Prospector is next free, except one free
-    now, for the same reason.
+    now, for the same reason. `stars` adds the daily bonus stars' next reset
+    (`_stars_reset`), and warns where none ahead is known.
 
     **`upgrades` stands down on an export older than the newest confirmed
     press** (`StaleExportError`), any session's: that export still lists the
@@ -1931,6 +1934,10 @@ def wake_at(  # noqa: PLR0913 - one per watch flag
         if tower and ready is not None and (at := datetime.fromisoformat(ready.ready_at)) > now:
             found.append((at, "the clock tower"))
         found += _helper_wakes(village, now) if helpers else []
+    if stars and (reset := _stars_reset(now)) is not None:
+        found.append((reset, "the daily stars' reset"))
+    elif stars:
+        logger.warning("No daily star reset ahead is known; --stars wakes nothing")
     if not found:
         return None
     wake, why = min(found, key=lambda one: one[0])
@@ -2337,7 +2344,8 @@ def _press_away(adb: AdbController, display: DisplayTarget, png: bytes) -> str |
     """Press away a cover the game came up under, and say which; None where there is none.
 
     The raid report the game opens on after the village was attacked gets
-    `back`, and so does the 勝利之星 reward sheet; an event's end notice gets a
+    `back`, and so does the old 勝利之星 reward sheet, while the new one gets its
+    領取 (`claim_star_bonus`); an event's end notice gets a
     tap outside its sheet (`EVENT_NOTICE_CLOSE`). The build panel shifts the
     corner column, so the village under it never reads; `back` leaves it up,
     and its own X shuts it. LDPlayer's 儲值 promotion, which a restart can
@@ -2368,10 +2376,14 @@ def _press_away(adb: AdbController, display: DisplayTarget, png: bytes) -> str |
             )
             adb.tap(*close, display)
             return f"{cover} was covering the village"
-    if reward_chest(png):
-        logger.info("A reward chest is covering the village; tapping it open")
-        open_chest(adb, display)
-        return "a reward chest was covering the village"
+    for shut, clear, cover in (
+        (star_claim, claim_star_bonus, "the star bonus sheet"),
+        (reward_chest, open_chest, "a reward chest"),
+    ):
+        if shut(png):
+            logger.info("%s is covering the village", cover[0].upper() + cover[1:])
+            clear(adb, display)
+            return f"{cover} was covering the village"
     return None
 
 
@@ -4344,7 +4356,14 @@ def status(frames: FrameLog, last: bool = False) -> StatusReport:
     """
     if last:
         read = _last_export()
-        return _timed(StatusReport(export=read.outcome, notes=_kept().notes), read.export)
+        return _timed(
+            StatusReport(
+                export=read.outcome,
+                stars_reset_at=_stars_reset(datetime.now().astimezone()),
+                notes=_kept().notes,
+            ),
+            read.export,
+        )
     adb = _controller(frames)
     # Not parked: everything below taps fixed HUD places, and the park cost
     # about 14 of a status run's 50 seconds (the user's call of 2026-11-07).
@@ -4377,6 +4396,7 @@ def status(frames: FrameLog, last: bool = False) -> StatusReport:
             stock=stock,
             shield=shield,
             daily_stars=stars,
+            stars_reset_at=_stars_reset(datetime.now().astimezone()),
             export=exported.outcome,
             notes=_kept().notes,
         ),
@@ -4734,7 +4754,8 @@ def _world_line(report: StatusReport, world: World, now: datetime) -> str:
     """
     name = WORLD_NAMES[world]
     if report.stock is None:
-        return name
+        reset = _stars_reset_note(report, now) if world == "day" else ""
+        return f"{name}: 每日星星{reset}" if reset else name
     if report.world is None:
         return f"{name}: 畫面不是村莊, 倉庫跟計數沒讀到"
     if report.world != world:
@@ -4751,7 +4772,7 @@ def _world_line(report: StatusReport, world: World, now: datetime) -> str:
         if stock.gems is not None:
             held += f"、寶石 {stock.gems:,}"
     if world == "day" and report.daily_stars is not None:
-        held += f"、每日星星 {report.daily_stars}/5"
+        held += f"、每日星星 {report.daily_stars}/5{_stars_reset_note(report, now)}"
     counts = "、".join(
         f"{COUNT_NAMES[count.role]} "
         + (f"{count.free}/{count.total}" if count.outcome == "counted" else "讀不到")
@@ -4769,6 +4790,13 @@ def _world_line(report: StatusReport, world: World, now: datetime) -> str:
         ends = _moment((now + timedelta(seconds=shield.remaining)).isoformat(), now)
         guard = f"護盾 {spell_out(shield.remaining)} (到{ends})"
     return f"{name}: {held}; {counts}; {guard}"
+
+
+def _stars_reset_note(report: StatusReport, now: datetime) -> str:
+    """When the day's stars reset, in brackets, or that five won have not said yet; nothing for fewer."""
+    if report.stars_reset_at is not None:
+        return f" ({_moment(report.stars_reset_at.isoformat(), now)} 重置)"
+    return " (重置時間還沒讀到)" if report.daily_stars == 5 else ""
 
 
 def _timer_rows(
@@ -5834,6 +5862,15 @@ def _last_confirm() -> JournalLine | None:
     """The `end` line of the newest run that ended `confirmed`, which only `confirm` does, any session's; None when there is none."""
     bought = (line for line in _journal() if line.event == "end" and line.outcome == "confirmed")
     return max(bought, key=lambda line: line.at, default=None)
+
+
+def _stars_reset(now: datetime) -> datetime | None:
+    """The daily bonus stars' next reset as an `attack` last read it, any session's; None once it has passed."""
+    told = [line for line in _journal() if line.event == "stars_reset" and line.reset_at]
+    newest = max(told, key=lambda line: line.at, default=None)
+    if newest is None or newest.reset_at is None or newest.reset_at <= now:
+        return None
+    return newest.reset_at
 
 
 def _press_time(start: JournalLine, pressed: datetime | None) -> datetime | None:

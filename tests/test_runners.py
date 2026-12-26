@@ -211,6 +211,7 @@ class HomeCoverTests(unittest.TestCase):
             patch.object(shared, "build_panel_open", return_value=False),
             patch.object(shared, "topup_ad", return_value=False),
             patch.object(shared, "reward_chest", return_value=0),
+            patch.object(shared, "star_claim", return_value=False),
             patch.object(shared, "home_search", return_value=False),
             patch.object(shared, "current_world", return_value="day"),
             patch.object(shared, "read_stock", return_value=STOCK),
@@ -232,6 +233,7 @@ class HomeCoverTests(unittest.TestCase):
             patch.object(shared, "build_panel_open", side_effect=[True, False, False]),
             patch.object(shared, "topup_ad", return_value=False),
             patch.object(shared, "reward_chest", return_value=0),
+            patch.object(shared, "star_claim", return_value=False),
             patch.object(shared, "home_search", return_value=False),
             patch.object(shared, "current_world", return_value="day"),
             patch.object(shared, "read_stock", return_value=STOCK),
@@ -255,6 +257,7 @@ class HomeCoverTests(unittest.TestCase):
             patch.object(shared, "topup_ad", side_effect=[True, False, False]),
             patch.object(shared, "build_panel_open", return_value=False),
             patch.object(shared, "reward_chest", return_value=0),
+            patch.object(shared, "star_claim", return_value=False),
             patch.object(shared, "home_search", return_value=False),
             patch.object(shared, "current_world", return_value="day"),
             patch.object(shared, "read_stock", return_value=STOCK),
@@ -278,6 +281,7 @@ class HomeCoverTests(unittest.TestCase):
             patch.object(shared, "build_panel_open", return_value=False),
             patch.object(shared, "topup_ad", return_value=False),
             patch.object(shared, "reward_chest", side_effect=[4, 0, 0]),
+            patch.object(shared, "star_claim", return_value=False),
             patch.object(shared, "home_search", return_value=False),
             patch.object(shared, "open_chest") as opened,
             patch.object(shared, "current_world", return_value="day"),
@@ -288,6 +292,16 @@ class HomeCoverTests(unittest.TestCase):
             assert runner._home() == STOCK
         opened.assert_called_once()
         backed.assert_not_called()
+
+    def test_the_star_bonus_sheet_over_the_village_is_claimed(self) -> None:
+        runner = self._runner()
+        sheet = (FRAMES / "star_claim.png").read_bytes()
+        with (
+            patch.object(shared.time, "sleep"),
+            patch.object(shared, "claim_star_bonus") as claimed,
+        ):
+            assert runner._cleared(sheet)
+        claimed.assert_called_once_with(runner.adb, runner.display)
 
     def test_the_first_village_a_loop_sees_settles_the_scale_and_the_position(self) -> None:
         """Two separate things, and the second one was missing.
@@ -308,6 +322,7 @@ class HomeCoverTests(unittest.TestCase):
             patch.object(shared, "build_panel_open", return_value=False),
             patch.object(shared, "topup_ad", return_value=False),
             patch.object(shared, "reward_chest", return_value=0),
+            patch.object(shared, "star_claim", return_value=False),
             patch.object(shared, "home_search", return_value=False),
             patch.object(shared, "current_world", return_value="day"),
             patch.object(shared, "read_stock", return_value=STOCK),
@@ -610,6 +625,7 @@ class OpenAttackMenuTests(unittest.TestCase):
             patch.object(runner, "_leave_result") as left,
             patch.object(runner, "_tap") as tapped,
             patch.object(attack, "attack_menu_open", return_value=screens.get("day_menu", True)),
+            patch.object(runner, "_note_stars_reset"),
             patch.object(
                 attack, "night_attack_menu", return_value=screens.get("night_menu", True)
             ),
@@ -1163,6 +1179,7 @@ class NightCartTests(unittest.TestCase):
             patch.object(attack, "collect_cart") as trip,
             patch.object(runner, "_tap"),
             patch.object(attack, "night_attack_menu", return_value=True),
+            patch.object(runner, "_note_stars_reset"),
         ):
             assert runner._open_attack_menu() == b"home"
         trip.assert_not_called()

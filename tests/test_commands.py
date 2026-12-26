@@ -852,10 +852,22 @@ class StatusTextTests(unittest.TestCase):
     def test_the_home_villages_line_carries_the_days_stars_only_where_they_read(self) -> None:
         held = VillageStock(gold=10_000, elixir=0, dark=0)
         stock = StockReport(world="day", held=held, gems=5708)
-        for stars, said in ((0, "、每日星星 0/5; "), (3, "、每日星星 3/5; "), (None, "; ")):
-            line = commands.status_text(self._report(stock=stock, daily_stars=stars), NOW)
+        reset = NOW + timedelta(hours=1)
+        told = f"、每日星星 5/5 (今天 {reset:%H:%M} 重置); "
+        for stars, at, said in (
+            (0, None, "、每日星星 0/5; "),
+            (3, None, "、每日星星 3/5; "),
+            (5, None, "、每日星星 5/5 (重置時間還沒讀到); "),
+            (5, reset, told),
+            (None, reset, "; "),
+        ):
+            line = commands.status_text(
+                self._report(stock=stock, daily_stars=stars, stars_reset_at=at), NOW
+            )
             whole = f"日世界: 金幣 1 萬、聖水 0 萬、黑水 0 萬、寶石 5,708{said}工人 0/7"
             assert whole in line, stars
+        saved = commands.status_text(self._report(stock=None, stars_reset_at=reset), NOW)
+        assert f"日世界: 每日星星 (今天 {reset:%H:%M} 重置)" in saved
 
     def test_each_row_is_the_slot_and_the_levels_with_no_verdict(self) -> None:
         """What follows a row is the agent's call, so the table prints only what it rests on."""
@@ -3132,6 +3144,7 @@ class SettleGameTests(unittest.TestCase):
         with (
             patch.object(commands, "welcome_back", return_value=False),
             patch.object(commands, "star_bonus", return_value=False),
+            patch.object(commands, "star_claim", return_value=False),
             patch.object(commands, "event_ended", return_value=False),
             patch.object(commands, "topup_ad", return_value=False),
             patch.object(commands, "build_panel_open", return_value=False),
@@ -3168,6 +3181,7 @@ class SettleGameTests(unittest.TestCase):
                 commands, "welcome_back", side_effect=screens.get("welcome") or [False] * 9
             ),
             patch.object(commands, "star_bonus", side_effect=screens.get("star") or [False] * 9),
+            patch.object(commands, "star_claim", return_value=False),
             patch.object(commands, "event_ended", side_effect=screens.get("event") or [False] * 9),
             patch.object(
                 commands, "build_panel_open", side_effect=screens.get("panel") or [False] * 9
@@ -3239,6 +3253,15 @@ class SettleGameTests(unittest.TestCase):
         adb, display = self._settle([None, "day"], star=[True])
         assert display == DISPLAY
         adb.back.assert_called_once_with(DISPLAY)
+
+    def test_the_star_bonus_sheet_in_its_new_look_is_claimed(self) -> None:
+        """A wait for the village sat 32 s beneath it on 2026-12-27."""
+        adb = MagicMock()
+        with patch.object(commands, "claim_star_bonus") as claimed:
+            said = commands._press_away(adb, DISPLAY, (FRAMES / "star_claim.png").read_bytes())
+        assert said == "the star bonus sheet was covering the village"
+        claimed.assert_called_once_with(adb, DISPLAY)
+        adb.back.assert_not_called()
 
     def test_an_events_end_notice_is_pressed_away_rather_than_waited_under(self) -> None:
         """活動已結束 comes once per event, over whichever village the game is on (#493)."""
@@ -3941,6 +3964,29 @@ class WatchTests(unittest.TestCase):
         # A press leaves the clock tower as it was, and `--minutes` reads no export.
         assert commands.wake_at([], tower=True, minutes=30) is not None
         assert commands.wake_at([], minutes=30) is not None
+
+    def test_the_stars_reset_wakes_it_only_while_the_newest_reading_is_ahead(self) -> None:
+        now = datetime.now().astimezone()
+
+        def told(at: float, reset: float) -> None:
+            line = {
+                "run": "attack",
+                "at": (now + timedelta(minutes=at)).isoformat(),
+                "event": "stars_reset",
+                "reset_at": (now + timedelta(minutes=reset)).isoformat(),
+            }
+            with logging_setup.JOURNAL_PATH.open("a", encoding="utf-8") as journal:
+                journal.write(json.dumps(line) + "\n")
+
+        with self.assertLogs(commands.logger, "WARNING"):
+            assert commands.wake_at([], stars=True) is None
+        told(-2000, -500)
+        # One that has passed neither wakes it now nor for ever.
+        assert commands.wake_at([], stars=True) is None
+        told(-20, 90)
+        assert commands.wake_at([], stars=True) == now + timedelta(minutes=90)
+        assert commands.wake_at([], stars=True, minutes=30) < now + timedelta(minutes=31)
+        assert commands.wake_at([]) is None
 
     def test_nothing_to_wait_for_answers_at_once_and_leaves_a_live_watch_alone(self) -> None:
         commands._write_watch(self._theirs())

@@ -27,6 +27,7 @@ from ai_coc.parsers.scout import (
     in_battle,
     read_gems,
     read_stock,
+    star_claim,
     home_search,
     open_tooltip,
     session_taken,
@@ -38,7 +39,7 @@ from ai_coc.parsers.scout import (
 from ai_coc.parsers.world import current_world
 from ai_coc.parsers.building import game_dialog
 
-from .world import game_left, open_chest, park_camera
+from .world import game_left, open_chest, park_camera, claim_star_bonus
 
 logger = logging.getLogger(__name__)
 
@@ -462,6 +463,8 @@ class GameRunner(ScreenRunner):
         elif reward_chest(png):
             logger.info("A reward chest is over the village; tapping it open")
             open_chest(self.adb, self.display)
+        elif star_claim(png):
+            claim_star_bonus(self.adb, self.display)
         elif home_search(png):
             logger.info("The game is on the search screen; pressing its 回營")
             self._tap(SEARCH_HOME)

@@ -42,6 +42,7 @@ from ai_coc.models import (
     CartReport,
     GameEntity,
     SheetOffer,
+    StarsReset,
     AdbEndpoint,
     RunnerState,
     ScreenPoint,
@@ -125,6 +126,7 @@ from ai_coc.adapters.adb import (
 )
 from ai_coc.parsers.clan import panel_top, donatable_cards, reinforce_button
 from ai_coc.parsers.home import (
+    RESET_BOX,
     chest_skip,
     boat_marker,
     cart_marker,
@@ -133,6 +135,7 @@ from ai_coc.parsers.home import (
     reward_chest,
     shield_state,
     free_builders,
+    stars_reset_in,
     collect_bubbles,
     build_panel_open,
     clock_tower_marker,
@@ -142,6 +145,7 @@ from ai_coc.parsers.frame import open_frame
 from ai_coc.parsers.scout import (
     SPEED_BOX,
     CART_PLANK,
+    STAR_CLAIM,
     SEARCH_HOME,
     SPEED_GREEN,
     TOPUP_CLOSE,
@@ -163,6 +167,7 @@ from ai_coc.parsers.scout import (
     read_scout,
     read_stock,
     star_bonus,
+    star_claim,
     battle_over,
     card_groups,
     event_ended,
@@ -174,6 +179,7 @@ from ai_coc.parsers.scout import (
     battle_speed,
     battle_stars,
     card_drained,
+    chest_reward,
     freeze_cards,
     open_tooltip,
     ore_capacity,
@@ -1736,6 +1742,28 @@ class NightAttackTests(unittest.TestCase):
         # And never at 攻擊, which is what was being spent behind the popup.
         assert tapped.call_count == 0
 
+    def test_the_menu_it_opens_tells_the_journal_when_the_stars_reset(self) -> None:
+        """The minute under way is added, so no wake lands before the reset, and one run says it once."""
+        runner = self._runner()
+        runner.world = "day"
+        village = (FRAMES / "hud_day.png").read_bytes()
+        menu = (FRAMES / "attack_menu_stars_reset.png").read_bytes()
+        with (
+            patch.object(attack.time, "sleep"),
+            patch.object(runner, "_frame", side_effect=[village, menu] * 2),
+            patch.object(AttackRunner, "_settle_ceilings"),
+            patch.object(AttackRunner, "_visit_cart", return_value=village),
+            patch.object(AdbController, "tap"),
+            self.assertLogs(attack.logger, "INFO") as said,
+        ):
+            before = datetime.now().astimezone()
+            assert runner._open_attack_menu() == village
+            assert runner._open_attack_menu() == village
+        told = [one.journal for one in said.records if hasattr(one, "journal")]
+        assert [type(one) for one in told] == [StarsReset]
+        ahead = told[0].reset_at - before
+        assert timedelta(hours=22, minutes=20) <= ahead < timedelta(hours=22, minutes=21)
+
     def test_a_repainted_card_row_ends_the_stage(self) -> None:
         """A stage can end without a result screen, and waiting for one cost a whole second stage.
 
@@ -2320,6 +2348,7 @@ class CrossingTests(unittest.TestCase):
             patch.object(world_ui, "pinch_zoomed", return_value=True),
             patch.object(world_ui, "build_panel_open", return_value=False),
             patch.object(world_ui, "reward_chest", return_value=0),
+            patch.object(world_ui, "star_claim", return_value=False),
             patch.object(world_ui, "home_search", return_value=False),
             patch.object(world_ui, "boat_marker", side_effect=self.markers) as self.looked,
         ):
@@ -2571,6 +2600,52 @@ class CrossingTests(unittest.TestCase):
         assert here == "day"
         assert adb.back.call_count == 1
 
+    def test_the_star_bonus_is_claimed_and_its_box_opened_past_the_village_between(self) -> None:
+        """The village read for a moment before the box, and the storages were tapped into it on 2026-12-27."""
+        adb = MagicMock()
+        adb.screenshot.side_effect = [
+            (FRAMES / name).read_bytes()
+            for name in (
+                "star_claim.png",
+                "hud_day.png",
+                "reward_chest_pins_tapped.png",
+                "reward_chest_pins_tapped.png",
+                "reward_chest_pins_prize.png",
+                "reward_chest_pins_prize.png",
+                "hud_day.png",
+                "hud_day.png",
+            )
+        ]
+        with patch.object(world_ui.time, "sleep"):
+            here = world_ui.uncovered(adb, DisplayTarget(logical_id="1", physical_id="2"))
+        assert here == "day"
+        adb.back.assert_not_called()
+        taps = [c.args[:2] for c in adb.tap.call_args_list]
+        assert taps == [STAR_CLAIM, world_ui.CHEST_SPOT, (784, 770)]
+
+    def test_a_star_bonus_with_no_box_after_it_is_let_go(self) -> None:
+        adb = MagicMock()
+        adb.screenshot.return_value = (FRAMES / "hud_day.png").read_bytes()
+        with patch.object(world_ui.time, "sleep"):
+            world_ui.claim_star_bonus(adb, DisplayTarget(logical_id="1", physical_id="2"))
+        assert adb.tap.call_count == 1
+        assert adb.screenshot.call_count == world_ui.BONUS_BOX_LOOKS
+
+    def test_a_chest_straight_after_a_reward_goes_back_to_the_caller(self) -> None:
+        """The star bonus's box stood up so on 2026-12-27, and ten looks passed it by."""
+        adb = MagicMock()
+        adb.screenshot.side_effect = [
+            (FRAMES / name).read_bytes()
+            for name in (
+                "reward_chest_prize.png",
+                "reward_chest_prize.png",
+                "reward_chest_pins_tapped.png",
+            )
+        ]
+        with patch.object(world_ui.time, "sleep"):
+            world_ui.open_chest(adb, DisplayTarget(logical_id="1", physical_id="2"))
+        assert [c.args[:2] for c in adb.tap.call_args_list] == [(812, 813)]
+
     def test_an_events_end_notice_is_tapped_away_at_either_height(self) -> None:
         """Its 確認 sits where 回營 does, and a result screen is never pressed at (#493).
 
@@ -2623,8 +2698,7 @@ class CrossingTests(unittest.TestCase):
         taps = [c.args[:2] for c in adb.tap.call_args_list]
         assert taps == [world_ui.CHEST_SPOT, world_ui.CHEST_SPOT, (812, 813)]
 
-    def test_a_chest_of_another_tool_is_tapped_until_the_screen_changes(self) -> None:
-        """An event's chest holds rolling pins, which no hammer reader counts."""
+    def test_a_chest_of_rolling_pins_is_tapped_until_the_screen_changes(self) -> None:
         adb = MagicMock()
         adb.screenshot.side_effect = [
             (FRAMES / name).read_bytes()
@@ -3345,12 +3419,7 @@ class ScoutTests(unittest.TestCase):
         ):
             assert battle_stars((FRAMES / f"{name}.png").read_bytes()) == stars, name
         # Each of these passes `battle_over`, and none is a result screen.
-        for name in (
-            "helper_dialog",
-            "prospector_convert_dialog",
-            "reward_chest_pins_prize",
-            "night_menu_finishing",
-        ):
+        for name in ("helper_dialog", "prospector_convert_dialog", "night_menu_finishing"):
             png = (FRAMES / f"{name}.png").read_bytes()
             assert battle_over(png), name
             assert battle_stars(png) is None, name
@@ -3458,6 +3527,29 @@ class ScoutTests(unittest.TestCase):
         for path in FRAMES.glob("*.png"):
             if path.name != "star_bonus.png":
                 assert not star_bonus(path.read_bytes()), path.name
+
+    def test_the_star_bonus_sheet_with_its_claim_button_reads_and_nothing_else_does(self) -> None:
+        for path in sorted(FRAMES.glob("*.png")):
+            try:
+                found = star_claim(path.read_bytes())
+            except ValueError:
+                continue  # a fixture masked to another size, not a screen
+            assert found == (path.name == "star_claim.png"), path.name
+
+    def test_a_chests_reward_is_not_a_result_screen(self) -> None:
+        """Its 繼續 sits where 回營 does."""
+        rewards = {
+            "reward_chest_prize.png",
+            "reward_chest_pins_prize.png",
+            "reward_chest_pins_prize_skip.png",
+        }
+        for path in sorted(FRAMES.glob("*.png")):
+            try:
+                found = chest_reward(path.read_bytes())
+            except ValueError:
+                continue  # a fixture masked to another size, not a screen
+            assert found == (path.name in rewards), path.name
+            assert not (found and battle_over(path.read_bytes())), path.name
 
     def test_an_events_end_notice_is_not_a_result_screen(self) -> None:
         """活動已結束, whose one green 確認 sits where 回營 does.
@@ -8630,7 +8722,14 @@ class HomeTests(unittest.TestCase):
     def setUp(self) -> None:
         # The frames here are stand-ins, so the covers `_home` checks that no
         # case below is about read as absent; the cases about them patch them.
-        for name in ("build_panel_open", "in_battle", "reward_chest", "topup_ad", "home_search"):
+        for name in (
+            "build_panel_open",
+            "in_battle",
+            "reward_chest",
+            "star_claim",
+            "topup_ad",
+            "home_search",
+        ):
             patcher = patch.object(shared, name, return_value=False)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -9216,6 +9315,52 @@ class HomeHudTests(unittest.TestCase):
         assert self._stars(row) is None
 
 
+class StarsResetTests(unittest.TestCase):
+    """下次獎勵倒計時 on the home village's attack menu, there only once all five stars are won."""
+
+    MENU = FRAMES / "attack_menu_stars_reset.png"
+
+    def _menu(self, *patches: tuple[Image.Image, tuple[int, int]]) -> int | None:
+        menu = Image.open(self.MENU).convert("RGB")
+        for patched, at in patches:
+            menu.paste(patched, at)
+        out = io.BytesIO()
+        menu.save(out, format="PNG")
+        return stars_reset_in(out.getvalue())
+
+    def test_every_recorded_countdown_reads(self) -> None:
+        """Each file is the menu's own row, named for what it says."""
+        rows = sorted((FRAMES / "stars_reset").glob("*.png"))
+        assert set("0123456789") == set("".join(path.stem for path in rows)) - {"h", "m"}
+        for path in rows:
+            hours, minutes = path.stem.rstrip("m").split("h")
+            row = Image.open(path).convert("RGB")
+            assert self._menu((row, RESET_BOX[:2])) == int(hours) * 3600 + int(minutes) * 60, path
+
+    def test_under_an_hour_it_reads_the_minutes(self) -> None:
+        """Not recorded: 22小時 taken off 22小時 19分鐘, as the units' ladder writes it."""
+        left, top, right, bottom = RESET_BOX
+        menu = Image.open(self.MENU).convert("RGB")
+        minutes = menu.crop((left + 70, top, right, bottom))
+        blank = Image.new("RGB", (right - left, bottom - top), (70, 45, 38))
+        blank.paste(minutes, (3, 0))
+        assert self._menu((blank, (left, top))) == 19 * 60
+
+    def test_a_countdown_with_something_over_it_is_not_guessed(self) -> None:
+        left, top = RESET_BOX[:2]
+        assert (
+            self._menu((Image.new("RGB", (8, 6), (255, 255, 255)), (left + 80, top + 8))) is None
+        )
+
+    def test_no_other_frame_reads_as_one(self) -> None:
+        for path in sorted(FRAMES.glob("*.png")):
+            try:
+                found = stars_reset_in(path.read_bytes())
+            except ValueError:
+                continue  # a fixture masked to another size, not a screen
+            assert (found is not None) == (path == self.MENU), path.name
+
+
 class BuildingUpgradeTests(unittest.TestCase):
     """Menus for the buildings that are not walls."""
 
@@ -9651,16 +9796,16 @@ class RewardChestTests(unittest.TestCase):
         for name, left in (
             ("reward_chest_four.png", 4),
             ("reward_chest_one.png", 1),
-            ("reward_chest_prize.png", 0),
+            ("reward_chest_prize.png", 1),
         ):
             assert reward_chest((FRAMES / name).read_bytes()) == left, name
 
-    def test_an_untouched_chest_of_another_tool_is_read_by_its_skip_button(self) -> None:
-        """The first tap takes 跳過 away, a reward brings it back, and the rolling pins are no hammers."""
+    def test_the_unused_rolling_pins_are_counted_and_a_reward_is_one(self) -> None:
+        """跳過 came 30 s late over the star bonus's box, so the pins do not wait for it."""
         for name, left in (
-            ("reward_chest_pins.png", 1),
-            ("reward_chest_pins_tapped.png", 0),
-            ("reward_chest_pins_prize.png", 0),
+            ("reward_chest_pins.png", 4),
+            ("reward_chest_pins_tapped.png", 3),
+            ("reward_chest_pins_prize.png", 1),
             ("reward_chest_pins_prize_skip.png", 1),
         ):
             assert reward_chest((FRAMES / name).read_bytes()) == left, name
@@ -9700,7 +9845,10 @@ class RewardChestTests(unittest.TestCase):
         chests = {
             "reward_chest_four.png",
             "reward_chest_one.png",
+            "reward_chest_prize.png",
             "reward_chest_pins.png",
+            "reward_chest_pins_tapped.png",
+            "reward_chest_pins_prize.png",
             "reward_chest_pins_prize_skip.png",
         }
         for path in sorted(FRAMES.glob("*.png")):
