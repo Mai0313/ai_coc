@@ -14,6 +14,7 @@ import time
 from typing import TYPE_CHECKING
 import logging
 from pathlib import Path
+from datetime import datetime, timedelta
 import itertools
 from contextlib import suppress
 from collections import Counter
@@ -37,6 +38,7 @@ from ai_coc.models import (
     AttackStep,
     CartReport,
     ScreenKept,
+    StarsReset,
     PlannedDrop,
     ScreenPoint,
     AttackReport,
@@ -54,7 +56,7 @@ from ai_coc.constants import COC_PACKAGE
 from ai_coc.ui.runner import ScreenRunner, SessionTakenError, relogin, refuse_taken
 from ai_coc.adapters.ai import GeminiClient
 from ai_coc.adapters.adb import TAP_GAP, ZOOM_PINCHES
-from ai_coc.parsers.home import plate_count
+from ai_coc.parsers.home import plate_count, stars_reset_in
 from ai_coc.parsers.field import view_shift
 from ai_coc.parsers.scout import (
     PANEL_DRAWN_BRIGHTNESS,
@@ -569,6 +571,9 @@ BATTLE_TIMEOUT = 240
 # capture of a payout if a run is ever seen stuck on one.
 HOME_ATTEMPTS = 5
 HOME_RETRY_DELAY = 3
+# How far a new reading of the daily stars' reset has to move to be told again:
+# the countdown names minutes, so two readings of one reset differ by under one.
+STARS_RESET_SLACK = timedelta(minutes=2)
 # How the loading screen is waited out. Nothing on it answers a tap, and the
 # two outages measured ran 25 to 40 minutes with the game coming back on its
 # own; restarting it, or the emulator, shortened neither. So the wait is long,
@@ -1622,6 +1627,8 @@ class AttackRunner(ScreenRunner):
     # outlasted `SERVER_POLLS`, one that came back after a wait, or a stop that
     # landed during it. None is the ordinary failure.
     _stuck: AttackOutcome | None = PrivateAttr(default=None)
+    # The daily stars' next reset as this run last told the journal.
+    _stars_reset: datetime | None = PrivateAttr(default=None)
     # Rounds this runner has lost to the emulator back to back, which is what
     # tells a blip from an emulator that has gone. Consecutive rather than
     # total, and kept here because one runner plays one series: the series is
@@ -1979,7 +1986,9 @@ class AttackRunner(ScreenRunner):
             self._tap(HOME_ATTACK)
             time.sleep(2)
             opened = attack_menu_open if here == "day" else night_attack_menu
-            if opened(self._frame("attack-menu")):
+            menu = self._frame("attack-menu")
+            if opened(menu):
+                self._note_stars_reset(menu)
                 return home
             # Never `back` here: on a clear village that is 確定退出遊戲嗎, one
             # tap away from closing the game. A building panel left open does
@@ -1987,6 +1996,26 @@ class AttackRunner(ScreenRunner):
             # only needs the panel to swallow one press and then retries.
             time.sleep(HOME_RETRY_DELAY)
         return None
+
+    def _note_stars_reset(self, menu: bytes) -> None:
+        """Put the daily bonus stars' next reset on the journal, where the menu names it.
+
+        The countdown leaves its seconds out, so the minute under way is added:
+        whoever wakes at this must not find the old stars still standing. Once
+        a run, unless it has moved by more than that minute.
+        """
+        left = stars_reset_in(menu)
+        if left is None:
+            return
+        reset = datetime.now().astimezone() + timedelta(seconds=left + 60)
+        if self._stars_reset is not None and abs(reset - self._stars_reset) <= STARS_RESET_SLACK:
+            return
+        self._stars_reset = reset
+        logger.info(
+            "The daily stars reset at %s",
+            f"{reset:%m-%d %H:%M:%S}",
+            extra={"journal": StarsReset(reset_at=reset)},
+        )
 
     def _elsewhere(self, here: World) -> bool:
         """Whether the village on screen is not this series', taking it for one when none was named."""

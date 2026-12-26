@@ -47,11 +47,13 @@ from ai_coc.parsers.home import (
 )
 from ai_coc.parsers.field import view_shift, pinch_zoomed, screen_changed
 from ai_coc.parsers.scout import (
+    STAR_CLAIM,
     SEARCH_HOME,
     TOPUP_CLOSE,
     EVENT_NOTICE_CLOSE,
     topup_ad,
     in_battle,
+    star_claim,
     battle_over,
     card_groups,
     event_ended,
@@ -474,6 +476,9 @@ CHEST_OPENING = 2.5
 CHEST_CONTINUE_BOX = (640, 715, 950, 870)
 # Looks, a reward pressed or a frame waited on each, before the village has to read.
 CHEST_REWARD_LOOKS = 10
+# Looks for the star bonus's box after its sheet goes, `UNCOVER_SETTLE` apart: on
+# 2026-12-27 the village read 2 s after the press and the box stood by 4 s.
+BONUS_BOX_LOOKS = 6
 
 
 # The loot cart, moored on the grass beside the builder base's own boat and so
@@ -706,7 +711,28 @@ def open_chest(adb: AdbController, display: DisplayTarget) -> None:
             adb.tap(*button, display)
         elif current_world(png) is not None:
             return
+        # The star bonus's box can stand up straight after a chest's reward.
+        elif reward_chest(png):
+            logger.info("Another reward chest came up after this one")
+            return
         time.sleep(UNCOVER_SETTLE)
+
+
+def claim_star_bonus(adb: AdbController, display: DisplayTarget) -> None:
+    """Press 領取 on the star bonus sheet (`star_claim`) and open the box it hands out.
+
+    The village reads again before the box comes up over it, so the box is
+    waited for whatever reads meanwhile: a caller handed that village taps into
+    the box instead.
+    """
+    logger.info("The star bonus sheet is over the village; pressing its 領取")
+    adb.tap(*STAR_CLAIM, display)
+    for _ in range(BONUS_BOX_LOOKS):
+        time.sleep(UNCOVER_SETTLE)
+        if reward_chest(adb.screenshot(display, "bonus-box")):
+            open_chest(adb, display)
+            return
+    logger.info("No box came up after the star bonus")
 
 
 def _reward_button(png: bytes) -> tuple[int, int] | None:
@@ -819,6 +845,8 @@ def _press_cover(adb: AdbController, display: DisplayTarget, png: bytes) -> None
     elif home_search(png):
         logger.info("The game is on the search screen; pressing its 回營")
         adb.tap(*SEARCH_HOME, display)
+    elif star_claim(png):
+        claim_star_bonus(adb, display)
     elif event_ended(png):
         logger.info("An event's end notice is over the village; tapping outside it")
         adb.tap(*EVENT_NOTICE_CLOSE, display)

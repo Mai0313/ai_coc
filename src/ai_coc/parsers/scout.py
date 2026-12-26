@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 import logging
 
-from PIL import Image
+from PIL import Image, ImageStat
 
 from ai_coc.models import OreStock, LootOffer, ScoutView, VillageStock
 from ai_coc.parsers.frame import open_frame
@@ -974,6 +974,51 @@ SHIELD_RIBBON_PURPLE = 0.6
 # and 0.598 on the 更多設定 page, which has no such button.
 STAR_PANEL_BOX = (230, 290, 1370, 640)
 STAR_PANEL_BLUE = 0.4
+# The same sheet as the game draws it since 2026-12: brown, its button a 領取
+# higher up, at (682-917, 667-747), so nothing above reads it, and a wait for the
+# village sat 32 s beneath it on 2026-12-27. Read off its five silver stars, 7 px
+# square in the middle of each and 222 at the lowest on nine frames, the wood
+# between them, 124 at the highest, and the button's green right of its word.
+STAR_CLAIM_STARS = tuple((x, 300) for x in (497, 652, 805, 950, 1104))
+STAR_CLAIM_GAPS = tuple((x, 250) for x in (574, 728, 877, 1027))
+STAR_CLAIM_REACH = 3
+STAR_CLAIM_SILVER = 200
+STAR_CLAIM_WOOD = 150
+STAR_CLAIM_BUTTON = (860, 680, 905, 735)
+STAR_CLAIM_GREEN = 0.8
+STAR_CLAIM = (800, 707)
+# A chest's reward, whose 繼續 sits in `RETURN_HOME_BOX`, so `battle_over` took it
+# for a result screen on 2026-12-27. Told by the room it stands in, which the game
+# draws in the same pixels every time: 40 px squares off the reward, the button
+# and 跳過. The kitchen is the star bonus box's, the hall the hammer chest's; the
+# means moved 3 at most over six frames of the one and three of the other, from
+# 2026-10-16 to 2026-12-27.
+CHEST_ROOMS = (
+    (
+        ((60, 60), (64, 36, 36)),
+        ((250, 120), (42, 36, 46)),
+        ((1200, 60), (44, 40, 56)),
+        ((150, 600), (158, 109, 53)),
+        ((400, 560), (126, 84, 42)),
+        ((1100, 820), (161, 109, 61)),
+        ((1400, 500), (144, 75, 22)),
+    ),
+    (
+        ((60, 60), (55, 22, 8)),
+        ((250, 120), (72, 45, 19)),
+        ((1200, 60), (39, 28, 20)),
+        ((150, 600), (82, 48, 32)),
+        ((400, 560), (108, 74, 53)),
+        ((1100, 820), (162, 107, 73)),
+        ((1400, 500), (91, 66, 45)),
+    ),
+)
+CHEST_ROOM_REACH = 20
+CHEST_ROOM_SPREAD = 10
+# 繼續 stands at more than one height: 0.39 of this box at the lowest seen, the
+# hammer chest's of 2026-10-16, against none under a chest still shut or opening.
+CHEST_REWARD_BUTTON = (710, 740, 880, 840)
+CHEST_REWARD_GREEN = 0.2
 # 活動已結束, the notice the game raises over the village when an event ends,
 # its title the event's name. Its one 確認 sits in `RETURN_HOME_BOX` too, so
 # `battle_over` took it for a result screen and `uncovered` refused to press
@@ -1028,6 +1073,7 @@ def battle_over(png: bytes) -> bool:
         and not shield_sheet(png)
         and not star_bonus(png)
         and not event_ended(png)
+        and not chest_reward(png)
     )
 
 
@@ -1119,6 +1165,38 @@ def star_bonus(png: bytes) -> bool:
         for i in range(0, len(panel), 3)
     )
     return blue / (len(panel) // 3) >= STAR_PANEL_BLUE
+
+
+def star_claim(png: bytes) -> bool:
+    """Whether the 勝利之星 reward sheet with its 領取 is covering the village."""
+    image = open_frame(png)
+
+    def spot(point: tuple[int, int]) -> bytes:
+        (x, y), reach = point, STAR_CLAIM_REACH
+        return image.crop((x - reach, y - reach, x + reach + 1, y + reach + 1)).tobytes()
+
+    return (
+        all(min(spot(star)) >= STAR_CLAIM_SILVER for star in STAR_CLAIM_STARS)
+        and all(max(spot(gap)) <= STAR_CLAIM_WOOD for gap in STAR_CLAIM_GAPS)
+        and _button_ratio(image, STAR_CLAIM_BUTTON, "green") >= STAR_CLAIM_GREEN
+    )
+
+
+def chest_reward(png: bytes) -> bool:
+    """Whether what a reward chest held is up with its 繼續."""
+    image = open_frame(png)
+    if _button_ratio(image, CHEST_REWARD_BUTTON, "green") < CHEST_REWARD_GREEN:
+        return False
+
+    def near(point: tuple[int, int], colour: tuple[int, int, int]) -> bool:
+        (x, y), reach = point, CHEST_ROOM_REACH
+        patch = image.crop((x - reach, y - reach, x + reach, y + reach))
+        return all(
+            abs(found - known) <= CHEST_ROOM_SPREAD
+            for found, known in zip(ImageStat.Stat(patch).mean, colour, strict=True)
+        )
+
+    return any(all(near(*spot) for spot in room) for room in CHEST_ROOMS)
 
 
 def welcome_back(png: bytes) -> bool:

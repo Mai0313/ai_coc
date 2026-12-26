@@ -26,7 +26,7 @@ from PIL import Image
 
 from ai_coc.models import Patch, ShieldState, ResourceBubble
 from ai_coc.parsers.frame import open_frame
-from ai_coc.parsers.scout import bar_ink
+from ai_coc.parsers.scout import bar_ink, chest_reward
 from ai_coc.parsers.world import DAY_SHIELD_PLUS, plus_button, current_world
 
 # The digit reader and the mask it wants; nothing here is worth a second copy of
@@ -245,6 +245,20 @@ CHEST_SKIP_WHITE = ((200, 255), (200, 255), (200, 255))
 CHEST_SKIP_COUNT = (200, 300)
 CHEST_SKIP_PLATE = ((0, 109), (0, 109), (0, 109))
 CHEST_SKIP_DARK = 0.9
+# **跳過 is late on the star bonus's box**: on 2026-12-27 it took about 30 s to
+# show, and nothing read the box until it did. So its rolling pins are counted
+# like the hammers: a gold body 33x31 or 33x32 at 0.46 to 0.48 fill, black once
+# used, in the same four places on every frame of 2026-11-17 and 2026-12-27.
+# The places are what tells it from the village: swept over the committed
+# frames, gold of about that size and fill turns up in the strip on two others
+# (`hero_hall_menu`, `home_marker_past_dark_edge`), neither in one of them.
+CHEST_PIN = ((150, 255), (110, 215), (10, 95))
+CHEST_PIN_LEFTS = (670, 739, 811, 881)
+CHEST_PIN_TOP = 739
+CHEST_PIN_SLACK = 3
+CHEST_PIN_ACROSS = (30, 36)
+CHEST_PIN_DOWN = (28, 35)
+CHEST_PIN_FILL = 0.35
 
 # The two counters in the bottom right, idle over total: the builders' and the
 # laboratory's. The 2026-10 overhaul moved them off the plate row along the top
@@ -336,6 +350,33 @@ DAILY_STAR_REACH = 3
 DAILY_STAR_WON = ((220, 255), (220, 255), (220, 255))
 DAILY_STAR_LEFT = ((72, 116), (61, 104), (55, 97))
 DAILY_STAR_LEFT_GOLD = ((101, 142), (71, 119), (33, 77))
+
+# 「下次獎勵倒計時：23小時 6分鐘」 at the foot of the home village's attack menu,
+# there only once the day's five stars are won. The box starts right of its colon.
+# The menu's wood is opaque and the font small, so the same digit comes out bit
+# for bit alike on every frame (2026-12-27, 23h20m down to 21h57m), and far from
+# the shared templates (the 3 nearest an 8), so it has templates of its own, cut
+# at `RESET_INK`. The templates lie 23 bits apart at the nearest, 0 and 8. What
+# is no digit is a unit's stroke, 35 bits off any template at the nearest, and
+# the units are told apart by the widths of theirs.
+RESET_BOX = (460, 856, 604, 878)
+RESET_INK = 130
+RESET_DIGITS = {
+    "0": 0x3F1FEF3FC7E1F87E1F87E1F87F1FCF7F8FC,
+    "1": 0x3FFFFFFCFF3FCFF3FCFF3FCFF3FCFF3FC1F,
+    "2": 0x3F9FFF1F87E1C07078FC7C3C0F03FFFFFFF,
+    "3": 0x3F1DEE3F8F0381E0F01E03B8FE3FDE7F070,
+    "4": 0x1F07E1F8FE339CE73B8EF3BFFFFC1F0380C,
+    "5": 0x7FBFEF81C0703F8FF81E03F87E1FCE7F8F8,
+    "6": 0x3F1FCF3B8EE1B80FF3FEE3B87E1FCE7F878,
+    "7": 0xFFFFFFF83E0F03C0F0381E0781E0F03C0F0,
+    "8": 0xC1FEE3B87E1F87779FEE1B87E1F87FF8FC,
+    "9": 0xC0FC7FB86E1F87E3DFF01F07E1B8E7F078,
+}
+RESET_DIGIT_TOLERANCE = 8
+RESET_HOURS = (9, 5, 6, 10)
+RESET_MINUTES = (18, 18)
+RESET_STROKE_SLACK = 1
 
 
 def _in_storage_bars(point: tuple[int, int]) -> bool:
@@ -532,10 +573,23 @@ def chest_skip(png: bytes) -> bool:
 def reward_chest(png: bytes) -> int:
     """How many taps a reward chest still wants; 0 where no chest is up.
 
-    The unused hammers where the strip holds hammers, and 1 for an untouched
-    chest holding some other tool or a reward of one (`chest_skip`).
+    The unused tools where the strip holds hammers or rolling pins, and 1 for an
+    untouched chest holding some other tool (`chest_skip`) or a chest's reward.
     """
-    return _hammers(png) or int(chest_skip(png))
+    return _hammers(png) or _pins(png) or int(chest_skip(png) or chest_reward(png))
+
+
+def _pins(png: bytes) -> int:
+    strip = open_frame(png).crop(CHEST_STRIP)
+    return sum(
+        patch.sized(CHEST_PIN_ACROSS, CHEST_PIN_DOWN, CHEST_PIN_FILL)
+        and abs(patch.top + CHEST_STRIP[1] - CHEST_PIN_TOP) <= CHEST_PIN_SLACK
+        and any(
+            abs(patch.left + CHEST_STRIP[0] - known) <= CHEST_PIN_SLACK
+            for known in CHEST_PIN_LEFTS
+        )
+        for patch in patches(mask(strip, CHEST_PIN), *strip.size)
+    )
 
 
 def _hammers(png: bytes) -> int:
@@ -627,6 +681,53 @@ def daily_stars(png: bytes) -> int | None:
         elif not all(mask(star, DAILY_STAR_LEFT_GOLD if at in (1, 4) else DAILY_STAR_LEFT)):
             return None
     return won
+
+
+def stars_reset_in(png: bytes) -> int | None:
+    """Seconds until the daily bonus stars reset, to the minute, off the home village's open attack menu.
+
+    None where the menu names no reset, as it does until all five are won, and
+    where any part of the countdown does not read.
+    """
+    ink = ink_mask(open_frame(png).crop(RESET_BOX), RESET_INK)
+    # A number, then its unit's stroke widths, and so on.
+    numbers: list[str] = []
+    units: list[list[int]] = []
+    for left, right in glyph_columns(ink, speckle=False):
+        digit = _reset_digit(signature(ink, left, right))
+        if digit is None:
+            # A digit that will not read lands among the strokes, and no unit has them then.
+            if not numbers:
+                return None
+            units[-1].append(right - left)
+            continue
+        if not numbers or units[-1]:
+            numbers.append("")
+            units.append([])
+        numbers[-1] += digit
+
+    def is_unit(at: int, strokes: tuple[int, ...]) -> bool:
+        return len(units[at]) == len(strokes) and all(
+            abs(found - known) <= RESET_STROKE_SLACK
+            for found, known in zip(units[at], strokes, strict=True)
+        )
+
+    if len(numbers) == 2 and is_unit(0, RESET_HOURS) and is_unit(1, RESET_MINUTES):
+        return int(numbers[0]) * 3600 + int(numbers[1]) * 60
+    if len(numbers) == 1 and is_unit(0, RESET_HOURS):
+        return int(numbers[0]) * 3600
+    # Under an hour whatever follows the minutes is seconds, which the caller adds.
+    if numbers and is_unit(0, RESET_MINUTES):
+        return int(numbers[0]) * 60
+    return None
+
+
+def _reset_digit(pattern: int | None) -> str | None:
+    if pattern is None:
+        return None
+    digit = min(RESET_DIGITS, key=lambda one: (RESET_DIGITS[one] ^ pattern).bit_count())
+    off = (RESET_DIGITS[digit] ^ pattern).bit_count()
+    return digit if off <= RESET_DIGIT_TOLERANCE else None
 
 
 def _time_runs(

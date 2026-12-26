@@ -880,8 +880,10 @@ class DispatchTests(unittest.TestCase):
             patch.object(commands, "watch", return_value=""),
             patch("sys.stdout", new_callable=io.StringIO),
         ):
-            _run_command(_args("watch", *flags, "--minutes", "180"), self.run)
-        asked.assert_called_once_with([], ["lab"], 5, 180, refill=60, tower=True, helpers=True)
+            _run_command(_args("watch", *flags, "--stars", "--minutes", "180"), self.run)
+        asked.assert_called_once_with(
+            [], ["lab"], 5, 180, refill=60, tower=True, helpers=True, stars=True
+        )
 
     def test_a_watch_on_a_stale_export_stands_down_and_never_takes_the_section(self) -> None:
         stale = commands.StaleExportError("2026-11-12T22:40:00+08:00", "2026-11-12-225312-confirm")

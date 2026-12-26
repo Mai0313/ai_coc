@@ -2105,6 +2105,9 @@ class StatusReport(BaseModel):
     # How many of the home village's five daily bonus stars are won; None where
     # the row did not read, and on the builder base, which has none.
     daily_stars: int | None = None
+    # When they reset next, as an `attack` last read it off the attack menu; None
+    # where the journal has no reset still ahead.
+    stars_reset_at: datetime | None = None
     export: ExportOutcome
     exported_at: str | None = None
     boosts: Boosts = Field(default_factory=Boosts)
@@ -2955,6 +2958,13 @@ class ScreenKept(BaseModel):
     stage: int | None = None
 
 
+class StarsReset(BaseModel):
+    """When the home village's daily bonus stars reset next, read off the attack menu."""
+
+    event: Literal["stars_reset"] = "stars_reset"
+    reset_at: datetime
+
+
 # What a run that stood down on another device's login answered before the
 # stand-downs became reports, kept to read those journal lines back.
 SESSION_TAKEN_SENTENCE = "另一部裝置登入了這個帳號,沒有把登入搶回來"
@@ -2983,6 +2993,8 @@ class JournalLine(BaseModel):
     exit: int | None = None
     outcome: str | None = None
     result: JsonValue = None
+    # On a `stars_reset` line.
+    reset_at: datetime | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -3141,7 +3153,9 @@ class Warned(BaseModel):
     trace: str | None = None
 
 
-JournalEvent = RunStarted | RunEnded | LockEvent | RoundEvent | ScoutKept | ScreenKept | Warned
+JournalEvent = (
+    RunStarted | RunEnded | LockEvent | RoundEvent | ScoutKept | ScreenKept | StarsReset | Warned
+)
 
 
 # How much to tear down before bringing the game back up. `none` is the ordinary
