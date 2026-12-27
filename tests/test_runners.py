@@ -1865,7 +1865,7 @@ class DeploymentTests(unittest.TestCase):
 
 
 class GameLeftTests(unittest.TestCase):
-    """A battle the game left: nothing more is tapped, and the round says so.
+    """A round the game left: nothing more is tapped, and the round says so.
 
     On 2026-11-27 the game left LDPlayer two seconds into a home battle. The
     settled frame was the launcher, read as four heroes refused; their retries
@@ -1931,6 +1931,109 @@ class GameLeftTests(unittest.TestCase):
         bursts.assert_not_called()
         swipes.assert_not_called()
         pinches.assert_not_called()
+
+    def test_a_builder_base_search_the_game_left_ends_on_that_frame(self) -> None:
+        """The launcher read as a search still running, and 取消's spot opened an advert on it."""
+        runner = self._runner("night")
+        for front, sent in (
+            ([False], []),
+            ([True, False], [attack.NIGHT_FIND]),
+            ([True, True, False], [attack.NIGHT_FIND]),
+            ([True, True, True, False], [attack.NIGHT_FIND, attack.SEARCH_CANCEL]),
+            ([True] * 4 + [False], [attack.NIGHT_FIND, attack.SEARCH_CANCEL]),
+            ([True] * 5 + [False], [attack.NIGHT_FIND, attack.SEARCH_CANCEL, attack.HOME_ATTACK]),
+        ):
+            with (
+                patch.object(AdbController, "in_front", side_effect=front),
+                patch.object(attack.time, "sleep"),
+                # One look a search.
+                patch.object(attack.time, "monotonic", side_effect=[0.0, 0.0, 1e9]),
+                patch.object(runner, "_frame", return_value=self.LAUNCHER),
+                patch.object(runner, "_tap") as taps,
+                pytest.raises(attack.GameLeftError),
+            ):
+                runner._find_opponent()
+            assert [call.args[0] for call in taps.call_args_list] == sent, front
+
+    def test_a_home_search_the_game_left_ends_on_that_frame(self) -> None:
+        runner = self._runner()
+        with (
+            self._gone(),
+            patch.object(runner, "_frame", return_value=self.LAUNCHER) as looked,
+            patch.object(attack.time, "sleep"),
+            patch.object(attack.time, "monotonic", side_effect=[0.0, 0.0, 0.0, 1e9]),
+            pytest.raises(attack.GameLeftError),
+        ):
+            runner._scout(attack.SEARCH_PATIENCE)
+        looked.assert_called_once()
+        # The skips before it are on the report, since each was a fee.
+        with (
+            patch.object(runner, "_open_attack_menu", return_value=b"home"),
+            patch.object(runner, "_stood_down", return_value=None),
+            patch.object(runner, "_army_short", return_value=False),
+            patch.object(runner, "_scout", side_effect=[(RICH, b""), attack.GameLeftError]),
+            patch.object(runner, "thresholds", LootThresholds(min_gold=RICH.loot.gold + 1)),
+            patch.object(runner, "_tap"),
+            patch.object(attack.time, "sleep"),
+        ):
+            report = runner.run()
+        assert (report.outcome, report.skipped) == ("game_left", 1)
+        # The army screen is let through unread, and the tap after it is blind.
+        with (
+            self._gone(),
+            patch.object(runner, "_open_attack_menu", return_value=b"home"),
+            patch.object(runner, "_stood_down", return_value=None),
+            patch.object(runner, "_frame", return_value=self.LAUNCHER),
+            patch.object(runner, "_tap") as taps,
+            patch.object(attack.time, "sleep"),
+            pytest.raises(attack.GameLeftError),
+        ):
+            runner.run()
+        taps.assert_called_once_with(attack.FIND_MATCH)
+
+    def test_a_menu_with_the_game_gone_ends_the_round_untouched(self) -> None:
+        """The launcher reads as a dropped session, whose re-login would tap it."""
+        assert attack.idle_disconnected(self.LAUNCHER)
+        for world in ("day", "night"):
+            runner = self._runner(world)
+            with (
+                self._gone(),
+                patch.object(runner, "_frame", return_value=self.LAUNCHER),
+                patch.object(attack, "relogin") as again,
+                patch.object(attack.time, "sleep"),
+                pytest.raises(attack.GameLeftError),
+            ):
+                runner.run()
+            again.assert_not_called()
+        # Gone behind a cart trip, whose frame nobody reads.
+        with (
+            patch.object(AdbController, "in_front", side_effect=[True, False]),
+            patch.object(runner, "_frame", return_value=(FRAMES / "hud_night.png").read_bytes()),
+            patch.object(runner, "_settle_ceilings"),
+            patch.object(runner, "_visit_cart", return_value=self.LAUNCHER),
+            patch.object(runner, "_tap") as taps,
+            pytest.raises(attack.GameLeftError),
+        ):
+            runner.run()
+        taps.assert_not_called()
+
+    def test_a_launcher_after_the_loops_own_login_does_not_end_the_series(self) -> None:
+        """That login can restart the game, which shows the launcher while it starts."""
+        runner = self._runner()
+        with (
+            patch.object(AdbController, "in_front", side_effect=[True, False, False]),
+            patch.object(runner, "_frame", return_value=b""),
+            patch.object(attack, "idle_disconnected", side_effect=[True, False, False]),
+            patch.object(attack, "refuse_taken"),
+            patch.object(attack, "relogin", return_value=DISPLAY),
+            patch.object(attack, "loading_screen", return_value=False),
+            patch.object(attack, "battle_over", return_value=False),
+            patch.object(attack, "current_world", return_value=None),
+            patch.object(attack, "uncovered") as cleared,
+            patch.object(attack, "HOME_ATTEMPTS", 3),
+        ):
+            assert runner._open_attack_menu() is None
+        assert cleared.call_count == 2
 
     def test_a_builder_base_battle_the_game_left_ends_the_round_on_its_first_look(self) -> None:
         runner = self._runner("night")

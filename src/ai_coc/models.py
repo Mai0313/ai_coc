@@ -1354,8 +1354,8 @@ class PlannedTactic(BaseModel):
 # sails, and `ai_coc world --day` / `--night` is how the game gets moved. `session_taken` is
 # another device logging in to the account, between rounds or mid-battle, which
 # ends the series too: the player is on, and logging back in would log them out.
-# `game_left` is the game no longer holding its display mid-battle (it crashed,
-# or something else came to the front), which ends the series as well: every tap
+# `game_left` is the game no longer holding its display, on the way in, in the
+# search or mid-battle (it crashed, or something else came to the front), which ends the series as well: every tap
 # after it lands on another app, and the player may be the one who switched.
 AttackOutcome = Literal[
     "took_loot",
