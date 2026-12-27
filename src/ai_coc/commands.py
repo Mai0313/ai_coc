@@ -380,6 +380,7 @@ from .ui.world import cross, uncovered, open_chest, park_camera, collect_cart, c
 from .ui.attack import (
     CARD_ROW_Y,
     POOR_SKIPS,
+    STOOD_DOWN,
     WORLDS_TSV,
     DROP_SETTLE,
     OPENING_LINE,
@@ -889,7 +890,7 @@ STAND_DOWN_LINES: dict[StandDownOutcome, str] = {
     "no_hold": "這個 session 的保留已經不在(過期、被 stop 取消,或別人寫過狀態檔),什麼都沒按",
     "hold_cancelled": "排在後面等的那個保留被 ai_coc stop 取消了,這個指令沒有開跑",
     "stale_export": "最新那份村莊匯出比最後一次按成功的確認還舊,沒有睡;重讀 status 再掛",
-    "game_left": "戰鬥中遊戲離開了畫面,之後什麼都沒點,量到的不算數",
+    "game_left": "遊戲離開了畫面,之後什麼都沒點,量到的不算數",
 }
 
 
@@ -2427,7 +2428,7 @@ ROUND_LINES: dict[AttackOutcome, str] = {
     "emulator_silent": "模擬器沒有回應",
     "other_village": "遊戲停在另一個村莊,這一批不打那邊;換村莊用 ai_coc world --day 或 --night",
     "session_taken": "另一部裝置登入了這個帳號,沒有把登入搶回來,停止刷資源",
-    "game_left": "戰鬥中遊戲不在畫面上了(當掉或被切到別的程式),之後什麼都沒再點,停止刷資源",
+    "game_left": "遊戲不在畫面上了(當掉或被切到別的程式),之後什麼都沒再點,停止刷資源",
 }
 
 # Why a battle went in without the loot thresholds, said loudly because each
@@ -2460,7 +2461,7 @@ ENDING_LINES: dict[SeriesEnding, str] = {
     "army_short": "兵力不到兵營的一半",
     "other_village": "遊戲停在這一批沒在打的另一個村莊",
     "session_taken": "另一部裝置登入了這個帳號",
-    "game_left": "戰鬥中遊戲離開了畫面",
+    "game_left": "遊戲離開了畫面",
     "emulator_silent": f"模擬器連續 {ADAPTER_FAILURES} 輪沒有回應",
     "no_attack_menu": f"攻擊選單連續 {MENU_FAILURES} 輪打不開",
 }
@@ -2766,8 +2767,8 @@ def _round(runner: AttackRunner, series: AttackSeries) -> AttackReport | SeriesE
         return _lost_round(runner, series, exc)
     # Read before the battle; one read during it the runner reports itself, so
     # the round keeps the battle it fought. `_series_over` ends on either.
-    except SessionTakenError:
-        return _seen(AttackReport(world=runner.world, outcome="session_taken"), runner)
+    except (SessionTakenError, GameLeftError) as error:
+        return _seen(AttackReport(world=runner.world, outcome=STOOD_DOWN[type(error)]), runner)
     runner.lost = 0
     return _seen(report, runner)
 
@@ -2856,8 +2857,8 @@ def _series_over(report: AttackReport, played: int) -> SeriesEnding | None:
     other goal. The game
     standing on the other village is the third: nothing here sails, so every
     round after would find it there too. Another device logging in, one of the
-    two that can come mid-battle, is the fourth: the player is on, and the
-    next round would log them out. The game leaving its display mid-battle is
+    two that can also come mid-battle, is the fourth: the player is on, and the
+    next round would log them out. The game leaving its display is
     the fifth: the next round would press at whatever app is in front, and the
     player may be the one who opened it.
 
@@ -3116,7 +3117,7 @@ SCOUT_LINES: dict[ScoutOutcome, str] = {
     "no_opponent": f"連續 {SEARCH_MISSES} 次搜尋都等不到對手,停手",
     "on_night": "遊戲停在夜世界,這個指令只搜日世界;要收先跑 ai_coc world --day",
     "session_taken": "另一部裝置登入了這個帳號,沒有把登入搶回來",
-    "game_left": "等被迫開打的那一場時遊戲不在畫面上了,之後什麼都沒再點",
+    "game_left": "遊戲不在畫面上了,之後什麼都沒再點",
     "server_loading": "遊戲卡在載入畫面,伺服器可能連不上",
     "server_flapping": "遊戲又回到載入畫面,伺服器可能還連不上",
     "no_attack_menu": "打不開攻擊選單",

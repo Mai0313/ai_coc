@@ -2380,25 +2380,32 @@ class AttackSummaryTests(unittest.TestCase):
                 cart,
             )
 
-    def test_a_round_another_device_cut_short_carries_them_too(self) -> None:
-        runner = MagicMock(name="AttackRunner")
+    def test_a_round_cut_short_before_its_battle_carries_them_too(self) -> None:
+        """Another device logging in, or the game leaving its display, on the way in or in the search."""
         held = VillageStock(gold=1, elixir=2, dark=3)
-        runner.configure_mock(played=None, holding=held, capacity=None, cart=None, since_cart=None)
-        runner.run.side_effect = [commands.SessionTakenError("taken")]
-        runner.world = "day"
-        runner.lost = 0
-        with (
-            patch.object(commands, "_controller", return_value=_adb()),
-            patch.object(commands.ConfigStore, "load", return_value=AppConfig()),
-            patch.object(commands, "_planner", return_value=None),
-            patch.object(commands, "_settle_game", return_value=DISPLAY),
-            patch.object(commands, "AttackRunner", return_value=runner),
+        for error, outcome in (
+            (commands.SessionTakenError, "session_taken"),
+            (commands.GameLeftError, "game_left"),
         ):
-            series = commands.attack(
-                AttackOptions(rounds=0), _frames(self), MagicMock(return_value=False)
+            runner = MagicMock(name="AttackRunner")
+            runner.configure_mock(
+                played=None, holding=held, capacity=None, cart=None, since_cart=None
             )
-        [report] = series.rounds.root
-        assert (report.outcome, report.holding) == ("session_taken", held)
+            runner.run.side_effect = [error]
+            runner.world = "day"
+            runner.lost = 0
+            with (
+                patch.object(commands, "_controller", return_value=_adb()),
+                patch.object(commands.ConfigStore, "load", return_value=AppConfig()),
+                patch.object(commands, "_planner", return_value=None),
+                patch.object(commands, "_settle_game", return_value=DISPLAY),
+                patch.object(commands, "AttackRunner", return_value=runner),
+            ):
+                series = commands.attack(
+                    AttackOptions(rounds=0), _frames(self), MagicMock(return_value=False)
+                )
+            [report] = series.rounds.root
+            assert (series.ending, report.outcome, report.holding) == (outcome, outcome, held)
 
     def test_the_loot_is_the_last_reading_less_the_first(self) -> None:
         village = commands.farmed(

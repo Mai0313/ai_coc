@@ -117,6 +117,13 @@ def test_each_opponent_is_kept_under_the_runs_name_until_the_count(tmp_path: Pat
     waited.assert_not_called()
 
 
+def test_a_game_gone_from_the_army_screen_is_not_tapped(tmp_path: Path) -> None:
+    """Nothing reads that screen before its 攻擊."""
+    with patch.object(AdbController, "in_front", return_value=False):
+        report, taps, _, _ = _collect(_collector(tmp_path / "scout"), [], [100_000])
+    assert (report.outcome, taps) == ("game_left", [FIND_MATCH])
+
+
 def test_every_kept_frame_gets_a_journal_line_naming_it_and_the_loot(tmp_path: Path) -> None:
     """What a dataset built later reads instead of `logs/`."""
     run = RunLog(directory=tmp_path / "run")

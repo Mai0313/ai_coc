@@ -157,7 +157,7 @@ class ScoutCollector(AttackRunner):
                 return short
             self._tap(FIND_MATCH)
             time.sleep(2)
-            self._tap(ARMY_ATTACK)
+            self._press(ARMY_ATTACK)
             kept = self._saved
             ended = self._search()
             if ended is None:

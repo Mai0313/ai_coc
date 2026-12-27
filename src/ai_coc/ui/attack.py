@@ -1461,14 +1461,14 @@ NIGHT_PROMPT = PROMPTS["night_plan"]
 
 
 class GameLeftError(RuntimeError):
-    """The game no longer held its display mid-battle, so the round taps nothing more."""
+    """The game no longer held its display, so the round taps nothing more."""
 
 
 class BattleGoneError(RuntimeError):
     """A home village battle frame drew no 放棄 plate, so the tactic stops tapping."""
 
 
-# The outcome a round reports when its battle stands down on one of these.
+# The outcome a round reports when it stands down on one of these.
 STOOD_DOWN: dict[type[RuntimeError], AttackOutcome] = {
     SessionTakenError: "session_taken",
     GameLeftError: "game_left",
@@ -1826,16 +1826,19 @@ class AttackRunner(ScreenRunner):
         sheet and a paid app's page. Frames could not have caught it, since a
         launcher, a store page and a viewer share nothing a reader could rule out.
 
-        Not asked outside the battle: the menus and the result screen tap only
-        after reading the game's own screens, and `uncovered` has to press at
-        the covers that hide them.
+        **And through the way in and the search**, whose waits take a launcher
+        for a search still running: on 2026-12-28 the game crashed as the
+        builder base's search began, the loop sat out all of `SEARCH_PATIENCE`,
+        and 取消's spot opened an advert's install sheet. Not asked for a tap
+        that follows a reading of the game's own screen, the result screen's
+        among them; `uncovered` asks for its own presses.
         """
         if not self.adb.in_front(COC_PACKAGE, self.display):
             logger.warning("The game is no longer on screen; this round taps nothing more")
             raise GameLeftError
 
     def _look(self, label: str) -> bytes:
-        """A capture of the battle, the game asked after it, so no reader judges another app's screen."""
+        """A capture with the game asked after it, so no reader judges another app's screen."""
         png = self._frame(label)
         self._in_front()
         return png
@@ -1867,7 +1870,7 @@ class AttackRunner(ScreenRunner):
         self.adb.tap_many(points, self.display, gap=gap)
 
     def _press(self, point: tuple[int, int]) -> None:
-        """One battle tap, sent only while the game still holds its display."""
+        """One tap, sent only while the game still holds its display."""
         self._in_front()
         self._tap(point)
 
@@ -1917,14 +1920,19 @@ class AttackRunner(ScreenRunner):
         self._stuck = None
         waited = False
         elsewhere = False
+        # The game is asked ahead of every reader, since LDPlayer's launcher
+        # reads as a dropped session. Not once this loop logged in again: that
+        # can restart the game, and a starting game shows the launcher.
+        look = self._look
         for _ in range(HOME_ATTEMPTS):
-            home = self._frame("home")
+            home = look("home")
             if idle_disconnected(home):
                 refuse_taken(home)
                 logger.info(
                     "The session was dropped (idle, or the connection was lost); logging in again"
                 )
                 self.display = relogin(self.adb, self.display)
+                look = self._frame
                 # A login boots through 正在載入, and when `relogin` had to
                 # restart, it returns before the village paints, so the next
                 # frame here can be that screen: a fresh load, not a loaded game
@@ -1981,7 +1989,7 @@ class AttackRunner(ScreenRunner):
             # over it. A trip moves elixir into the storages, and `_stood_down`
             # reads them off the frame this hands back.
             home = self._visit_cart(home)
-            self._tap(HOME_ATTACK)
+            self._press(HOME_ATTACK)
             time.sleep(2)
             opened = attack_menu_open if here == "day" else night_attack_menu
             menu = self._frame("attack-menu")
@@ -2269,7 +2277,7 @@ class AttackRunner(ScreenRunner):
         unconfirmed: LootOffer | None = None
         unread = 0
         while time.monotonic() < deadline:
-            png = self._frame("scout")
+            png = self._look("scout")
             view = read_scout(png)
             if view and _same_opponent(view.loot, leaving) and time.monotonic() < settled:
                 logger.info("Still the opponent 下一個 was pressed on; waiting for the next one")
@@ -3601,7 +3609,7 @@ class AttackRunner(ScreenRunner):
         for attempt in range(SEARCH_ATTEMPTS):
             if attempt and not self._reopen_search():
                 return None
-            self._tap(NIGHT_FIND)
+            self._press(NIGHT_FIND)
             opened = time.monotonic()
             deadline = opened + SEARCH_PATIENCE
             while time.monotonic() < deadline:
@@ -3611,7 +3619,7 @@ class AttackRunner(ScreenRunner):
                     # A battle that opened anyway is played out, as any
                     # committed battle is, and the stop is taken after it.
                     return self._cancel_search()
-                png = self._frame("searching")
+                png = self._look("searching")
                 if _matched(png):
                     logger.info(
                         "Matched after %.0fs on search %d", time.monotonic() - opened, attempt + 1
@@ -3625,12 +3633,12 @@ class AttackRunner(ScreenRunner):
 
     def _cancel_search(self) -> bytes | None:
         """Press 取消, and hand back the battle when a match opened before it landed."""
-        self._tap(SEARCH_CANCEL)
+        self._press(SEARCH_CANCEL)
         time.sleep(2)
         # A match can open in the second before 取消 lands, and then the
         # tap hits the card row rather than the button: that is a battle to
         # play, not a dialog to reopen.
-        png = self._frame("cancelled")
+        png = self._look("cancelled")
         if _matched(png):
             logger.info("Matched as the search was being cancelled")
             return png
@@ -3645,9 +3653,9 @@ class AttackRunner(ScreenRunner):
         come back is a menu this round could not open, which is its own outcome
         rather than a matchmaker that found nobody.
         """
-        self._tap(HOME_ATTACK)
+        self._press(HOME_ATTACK)
         time.sleep(2)
-        if night_attack_menu(self._frame("attack-menu")):
+        if night_attack_menu(self._look("attack-menu")):
             return True
         logger.warning("The attack dialog did not come back after the search was cancelled")
         self._stuck = "no_attack_menu"
@@ -4108,6 +4116,23 @@ class AttackRunner(ScreenRunner):
         )
         return False
 
+    def _next_opponent(
+        self, leaving: LootOffer | None
+    ) -> tuple[ScoutView | None, bytes] | AttackOutcome:
+        """What `_scout` hands back, or how the search ended without an opponent.
+
+        The game leaving is answered here rather than raised, so the round
+        still reports the skips whose fees it paid.
+        """
+        try:
+            scouted = self._scout(SEARCH_PATIENCE, leaving=leaving)
+        except GameLeftError:
+            return "game_left"
+        if scouted is None:
+            self._give_up_search()
+            return "no_opponent"
+        return scouted
+
     def _give_up_search(self) -> bool:
         """Leave a search that ran out of window, by whichever way out its screen has, and say whether the village came back."""
         # An opponent still offering 下一個 has a countdown of its own
@@ -4198,15 +4223,14 @@ class AttackRunner(ScreenRunner):
         if self._army_short():
             self.adb.back(self.display)
             return AttackReport(outcome="army_short")
-        self._tap(ARMY_ATTACK)
+        self._press(ARMY_ATTACK)
         skipped = 0
         self._poor_row = 0
         leaving: LootOffer | None = None
         while True:
-            scouted = self._scout(SEARCH_PATIENCE, leaving=leaving)
-            if scouted is None:
-                self._give_up_search()
-                return AttackReport(skipped=skipped + self._swapped, outcome="no_opponent")
+            scouted = self._next_opponent(leaving)
+            if isinstance(scouted, str):
+                return AttackReport(skipped=skipped + self._swapped, outcome=scouted)
             view, frame = scouted
             loot = view.loot if view else LootOffer(gold=0, elixir=0, dark=0)
             forced = view is not None and not view.can_skip
