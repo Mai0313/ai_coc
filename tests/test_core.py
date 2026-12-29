@@ -5815,6 +5815,34 @@ class AttackTests(unittest.TestCase):
         assert scouted is not None
         assert scouted[0] == following
 
+    def test_a_figure_read_short_is_still_the_opponent_just_skipped(self) -> None:
+        """On 2026-12-29 the opponent skipped was read before its figures were whole.
+
+        The reading a second after 下一個 had them whole, was taken for a new
+        opponent and attacked while the game was moving on: nothing was deployed.
+        """
+        runner = self._runner()
+        left = LootOffer(gold=35591, elixir=72162, dark=6038)
+        whole = ScoutView(loot=LootOffer(gold=355918, elixir=721627, dark=6038), can_skip=True)
+        following = ScoutView(loot=LootOffer(gold=234708, elixir=238339, dark=2256), can_skip=True)
+        with (
+            patch.object(AttackRunner, "_frame", return_value=b""),
+            patch.object(AttackRunner, "_tap"),
+            patch.object(attack, "read_scout", side_effect=[whole, following]),
+            patch.object(attack, "skip_offered", return_value=True),
+            patch.object(attack, "panel_peak", return_value=247),
+            patch.object(attack.time, "sleep"),
+        ):
+            scouted = runner._scout(timeout=60, leaving=left)
+        assert scouted is not None
+        assert scouted[0] == following
+
+    def test_only_four_leading_digits_or_more_make_a_cut_figure_the_same_opponent(self) -> None:
+        """The panel going away is the commoner side to be read short, and three digits say nothing."""
+        left = LootOffer(gold=398384, elixir=232560, dark=3612)
+        assert attack._same_opponent(LootOffer(gold=3983, elixir=2, dark=12), left)
+        assert not attack._same_opponent(LootOffer(gold=234708, elixir=232, dark=2256), left)
+
     def _left(
         self, frames: list[str], clock: list[float], uncovers: str | None = None
     ) -> tuple[bool, list[tuple[int, int]], MagicMock]:

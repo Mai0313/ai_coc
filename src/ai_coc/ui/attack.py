@@ -526,7 +526,11 @@ POOR_SKIPS = 10
 # row (4896 against 4899, 93 against 9384), and were taken for a new opponent:
 # twice on 2026-11-30 `dataset scout` kept the same village again and pressed
 # 結束戰鬥 into the game's answer to 下一個, which lost the press (see
-# `_same_opponent`).
+# `_same_opponent`). A figure can also be read short of its last digits, as
+# the panel goes away or in the first reading of an opponent: over the attack
+# run logs of 2026-11-17 to 12-29, 17 of 1,103 readings within 2 s of the tap
+# matched the skipped opponent only by leading digits, none of them a new one,
+# and on 12-29 such a battle was lost with nothing deployed.
 NEXT_SETTLE = 3.0
 # **How long 結束戰鬥 is given to bring the village back** before what is on
 # screen instead is looked into, and how often it is pressed. A press can be
@@ -615,15 +619,20 @@ def _same_opponent(seen: LootOffer, leaving: LootOffer | None) -> bool:
 
     The gold or the elixir matching to the coin is enough: the panel fading
     out misreads a row or two, and two opponents in a row offering exactly the
-    same gold or elixir is not a case to plan for. Taking a new opponent for
-    the old one costs the rest of `NEXT_SETTLE`, after which it counts again.
+    same gold or elixir is not a case to plan for. So is one figure being the
+    leading digits of the other, at least four of them so that a stray `8`
+    matches nothing: a panel still being drawn or already going away reads a
+    figure short of its last digits, in either of the two readings. Taking a
+    new opponent for the old one costs the rest of `NEXT_SETTLE`, after which
+    it counts again.
     """
     if leaving is None:
         return False
-    return (
-        seen == leaving
-        or (seen.gold > 0 and seen.gold == leaving.gold)
-        or (seen.elixir > 0 and seen.elixir == leaving.elixir)
+    rows = ((seen.gold, leaving.gold), (seen.elixir, leaving.elixir))
+    return seen == leaving or any(
+        (one > 0 and one == other)
+        or (min(one, other) >= 1000 and str(max(one, other)).startswith(str(min(one, other))))
+        for one, other in rows
     )
 
 
