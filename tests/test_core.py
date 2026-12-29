@@ -5837,6 +5837,12 @@ class AttackTests(unittest.TestCase):
         assert scouted is not None
         assert scouted[0] == following
 
+    def test_only_four_leading_digits_or_more_make_a_cut_figure_the_same_opponent(self) -> None:
+        """The panel going away is the commoner side to be read short, and three digits say nothing."""
+        left = LootOffer(gold=398384, elixir=232560, dark=3612)
+        assert attack._same_opponent(LootOffer(gold=3983, elixir=2, dark=12), left)
+        assert not attack._same_opponent(LootOffer(gold=234708, elixir=232, dark=2256), left)
+
     def _left(
         self, frames: list[str], clock: list[float], uncovers: str | None = None
     ) -> tuple[bool, list[tuple[int, int]], MagicMock]:
