@@ -1255,6 +1255,13 @@ def idle_disconnected(png: bytes) -> bool:
     return panel / (len(data) // 3) >= IDLE_DIALOG_DARK
 
 
+def black_screen(png: bytes) -> bool:
+    """Whether the game is painting black, as it does for a moment on every start."""
+    data = open_frame(png).crop(IDLE_DIALOG_BOX).tobytes()
+    black = sum(max(data[i : i + 3]) < IDLE_DIALOG_FLOOR for i in range(0, len(data), 3))
+    return black / (len(data) // 3) >= IDLE_DIALOG_DARK
+
+
 def session_taken(png: bytes) -> bool:
     """Whether another device has logged in to this account and taken the session.
 

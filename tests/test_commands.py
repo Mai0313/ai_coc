@@ -454,15 +454,14 @@ class WorldCommandTests(unittest.TestCase):
             commands.world("night", _frames(self))
         restarted.assert_not_called()
 
-    def _dropped(self, sheet: str) -> tuple[MagicMock, MagicMock, MagicMock]:
-        """`world --night` started on a dropped-session sheet, its real frame read.
+    def _started_on(self, first: bytes) -> tuple[MagicMock, MagicMock, MagicMock]:
+        """`world --night` started on a frame with no village, its real pixels read.
 
         Answers the controller, `relogin` and `cross`, and leaves the report on
         `self.report` unless the command raised.
         """
         adb = _adb()
-        dropped = (FRAMES / sheet).read_bytes()
-        adb.screenshot.side_effect = [dropped, dropped, (FRAMES / "hud_day.png").read_bytes()]
+        adb.screenshot.side_effect = [first, first, (FRAMES / "hud_day.png").read_bytes()]
         relogged = MagicMock(return_value=DISPLAY)
         sailed = MagicMock(return_value=Sailing(world="night"))
         with (
@@ -480,7 +479,7 @@ class WorldCommandTests(unittest.TestCase):
 
     def test_a_session_dropped_while_idle_is_logged_in_before_the_crossing(self) -> None:
         """`back` does nothing at the sheet, which answered `crossing_failed` on 2026-11-19."""
-        adb, relogged, sailed = self._dropped("idle_dialog.png")
+        adb, relogged, sailed = self._started_on((FRAMES / "idle_dialog.png").read_bytes())
         relogged.assert_called_once()
         sailed.assert_called_once()
         adb.back.assert_not_called()
@@ -489,12 +488,26 @@ class WorldCommandTests(unittest.TestCase):
 
     def test_another_devices_login_is_not_logged_in_over_before_a_crossing(self) -> None:
         """The same sheet with the long title stands the command down, nothing pressed."""
-        adb, relogged, sailed = self._dropped("session_taken_battle.png")
+        taken = (FRAMES / "session_taken_battle.png").read_bytes()
+        adb, relogged, sailed = self._started_on(taken)
         assert self.report is None
         relogged.assert_not_called()
         sailed.assert_not_called()
         adb.tap.assert_not_called()
         adb.back.assert_not_called()
+
+    def test_a_game_still_black_from_starting_is_waited_for_before_the_crossing(self) -> None:
+        """`cross` presses back at a black frame and gives up before the village paints."""
+        buffer = io.BytesIO()
+        Image.new("RGB", (1600, 900)).save(buffer, format="PNG")
+        adb, relogged, sailed = self._started_on(buffer.getvalue())
+        assert adb.screenshot.call_count == 3
+        sailed.assert_called_once()
+        relogged.assert_not_called()
+        adb.back.assert_not_called()
+        adb.tap.assert_not_called()
+        assert self.report is not None
+        assert self.report.outcome == "crossed"
 
     def test_a_crossing_that_failed_any_other_way_restarts_nothing(self) -> None:
         """A camera that never parked, or measured spots that may have missed."""
