@@ -908,7 +908,13 @@ SPEED_FAST_INK = 740
 # was, and it reads here too — measured at 0.94 dark and 1.00 flat on a live
 # capture. Nothing tells the two apart, and nothing needs to: a restart is the
 # answer to both, since it logs in again exactly as either button would.
+#
+# The panel's grey has a floor as well, because the game paints black for a moment
+# on every start and that frame read as this sheet. The most common max(r, g, b)
+# in the box is 32 to 36 on the three committed dialogs, none with a pixel under
+# 30, against 0 on every pixel of the black start-up frame.
 IDLE_DIALOG_BOX = (400, 340, 1200, 560)
+IDLE_DIALOG_FLOOR = 16
 IDLE_DIALOG_DARK = 0.7
 
 # 與伺服器連線中斷 / 另一部裝置正在連接到這座村莊, which is what the game shows when
@@ -918,9 +924,8 @@ IDLE_DIALOG_DARK = 0.7
 # tells it apart: measured live on 2026-10-09 by opening the game on MuMu under
 # LDPlayer, once on the village and once mid-battle, its ink reaches x 658 on
 # every frame, against 531 for 還在嗎？ and 568 for 連線已中斷. The line closes
-# above too, because three committed fixtures painted black over the box read
-# as the sheet with other ink crossing the title row, at 1061 to 1197. `back`
-# pressed at the sheet does nothing, tried live the same day.
+# above too, since ink reaching further right is something else crossing the
+# title row. `back` pressed at the sheet does nothing, tried live the same day.
 SESSION_TITLE_BOX = (400, 360, 1200, 405)
 SESSION_TITLE_INK = 170
 SESSION_TAKEN_REACH = (613, 700)
@@ -1243,7 +1248,7 @@ def idle_disconnected(png: bytes) -> bool:
     """
     data = open_frame(png).crop(IDLE_DIALOG_BOX).tobytes()
     panel = sum(
-        max(data[i], data[i + 1], data[i + 2]) < 95
+        IDLE_DIALOG_FLOOR <= max(data[i], data[i + 1], data[i + 2]) < 95
         and max(data[i], data[i + 1], data[i + 2]) - min(data[i], data[i + 1], data[i + 2]) < 30
         for i in range(0, len(data), 3)
     )
