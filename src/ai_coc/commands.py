@@ -271,6 +271,7 @@ from ai_coc.parsers.scout import (
     star_claim,
     battle_over,
     card_groups,
+    dark_screen,
     event_ended,
     field_units,
     home_search,
@@ -5319,6 +5320,8 @@ def world(
 
     **A crossing that starts on a dropped session logs it in first**, as
     `launch` and `status` do, and stands down on another device's login.
+    One whose first frame is dark, the game having just started, waits for the
+    village the same way.
     """
     adb = _controller(frames) if go is not None else _attached(frames)
     try:
@@ -5336,8 +5339,9 @@ def world(
         sailing: Sailing | None
         # `cross` would press back at a dropped session, which does nothing;
         # the wait logs it in again as `launch` does, and stands down on
-        # another device's login.
-        if found is None and idle_disconnected(png):
+        # another device's login. A game just started is still dark, where
+        # `cross` would press back and give up before the village painted.
+        if found is None and dark_screen(png):
             settled = _settle_game(adb, RESTART_POLLS, should_stop, park=False)
             sailing = None if settled is None else cross(adb, display := settled, go)
         else:

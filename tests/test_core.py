@@ -3449,6 +3449,14 @@ class ScoutTests(unittest.TestCase):
         for name in ("battle_result", "event_reward", "searching", "world_day", "attack_menu"):
             assert not loading_screen((FRAMES / f"{name}.png").read_bytes()), name
 
+    def test_the_black_start_up_frame_is_not_a_dropped_session(self) -> None:
+        """The game paints black on every start, and a tap at the button's place landed on an ad."""
+        buffer = io.BytesIO()
+        Image.new("RGB", (1600, 900)).save(buffer, format="PNG")
+        assert not idle_disconnected(buffer.getvalue())
+        for name in ("idle_dialog", "connection_lost", "session_taken_battle"):
+            assert idle_disconnected((FRAMES / f"{name}.png").read_bytes()), name
+
     def test_the_lost_connection_dialog_reads_as_a_dropped_session(self) -> None:
         """連線已中斷 is the idle dialog's sheet with 再試一次 where the button was.
 
