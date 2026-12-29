@@ -5341,7 +5341,7 @@ def world(
         # the wait logs it in again as `launch` does, and stands down on
         # another device's login. A game just started is still dark, where
         # `cross` would press back and give up before the village painted.
-        if found is None and (idle_disconnected(png) or dark_screen(png)):
+        if found is None and dark_screen(png):
             settled = _settle_game(adb, RESTART_POLLS, should_stop, park=False)
             sailing = None if settled is None else cross(adb, display := settled, go)
         else:

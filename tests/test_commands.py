@@ -498,19 +498,16 @@ class WorldCommandTests(unittest.TestCase):
 
     def test_a_game_still_dark_from_starting_is_waited_for_before_the_crossing(self) -> None:
         """`cross` presses back at such a frame and gives up before the village paints."""
-        black = Image.new("RGB", (1600, 900))
-        # Supercell's splash in the dialog's box: about as much black as dim glow.
-        splash = black.copy()
-        splash.paste((40, 40, 40), (400, 340, 800, 560))
-        for name, image in (("black", black), ("splash", splash)):
-            with self.subTest(name):
-                self._waits_out(image)
-
-    def _waits_out(self, image: Image.Image) -> None:
         buffer = io.BytesIO()
-        image.save(buffer, format="PNG")
-        assert not commands.idle_disconnected(buffer.getvalue())
-        adb, relogged, sailed = self._started_on(buffer.getvalue())
+        Image.new("RGB", (1600, 900)).save(buffer, format="PNG")
+        splash = (FRAMES / "splash_supercell.png").read_bytes()
+        for name, png in (("black", buffer.getvalue()), ("splash", splash)):
+            with self.subTest(name):
+                self._waits_out(png)
+
+    def _waits_out(self, png: bytes) -> None:
+        assert not commands.idle_disconnected(png)
+        adb, relogged, sailed = self._started_on(png)
         assert adb.screenshot.call_count == 3
         sailed.assert_called_once()
         relogged.assert_not_called()
