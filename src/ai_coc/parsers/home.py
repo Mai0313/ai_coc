@@ -322,8 +322,14 @@ SHIELD_NONE_WIDTH = 24
 # wide where the units' strokes are 2 to 7), and its units do not: their strokes
 # are too thin for the 10x14 cell, where 小時 and 分鐘 came out one bit apart. So
 # a unit is compared as an 18x10 cell where any ink counts, which measured 86
-# bits between 小時 and 分鐘 and 0 between four frames of the same word. 天 and 秒 have
-# not been seen on the bar yet, so a countdown in them reads as none at all.
+# bits between 小時 and 分鐘. **What shows through the bar can hide a word's edge**:
+# over blue the faint foot of 分 was lost and the word started 2 px late, which put
+# 45分鐘 43 bits off its own pattern, and a 小時 cut short by 1 px was 44 off. So each
+# edge is also tried up to `SHIELD_UNIT_SLACK` px further out. Over the 8 frames
+# recorded with a shield up the right word is then 23 bits off at worst and any
+# other word, 秒 included, 57 or more. 秒 has been seen only behind 分鐘,
+# where its number is taken by its place, and 天 not at all, so a countdown that
+# starts with either reads as none.
 SHIELD_TEXT_ROWS = 22
 SHIELD_DIGIT_TOLERANCE = 26
 SHIELD_DIGIT_WIDTH = 6
@@ -334,6 +340,7 @@ SHIELD_UNIT_WORDS = {
     60: 25070008390483987176172767018809866025469748488181828,
 }
 SHIELD_UNIT_TOLERANCE = 30
+SHIELD_UNIT_SLACK = 2
 
 # The five stars of the daily star bonus (勝利之星獎勵) above 戰鬥, at the same
 # place at any zoom; the builder base draws its own `0/9` there. Each is read in
@@ -777,11 +784,18 @@ def _shield_countdown(ink: list[list[bool]]) -> int | None:
     runs = _time_runs(ink, SHIELD_TEXT_ROWS, SHIELD_DIGIT_TOLERANCE, SHIELD_DIGIT_WIDTH)
     if len(runs) < 2 or not runs[0][0] or runs[1][0]:
         return None
-    pattern = _unit_bits(ink, int(runs[1][1]), int(runs[1][2]))
-    scale = min(
-        SHIELD_UNIT_WORDS, key=lambda unit: (SHIELD_UNIT_WORDS[unit] ^ pattern).bit_count()
+    left, right = int(runs[1][1]), int(runs[1][2])
+    patterns = [
+        _unit_bits(ink, left - before, min(right + after, len(ink[0])))
+        for before in range(SHIELD_UNIT_SLACK + 1)
+        for after in range(SHIELD_UNIT_SLACK + 1)
+    ]
+    off, scale = min(
+        ((known ^ pattern).bit_count(), unit)
+        for unit, known in SHIELD_UNIT_WORDS.items()
+        for pattern in patterns
     )
-    if (SHIELD_UNIT_WORDS[scale] ^ pattern).bit_count() > SHIELD_UNIT_TOLERANCE:
+    if off > SHIELD_UNIT_TOLERANCE:
         return None
     numbers = [int(str(run[0])) for run in runs if run[0]]
     below = UNIT_LADDER[UNIT_LADDER.index(scale) + 1]
