@@ -1200,6 +1200,7 @@ class WorldTests(unittest.TestCase):
             "night_cart_no_marker.png": "night",
             "night_cart_full.png": "night",
             "hud_day_shield_up.png": "day",
+            "hud_day_shield_minutes.png": "day",
             "daily_stars_none.png": "day",
             "daily_stars_four.png": "day",
             "view_wall_selected.png": "night",
@@ -9143,6 +9144,7 @@ class HomeHudTests(unittest.TestCase):
             "hud_tip_day_gold_pale.png",
             "hud_tip_day_elixir_pale.png",
             "hud_tip_day_dark_pale.png",
+            "hud_day_shield_minutes.png",
             "daily_stars_none.png",
             "daily_stars_four.png",
             "world_day_boat_marker.png",
@@ -9293,6 +9295,15 @@ class HomeHudTests(unittest.TestCase):
         shield = shield_state((FRAMES / "hud_day_shield_up.png").read_bytes())
         assert shield == ShieldState(remaining=5 * 3600 + 36 * 60)
 
+    def test_a_unit_whose_edge_the_background_hides_is_still_read(self) -> None:
+        """45分鐘 59秒 over blue, which takes the foot of 分, and 6小時 32分鐘."""
+        for name, remaining in (
+            ("hud_day_shield_minutes.png", 45 * 60 + 59),
+            ("daily_stars_four.png", 6 * 3600 + 32 * 60),
+        ):
+            shield = shield_state((FRAMES / name).read_bytes())
+            assert shield == ShieldState(remaining=remaining), name
+
     def test_a_two_digit_hour_is_read_whole(self) -> None:
         """The countdown is right-aligned, so 14小時 reaches further left than 5小時.
 
@@ -9324,6 +9335,7 @@ class HomeHudTests(unittest.TestCase):
         dark plate with grey stars before the restyle, and the builder base's `0/9`.
         """
         rows = {
+            "hud_day_shield_minutes.png": 5,
             "daily_stars_none.png": 0,
             "daily_stars_four.png": 4,
             "hud_tip_day_elixir_pale.png": 5,
