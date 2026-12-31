@@ -4492,7 +4492,8 @@ def _paid_shares(
     the price the agent read off the row, since that is the price today; a
     wall's is several walls and is left out. Its item has to name one level of
     one village at one list price: 12 names are on both villages and 19 on
-    several entities of one. Only purchases within `DISCOUNT_FRESH` of `now`
+    several entities of one, told apart only where one of them lists at no
+    less than what was asked. Only purchases within `DISCOUNT_FRESH` of `now`
     count, and a `listprice` line ends every older one on its village, as a
     purchase at list price would. The time share is the newest such purchase
     whose job a later `status` timed (`_time_share`), `own` being the timers
@@ -4565,13 +4566,16 @@ def _purchase(
     offer = report.offer
     if named is None or offer is None or report.wall is not None:
         return None
-    found = listed.get((named[1], int(named[2]), offer.resource), [])
+    # Nothing asks more than its list price.
+    found = [
+        row
+        for row in listed.get((named[1], int(named[2]), offer.resource), [])
+        if 0 < offer.price <= row[1]
+    ]
     priced = {(world, amount) for world, amount, _, _ in found}
     if offer.price != report.asked or len(priced) != 1:
         return None
     [(world, amount)] = priced
-    if not 0 < offer.price <= amount:
-        return None
     return world, offer.price / amount, named[0], int(named[2]), report, found
 
 
