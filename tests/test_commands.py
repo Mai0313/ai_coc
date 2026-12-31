@@ -1470,6 +1470,40 @@ class PaidSharesTests(unittest.TestCase):
         assert shares["day"].at.minute == 10
         assert shares["night"].share == pytest.approx(0.8)
 
+    def test_a_price_above_one_villages_list_names_the_other(self) -> None:
+        """X連弩 2 on 2026-12-31: 3 840 000 gold is over the home village's list, so it is the builder base's."""
+        tables = GameEntities(
+            game_version="1.2.3",
+            reading=1,
+            halls={},
+            entities=[
+                GameEntity(
+                    data_id=data_id,
+                    zh="X連弩",
+                    world=world,
+                    table="buildings",
+                    max_lvl=5,
+                    levels=[GameLevel(lvl=2, cost={"gold": price})],
+                )
+                for data_id, world, price in (
+                    (1000021, "day", 1_200_000),
+                    (1000081, "night", 4_800_000),
+                )
+            ],
+        )
+        self._confirm("11:00", "confirmed", "X連弩 2 級", offer=self._offer(3_840_000, "gold"))
+        shares = self._shares(tables)
+        assert set(shares) == {"night"}
+        assert shares["night"].share == pytest.approx(0.8)
+        # Its own list price is still its price.
+        self.lines.clear()
+        self._confirm("11:00", "confirmed", "X連弩 2 級", offer=self._offer(4_800_000, "gold"))
+        assert self._shares(tables)["night"].share == pytest.approx(1.0)
+        # A price both lists cover says nothing of either.
+        self.lines.clear()
+        self._confirm("11:00", "confirmed", "X連弩 2 級", offer=self._offer(960_000, "gold"))
+        assert self._shares(tables) == {}
+
     def test_no_tables_or_no_journal_scale_nothing(self) -> None:
         assert self._both() == ({}, {})
         offer = {"price": 50_000, "resource": "dark", "point": [1121, 788]}
