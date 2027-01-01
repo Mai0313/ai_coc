@@ -135,7 +135,9 @@ $user32 = Add-Type -Name User32 -Namespace Win32 -PassThru -MemberDefinition '[D
 $user32::ShowWindowAsync([IntPtr][long]$row.Split(',')[2], 9)  # SW_RESTORE
 ```
 
-`MainWindowHandle` 變回那個 handle 就是修好了. 這不碰遊戲, 迴圈照跑, 不用借模擬器, 也不用跑 `ai_coc launch`. 2027-01-01 這樣馬上叫回來過; 為什麼會被藏起來, 沒查出來.
+`MainWindowHandle` 變回那個 handle 就是修好了. 這不碰遊戲, 迴圈照跑, 不用借模擬器, 也不用跑 `ai_coc launch`. 2027-01-01 這樣馬上叫回來過.
+
+原因是按到雷電的老闆鍵, 它會把整個視窗藏起來 (使用者 2027-01-01 按過確認). 是哪一組看設定檔的 `hotkeySettings.bossKey`: 那天 `modifiers` 2 加 `key` 81, 就是 Ctrl+Q, 而且 Ctrl+Q 在 Windows 上已經被登記成整台電腦通用的快捷鍵, 所以在別的程式裡按到也可能觸發. 叫回來之後告訴他是哪一組, 不想再誤觸就在雷電設定的快捷鍵改掉.
 
 ## 乾淨的重開
 
