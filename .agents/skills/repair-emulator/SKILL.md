@@ -54,7 +54,7 @@ description: >-
 - ADB: `look.py` 截得到圖就是通的
 - 設定檔是安裝目錄的 `vms\config\leidian0.config`, **只讀不改** (理由見第 3 種). 看 `advancedSettings.resolution` 跟 `resolutionDpi`, `basicSettings.adbDebug` (沒有這一行就是 ADB 關著), `statusSettings.isNewPlayer`
 
-## 五種壞法
+## 六種壞法
 
 ### 1. 還在開機: 閃退之後雷電在修復
 
@@ -113,6 +113,12 @@ description: >-
 症狀: 打到一半 `ai_coc` 報 `adb read timeout`, 之後每一輪都是 `ADB 連線失敗 127.0.0.1:5555：device offline`, 連三輪 `emulator_silent` 迴圈就自己收掉; `look.py` 也報同一句. `list2` 卻一切正常: Android 欄 1, 有 pid, `1600,900,240`.
 
 處理: 照「乾淨的重開」做. 2026-11-06 這樣修好過一次: `quit` 10 秒內程序都收掉, `launch` 14 秒後 Android 欄變 1, 但 ADB 又過了半分多鐘才從 `offline` 變回 `device`, 這段時間 `look.py` 照樣報 `device offline`, 等它就好, 不算沒修好. 開遊戲時跳出第 4 種的儲值廣告.
+
+### 6. 雷電說在跑, ADB 卻是 `device not found`: 對外連線的程序沒在
+
+症狀: 雷電剛開起來, `list2` 一切正常 (Android 欄 1, 有 pid, `1600,900,240`), 設定檔也還有 `basicSettings.adbDebug` (沒有的是第 3 種), 過了幾分鐘 `look.py` 還是報 `ADB 連線失敗 127.0.0.1:5555：device '127.0.0.1:5555' not found`. 兩件事對得上就是這一種: 沒有 `VBoxNetNAT.exe` 這個程序, 也沒有程序在聽 5555 (`Get-NetTCPConnection -LocalPort 5555 -State Listen` 是空的). `VBoxNetNAT.exe` 是雷電的 VM 對外連線用的, ADB 跟遊戲的網路都走它, 所以遊戲這時也連不上.
+
+處理: 照「乾淨的重開」做, 不要等它自己好. 2027-01-01 使用者自己重開一次之後碰到, 六分鐘後還是這樣, 再乾淨重開一次, 23 秒就有 `VBoxNetNAT.exe` 在聽 5555.
 
 ## 乾淨的重開
 
