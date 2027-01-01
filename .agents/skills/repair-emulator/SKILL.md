@@ -1,7 +1,7 @@
 ---
 name: repair-emulator
 description: >-
-  模擬器本身壞了就來修: 雷電 (LDPlayer) 或 MuMu 閃退、開不起來、一直開開關關、ADB 連不上, `ai_coc` 報「模擬器尚未開放 ADB 連接埠：127.0.0.1:0」, 解析度變成 1920x1080, 或者遊戲程序在卻沒出現在畫面上 (包括遊戲跳到 Google Play 要求先更新). 使用者說「模擬器閃退了」「雷電開不起來」「ADB 連不上」「launch 失敗」「模擬器怪怪的」的時候用這個 skill, takeover、watch-and-fix、upgrades 跑到一半因為模擬器掛掉而停下來的時候也用. 靠截圖跟模擬器自己的 CLI 分出是哪一種壞法, 弄回 `ai_coc launch` 站得上村莊的狀態, **不改程式碼**; 修不好, 或者要動模擬器設定畫面的, 停下來請人.
+  模擬器本身壞了就來修: 雷電 (LDPlayer) 或 MuMu 閃退、視窗不見了、開不起來、一直開開關關、ADB 連不上, `ai_coc` 報「模擬器尚未開放 ADB 連接埠：127.0.0.1:0」, 解析度變成 1920x1080, 或者遊戲程序在卻沒出現在畫面上 (包括遊戲跳到 Google Play 要求先更新). 使用者說「模擬器閃退了」「雷電開不起來」「ADB 連不上」「launch 失敗」「模擬器怪怪的」的時候用這個 skill, takeover、watch-and-fix、upgrades 跑到一半因為模擬器掛掉而停下來的時候也用. 靠截圖跟模擬器自己的 CLI 分出是哪一種壞法, 弄回 `ai_coc launch` 站得上村莊的狀態, **不改程式碼**; 修不好, 或者要動模擬器設定畫面的, 停下來請人.
 ---
 
 # 修模擬器
@@ -36,8 +36,8 @@ description: >-
 ## 動手之前
 
 - **你是 subagent 就不要修.** 這份 skill 要跟使用者講話、請他改設定, subagent 做不到. 停手, 把 `state.json`、`list2` 那一行跟截圖交回給主 session, 由它照這份處理. 交回的話用繁體中文寫, 標點用半形, 路徑跟指令照原樣: 英文的回報會讓主 session 回使用者的話也跟著變成英文
-- **你的 shell 看不到雷電的視窗, 就一樣都不修, 停手請使用者來幫忙** (使用者 2026-12-01 定的). 有些環境把指令跑在另一個 Windows 桌面上, 從那裡 `ldconsole list2` 跟 `isrunning` 永遠說雷電關著, 每個 `ai_coc` 指令的 log 都印 `LDPlayer lists instance 0 as down, but its ADB answers`. 這是正常的, 遊戲走 ADB 照樣打得下去, 不用處理; 只是在那裡雷電開了沒、關掉了沒都讀不準, 所以重開、`ldconsole quit` / `launch`、`ai_coc launch --restart emulator` 都不做. 認法: `dnplayer.exe` 在, 你讀到的 `(Get-Process dnplayer).MainWindowHandle` 卻是 0
-- 照 `AGENTS.md` 的 Look before driving 讀 `~/.ai_coc/state.json`. farm subagent 還在跑就照 `share-emulator` 的「借, 用完還」先把模擬器拿回來, 模擬器只有一台; 它的迴圈多半已經跟著模擬器掛掉了, 那就等它的回報
+- **你的 shell 看不到雷電的視窗, 就一樣都不修, 停手請使用者來幫忙** (使用者 2026-12-01 定的). 有些環境把指令跑在另一個 Windows 桌面上, 從那裡 `ldconsole list2` 跟 `isrunning` 永遠說雷電關著, 每個 `ai_coc` 指令的 log 都印 `LDPlayer lists instance 0 as down, but its ADB answers`. 這是正常的, 遊戲走 ADB 照樣打得下去, 不用處理; 只是在那裡雷電開了沒、關掉了沒都讀不準, 所以重開、`ldconsole quit` / `launch`、`ai_coc launch --restart emulator` 都不做. 認法: `dnplayer.exe` 在, 你讀到的 `(Get-Process dnplayer).MainWindowHandle` 是 0, 而且 `list2` 跟 `isrunning` 說雷電關著; `list2` 說在跑、第 3 欄給得出視窗 handle 的是第 7 種
+- 照 `AGENTS.md` 的 Look before driving 讀 `~/.ai_coc/state.json`. 第 7 種以外, farm subagent 還在跑就照 `share-emulator` 的「借, 用完還」先把模擬器拿回來, 模擬器只有一台; 它的迴圈多半已經跟著模擬器掛掉了, 那就等它的回報
 - **「乾淨的重開」不用先問, 你自己判斷, 做完跟他講** (使用者 2026-11-06: 「下次這種重開不用問我 你就自己判斷就好」). **正常關不掉的才強制結束, 也不用先問** (使用者 2027-01-01: 「你自己來就好」), 照「強制結束」那一節做. 雷電上 `ai_coc launch --restart emulator` 不算乾淨的重開, 不要用它: 它不等 `dnplayer.exe` 跟 `Ld9BoxHeadless.exe` 收掉就開 (`adapters/ldplayer.py` 的 `restart_instance`), 碰上第 2 種會開在舊的程序上面 (雷電上就是 `quit` 再 `launch`, 見 `adapters/ldplayer.py` 的 `restart_instance`). 不帶 `--restart` 的 `ai_coc launch` 跑之前講一聲就好: 遊戲開不起來的時候 `ensure_coc` 會自己重開一次實例
 - **雷電佔的記憶體長大了也自己重開** (使用者 2027-01-01: 「平常遇到這種問題 也能自己重開阿」). `Ld9BoxHeadless.exe` 的認可記憶體 (`PagedMemorySize64`) 打資源時一天約多 15 GB, 重開就放掉. 整台電腦剩的認可額度 (`Win32_OperatingSystem` 的 `FreeVirtualMemory`) 不到 25 GB, 就趁模擬器閒著、離下一件到點還遠的時候照「乾淨的重開」做
 - 使用者可能正在模擬器或手機上玩 (`AGENTS.md` 的 Driving the game), 有疑慮就問
@@ -55,7 +55,7 @@ description: >-
 - ADB: `look.py` 截得到圖就是通的
 - 設定檔是安裝目錄的 `vms\config\leidian0.config`, **只讀不改** (理由見第 3 種). 看 `advancedSettings.resolution` 跟 `resolutionDpi`, `basicSettings.adbDebug` (沒有這一行就是 ADB 關著), `statusSettings.isNewPlayer`
 
-## 六種壞法
+## 七種壞法
 
 ### 1. 還在開機: 閃退之後雷電在修復
 
@@ -123,6 +123,20 @@ description: >-
 
 處理: 照「乾淨的重開」做, 不要等它自己好. 2027-01-01 使用者自己重開一次之後碰到, 六分鐘後還是這樣, 再乾淨重開一次, 23 秒就有 `VBoxNetNAT.exe` 在聽 5555.
 
+### 7. 雷電沒閃退, 只是主視窗被最小化又藏起來
+
+症狀: 使用者說雷電閃退了、視窗不見了, 可是 `list2` 一切正常 (Android 欄 1, 有 pid, `1600,900,240`), `isrunning` 說 `running`, `dnplayer.exe` 跟 `Ld9BoxHeadless.exe` 還在, `look.py` 截得到圖. 真的閃退過不了這幾項. `(Get-Process dnplayer).MainWindowHandle` 是 0, 但 `list2` 第 3 欄的視窗 handle 還在.
+
+處理: 不要重開, 用那個 handle 把視窗叫回來 (`0,` 換成那台的 index):
+
+```powershell
+$row = & "<雷電安裝目錄>\ldconsole.exe" list2 | Where-Object { $_ -like '0,*' }
+$user32 = Add-Type -Name User32 -Namespace Win32 -PassThru -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);'
+$user32::ShowWindowAsync([IntPtr][long]$row.Split(',')[2], 9)  # SW_RESTORE
+```
+
+`MainWindowHandle` 變回那個 handle 就是修好了. 這不碰遊戲, 迴圈照跑, 不用借模擬器, 也不用跑 `ai_coc launch`. 2027-01-01 這樣馬上叫回來過; 為什麼會被藏起來, 沒查出來.
+
 ## 乾淨的重開
 
 不用先問 (見「動手之前」), 只做一次, 照這個順序, 做完跟使用者講. 任何重開都可能洗掉設定 (第 3 種), 不必要就不要做.
@@ -169,4 +183,4 @@ description: >-
 
 ## 修好的標準
 
-`uv run --no-sync ai_coc launch` 回 `at_village: true`, 而且你看過 `look.py` 截的那一張: 1600x900, 站在村莊上, 鏡頭停好 (拉到最遠; 花錢買的場景會再拉近一次, 回到免費場景的大小). 發給使用者. 修完照 `share-emulator` 的「借, 用完還」`giveback`, 借沒借到 farm subagent 都一樣; 借到了就在回覆裡講一聲: 使用者看不到 subagent 的輸出.
+第 7 種照它那一節驗. 其他的: `uv run --no-sync ai_coc launch` 回 `at_village: true`, 而且你看過 `look.py` 截的那一張: 1600x900, 站在村莊上, 鏡頭停好 (拉到最遠; 花錢買的場景會再拉近一次, 回到免費場景的大小). 發給使用者. 修完照 `share-emulator` 的「借, 用完還」`giveback`, 借沒借到 farm subagent 都一樣; 借到了就在回覆裡講一聲: 使用者看不到 subagent 的輸出.
