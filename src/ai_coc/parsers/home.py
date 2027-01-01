@@ -259,6 +259,22 @@ CHEST_PIN_SLACK = 3
 CHEST_PIN_ACROSS = (30, 36)
 CHEST_PIN_DOWN = (28, 35)
 CHEST_PIN_FILL = 0.35
+# The chest of 2027-01-01 came after every battle with three swords and no 跳過,
+# so nothing read it and a series sat beneath it. Counted like the hammers: a
+# steel blade 37x39 or 38x39 at 0.35 to 0.36 fill and its gold hilt 32x23 or 33x21
+# at 0.34 to 0.37, black once used. The third reaches past `CHEST_STRIP`.
+CHEST_SWORD_STRIP = (680, 735, 965, 825)
+CHEST_BLADE = ((170, 255), (190, 255), (190, 255))
+CHEST_BLADE_ACROSS = (34, 41)
+CHEST_BLADE_DOWN = (36, 42)
+CHEST_BLADE_FILL = 0.3
+CHEST_HILT = ((200, 255), (130, 220), (0, 90))
+CHEST_HILT_ACROSS = (29, 36)
+CHEST_HILT_DOWN = (18, 26)
+CHEST_HILT_FILL = 0.28
+# The hilt's corner off its blade's: measured 11 left on all three, 31 to 33 down.
+CHEST_HILT_OFF = (-11, 32)
+CHEST_HILT_REACH = 4
 
 # The two counters in the bottom right, idle over total: the builders' and the
 # laboratory's. The 2026-10 overhaul moved them off the plate row along the top
@@ -580,10 +596,33 @@ def chest_skip(png: bytes) -> bool:
 def reward_chest(png: bytes) -> int:
     """How many taps a reward chest still wants; 0 where no chest is up.
 
-    The unused tools where the strip holds hammers or rolling pins, and 1 for an
-    untouched chest holding some other tool (`chest_skip`) or a chest's reward.
+    The unused tools where the strip holds hammers, rolling pins or swords, and 1
+    for an untouched chest holding some other tool (`chest_skip`) or a chest's reward.
     """
-    return _hammers(png) or _pins(png) or int(chest_skip(png) or chest_reward(png))
+    return (
+        _hammers(png)
+        or _pins(png)
+        or _swords(png)
+        or int(chest_skip(png) or chest_reward(png))
+    )
+
+
+def _swords(png: bytes) -> int:
+    strip = open_frame(png).crop(CHEST_SWORD_STRIP)
+    hilts = [
+        patch
+        for patch in patches(mask(strip, CHEST_HILT), *strip.size)
+        if patch.sized(CHEST_HILT_ACROSS, CHEST_HILT_DOWN, CHEST_HILT_FILL)
+    ]
+    return sum(
+        blade.sized(CHEST_BLADE_ACROSS, CHEST_BLADE_DOWN, CHEST_BLADE_FILL)
+        and any(
+            abs(hilt.left - blade.left - CHEST_HILT_OFF[0]) <= CHEST_HILT_REACH
+            and abs(hilt.top - blade.top - CHEST_HILT_OFF[1]) <= CHEST_HILT_REACH
+            for hilt in hilts
+        )
+        for blade in patches(mask(strip, CHEST_BLADE), *strip.size)
+    )
 
 
 def _pins(png: bytes) -> int:

@@ -3557,6 +3557,7 @@ class ScoutTests(unittest.TestCase):
             "reward_chest_prize.png",
             "reward_chest_pins_prize.png",
             "reward_chest_pins_prize_skip.png",
+            "reward_chest_swords_prize.png",
         }
         for path in sorted(FRAMES.glob("*.png")):
             try:
@@ -9844,7 +9845,7 @@ class PanelWallMenuTests(unittest.TestCase):
 
 
 class RewardChestTests(unittest.TestCase):
-    """The chest the game raises after some battles, read by its hammers or its untouched 跳過."""
+    """The chest the game raises after some battles, read by its tools or its untouched 跳過."""
 
     def test_the_unused_hammers_are_counted(self) -> None:
         for name, left in (
@@ -9863,6 +9864,22 @@ class RewardChestTests(unittest.TestCase):
             ("reward_chest_pins_prize_skip.png", 1),
         ):
             assert reward_chest((FRAMES / name).read_bytes()) == left, name
+
+    def test_the_unused_swords_are_counted_and_their_reward_is_one(self) -> None:
+        """This chest shows no 跳過, so nothing else says it is up."""
+        for name, left in (
+            ("reward_chest_swords.png", 3),
+            ("reward_chest_swords_one.png", 1),
+            ("reward_chest_swords_prize.png", 1),
+        ):
+            assert reward_chest((FRAMES / name).read_bytes()) == left, name
+
+    def test_a_blade_with_no_hilt_is_no_sword(self) -> None:
+        image = Image.open(FRAMES / "reward_chest_swords_one.png").convert("RGB")
+        image.paste((40, 27, 14), (890, 787, 930, 820))
+        out = io.BytesIO()
+        image.save(out, format="PNG")
+        assert reward_chest(out.getvalue()) == 0
 
     def test_the_same_text_off_its_place_is_no_skip_button(self) -> None:
         image = Image.open(FRAMES / "reward_chest_pins.png").convert("RGB")
@@ -9890,6 +9907,8 @@ class RewardChestTests(unittest.TestCase):
             ("reward_chest_one.png", "reward_chest_prize.png", True),
             ("reward_chest_pins.png", "reward_chest_pins_tapped.png", False),
             ("reward_chest_pins_tapped.png", "reward_chest_pins_prize.png", True),
+            ("reward_chest_swords.png", "reward_chest_swords_one.png", False),
+            ("reward_chest_swords_one.png", "reward_chest_swords_prize.png", True),
         ):
             found = screen_changed((FRAMES / before).read_bytes(), (FRAMES / after).read_bytes())
             assert found == changed, (before, after)
@@ -9904,6 +9923,9 @@ class RewardChestTests(unittest.TestCase):
             "reward_chest_pins_tapped.png",
             "reward_chest_pins_prize.png",
             "reward_chest_pins_prize_skip.png",
+            "reward_chest_swords.png",
+            "reward_chest_swords_one.png",
+            "reward_chest_swords_prize.png",
         }
         for path in sorted(FRAMES.glob("*.png")):
             try:

@@ -999,7 +999,8 @@ STAR_CLAIM = (800, 707)
 # draws in the same pixels every time: 40 px squares off the reward, the button
 # and 跳過. The kitchen is the star bonus box's, the hall the hammer chest's; the
 # means moved 3 at most over six frames of the one and three of the other, from
-# 2026-10-16 to 2026-12-27.
+# 2026-10-16 to 2026-12-27. The planks are the sword chest's of 2027-01-01, half as
+# bright under its reward, and did not move over five frames of one.
 CHEST_ROOMS = (
     (
         ((60, 60), (64, 36, 36)),
@@ -1018,6 +1019,15 @@ CHEST_ROOMS = (
         ((400, 560), (108, 74, 53)),
         ((1100, 820), (162, 107, 73)),
         ((1400, 500), (91, 66, 45)),
+    ),
+    (
+        ((60, 350), (37, 20, 19)),
+        ((250, 120), (50, 27, 20)),
+        ((1500, 200), (53, 25, 7)),
+        ((150, 600), (59, 35, 28)),
+        ((300, 760), (74, 48, 30)),
+        ((450, 820), (92, 71, 54)),
+        ((1400, 500), (98, 66, 27)),
     ),
 )
 CHEST_ROOM_REACH = 20
