@@ -38,7 +38,7 @@ description: >-
 - **你是 subagent 就不要修.** 這份 skill 要跟使用者講話、請他改設定, subagent 做不到. 停手, 把 `state.json`、`list2` 那一行跟截圖交回給主 session, 由它照這份處理. 交回的話用繁體中文寫, 標點用半形, 路徑跟指令照原樣: 英文的回報會讓主 session 回使用者的話也跟著變成英文
 - **你的 shell 看不到雷電的視窗, 就一樣都不修, 停手請使用者來幫忙** (使用者 2026-12-01 定的). 有些環境把指令跑在另一個 Windows 桌面上, 從那裡 `ldconsole list2` 跟 `isrunning` 永遠說雷電關著, 每個 `ai_coc` 指令的 log 都印 `LDPlayer lists instance 0 as down, but its ADB answers`. 這是正常的, 遊戲走 ADB 照樣打得下去, 不用處理; 只是在那裡雷電開了沒、關掉了沒都讀不準, 所以重開、`ldconsole quit` / `launch`、`ai_coc launch --restart emulator` 都不做. 認法: `dnplayer.exe` 在, 你讀到的 `(Get-Process dnplayer).MainWindowHandle` 卻是 0
 - 照 `AGENTS.md` 的 Look before driving 讀 `~/.ai_coc/state.json`. farm subagent 還在跑就照 `share-emulator` 的「借, 用完還」先把模擬器拿回來, 模擬器只有一台; 它的迴圈多半已經跟著模擬器掛掉了, 那就等它的回報
-- **「乾淨的重開」不用先問, 你自己判斷, 做完跟他講** (使用者 2026-11-06: 「下次這種重開不用問我 你就自己判斷就好」). **強制結束程序 (`Stop-Process`、工作管理員) 之前照樣先問, 他說好才做**: 那天兩次強制結束有一次把設定洗掉了 (第 3 種). `ai_coc launch --restart emulator` 不算乾淨的重開, 照樣先問: 它不等 `dnplayer.exe` 跟 `Ld9BoxHeadless.exe` 收掉就開 (`adapters/ldplayer.py` 的 `restart_instance`), 碰上第 2 種會開在舊的程序上面 (雷電上就是 `quit` 再 `launch`, 見 `adapters/ldplayer.py` 的 `restart_instance`). 不帶 `--restart` 的 `ai_coc launch` 跑之前講一聲就好: 遊戲開不起來的時候 `ensure_coc` 會自己重開一次實例
+- **「乾淨的重開」不用先問, 你自己判斷, 做完跟他講** (使用者 2026-11-06: 「下次這種重開不用問我 你就自己判斷就好」). **正常關不掉的才強制結束, 也不用先問** (使用者 2027-01-01: 「你自己來就好」), 照「強制結束」那一節做. `ai_coc launch --restart emulator` 不算乾淨的重開, 不要用它: 它不等 `dnplayer.exe` 跟 `Ld9BoxHeadless.exe` 收掉就開 (`adapters/ldplayer.py` 的 `restart_instance`), 碰上第 2 種會開在舊的程序上面 (雷電上就是 `quit` 再 `launch`, 見 `adapters/ldplayer.py` 的 `restart_instance`). 不帶 `--restart` 的 `ai_coc launch` 跑之前講一聲就好: 遊戲開不起來的時候 `ensure_coc` 會自己重開一次實例
 - **雷電佔的記憶體長大了也自己重開** (使用者 2027-01-01: 「平常遇到這種問題 也能自己重開阿」). `Ld9BoxHeadless.exe` 的認可記憶體 (`PagedMemorySize64`) 打資源時一天約多 15 GB, 重開就放掉. 整台電腦剩的認可額度 (`Win32_OperatingSystem` 的 `FreeVirtualMemory`) 不到 25 GB, 就趁模擬器閒著、離下一件到點還遠的時候照「乾淨的重開」做
 - 使用者可能正在模擬器或手機上玩 (`AGENTS.md` 的 Driving the game), 有疑慮就問
 - 每個 `ai_coc` 指令都帶 `--agent`、`--session`、`--mission` (`AGENTS.md` 的 Say who is driving), `look.py` 不用
@@ -79,7 +79,7 @@ description: >-
 
 **截不到圖就不要跑 `ai_coc launch`**: ADB 不通時它照 `list2` 當成關著, `isrunning` 又說 `stop`, `ensure_coc` 就會在舊的 `dnplayer.exe` 跟 `Ld9BoxHeadless.exe` 還在的時候下 `ldconsole launch` (`adapters/emulator.py` 的 `ensure_coc` 跟 `ldplayer.py` 的 `launch_instance`), 正是「不要做的事」擋的那一條. 這時才往下處理.
 
-處理: **不要結束任何程序, 請人.** 把 `look.py` 的結果連同 `list2` 那一行跟程序清單交給使用者, 也說清楚強制結束的代價: 那天兩次強制結束有一次把設定洗掉了 (第 3 種). 要不要重開、怎麼重開由他決定. 他同意由你來做的話: `Stop-Process` 那個 `dnplayer.exe` 跟 `Ld9BoxHeadless.exe`, 等兩個都不見了再多等十秒 (`QUIT_SETTLE` 的理由), `ldconsole launch --index 0`, 然後照第 1 種等滿三分鐘, 中間不要 `quit`, 也不要再開一次. 那天這樣做過兩次, 一次 82 秒後正常起來; 另一次重開之後沒多久就被 `quit` 過, 重開的那台 `list2` 一樣看不到.
+處理: `quit` 碰不到它, 照「強制結束」做.
 
 ### 3. 設定被洗掉
 
@@ -97,7 +97,7 @@ description: >-
 
 改完確認: `list2` 最後三欄 `1600,900,240`, `look.py` 截得到 1600x900 的圖, `isNewPlayer` 是 `false`. 那天他改完解析度之後實例重開過 (`list2` 的 pid 換了), 還是舊解析度的話請他重開一次模擬器. `isNewPlayer` 還是 `true` 那天沒遇過, 請人. 手機識別碼那天換了好幾次, 遊戲帳號一直登著, 這個不用擔心.
 
-上面的紀錄都是 2026 年的舊版雷電. 2027-01-01 使用者更新到 14.0.42.0, 他覺得洗設定是舊版才有的毛病; 新版乾淨重開過一次, 設定都在, 強制結束還沒試過, 照樣先問.
+上面的紀錄都是 2026 年的舊版雷電. 2027-01-01 使用者更新到 14.0.42.0, 他覺得洗設定是舊版才有的毛病; 新版乾淨重開過一次, 設定都在, 強制結束還沒試過.
 
 ### 4. 遊戲程序在, 畫面卻是桌面
 
@@ -128,17 +128,28 @@ description: >-
 不用先問 (見「動手之前」), 只做一次, 照這個順序, 做完跟使用者講. 任何重開都可能洗掉設定 (第 3 種), 不必要就不要做.
 
 1. `ldconsole quit --index 0`
-2. 等 `isrunning` 說 `stop` 而且 `dnplayer.exe` 跟 `Ld9BoxHeadless.exe` 都不見了 (理由見「不要做的事」的 `ldconsole launch` 那條). 那天都是幾秒內; 一分鐘還在就請人. `Ld9BoxSVC.exe` 有時會一直留著, 不用等它
+2. 等 `isrunning` 說 `stop` 而且 `dnplayer.exe` 跟 `Ld9BoxHeadless.exe` 都不見了 (理由見「不要做的事」的 `ldconsole launch` 那條). 那天都是幾秒內; 一分鐘還在就照「強制結束」做. `Ld9BoxSVC.exe` 有時會一直留著, 不用等它
 3. 再多等十秒 (`adapters/ldplayer.py` 的 `QUIT_SETTLE` 寫了為什麼)
 4. `ldconsole launch --index 0`, 等 Android 欄變 1 而且 `look.py` 截得到圖
 5. `ai_coc launch`
 
 這樣還站不上村莊, 就是該請人的時候.
 
+## 強制結束
+
+只有兩種情況才做, 不用先問: `quit` 了一分鐘程序還在, 或第 2 種而 `look.py` 截不到圖. 關得掉的一律照「乾淨的重開」: 舊版雷電兩次強制結束有一次把設定洗掉了 (第 3 種).
+
+1. `Stop-Process` 那個 `dnplayer.exe` (`index=0|`) 跟 `Ld9BoxHeadless.exe`, 別的程序都不動
+2. 等兩個都不見了再多等十秒, `ldconsole launch --index 0`
+3. 照第 1 種等滿三分鐘, 中間不要 `quit`, 也不要再開一次: 雷電會先自己修復. 那天一次 82 秒後正常起來; 另一次重開之後沒多久就被 `quit` 過, 重開的那台 `list2` 一樣看不到
+4. `ai_coc launch`, 站上村莊後看設定檔的 `isNewPlayer`、解析度跟 `adbDebug`. 被重寫了的話, 這一次看起來沒事, 下一次開機才會壞 (第 3 種): 當下就跟使用者講, 請他先在設定畫面改好
+
+做完跟使用者講為什麼要強制結束、設定還在不在. 只做一次, 還是站不上村莊就請人.
+
 ## 不要做的事
 
 - 不要 `ldconsole reboot`
-- 不要為了「重現閃退」去強制結束模擬器. 那天就是這樣把設定洗掉的. 強制結束任何程序都要使用者先同意 (第 2 種), 而且要跟他說清楚兩輪之後設定會壞 (第 3 種)
+- 不要為了「重現閃退」去強制結束模擬器. 那天就是這樣把設定洗掉的. 要強制結束的只有「強制結束」那一節的兩種情況
 - 不要手改 `leidian0.config`, 理由在第 3 種
 - 不要在 `dnplayer.exe` 或 `Ld9BoxHeadless.exe` 還在的時候 `ldconsole launch`. 那天有三台雷電開出來就沒有視窗、使用者叫不出來: 兩次開的時候舊的確定還在或剛被結束十秒, 第三次舊的 VM 已經關了一分多鐘, 舊的 `dnplayer.exe` 在不在沒記到. 等兩個都不見了才開的那次有視窗
 - 不要自己下 `adb connect` / `adb disconnect`, 看 ADB 用 `look.py`: 每次 connect 都在雷電那端開一條新連線, 雷電的 port forward 曾經因此整個掛掉 (`.agents/skills/dev-rules/references/runtime.md` 的 Adapters)
@@ -148,8 +159,7 @@ description: >-
 ## 什麼時候請人
 
 - 第 3 種, 一定; 他改完之後 `isNewPlayer` 還是 `true`, 再請一次
-- 第 2 種而 `look.py` 截不到圖的時候
-- 一次乾淨的重開之後還是站不上村莊, 或者 `quit` 了一分鐘程序還在
+- 一次乾淨的重開, 或一次強制結束再開之後, 還是站不上村莊
 - 看不到的東西: 模擬器視窗上的對話框, 截桌面沒被授權
 - 你的 shell 看不到雷電的視窗 (「動手之前」), 模擬器又真的要修
 - 指令回 `outcome` 是 `session_taken` (exit code 1, log 有 `Another device has logged in to this account`): 不是模擬器壞了, 他多半正在手機上玩. 重跑會把登入搶回來, 把他踢掉 (`AGENTS.md` 的 Driving the game), 告訴他, 他說可以才跑. 託管裡不問他: 照 `takeover` 的「停」五分鐘後自己登入回去
