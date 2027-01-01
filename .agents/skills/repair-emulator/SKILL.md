@@ -39,6 +39,7 @@ description: >-
 - **你的 shell 看不到雷電的視窗, 就一樣都不修, 停手請使用者來幫忙** (使用者 2026-12-01 定的). 有些環境把指令跑在另一個 Windows 桌面上, 從那裡 `ldconsole list2` 跟 `isrunning` 永遠說雷電關著, 每個 `ai_coc` 指令的 log 都印 `LDPlayer lists instance 0 as down, but its ADB answers`. 這是正常的, 遊戲走 ADB 照樣打得下去, 不用處理; 只是在那裡雷電開了沒、關掉了沒都讀不準, 所以重開、`ldconsole quit` / `launch`、`ai_coc launch --restart emulator` 都不做. 認法: `dnplayer.exe` 在, 你讀到的 `(Get-Process dnplayer).MainWindowHandle` 卻是 0
 - 照 `AGENTS.md` 的 Look before driving 讀 `~/.ai_coc/state.json`. farm subagent 還在跑就照 `share-emulator` 的「借, 用完還」先把模擬器拿回來, 模擬器只有一台; 它的迴圈多半已經跟著模擬器掛掉了, 那就等它的回報
 - **「乾淨的重開」不用先問, 你自己判斷, 做完跟他講** (使用者 2026-11-06: 「下次這種重開不用問我 你就自己判斷就好」). **強制結束程序 (`Stop-Process`、工作管理員) 之前照樣先問, 他說好才做**: 那天兩次強制結束有一次把設定洗掉了 (第 3 種). `ai_coc launch --restart emulator` 不算乾淨的重開, 照樣先問: 它不等 `dnplayer.exe` 跟 `Ld9BoxHeadless.exe` 收掉就開 (`adapters/ldplayer.py` 的 `restart_instance`), 碰上第 2 種會開在舊的程序上面 (雷電上就是 `quit` 再 `launch`, 見 `adapters/ldplayer.py` 的 `restart_instance`). 不帶 `--restart` 的 `ai_coc launch` 跑之前講一聲就好: 遊戲開不起來的時候 `ensure_coc` 會自己重開一次實例
+- **雷電佔的記憶體長大了也自己重開** (使用者 2027-01-01: 「平常遇到這種問題 也能自己重開阿」). `Ld9BoxHeadless.exe` 的認可記憶體 (`PagedMemorySize64`) 打資源時一天約多 15 GB, 重開就放掉. 整台電腦剩的認可額度 (`Win32_OperatingSystem` 的 `FreeVirtualMemory`) 不到 25 GB, 就趁模擬器閒著、離下一件到點還遠的時候照「乾淨的重開」做
 - 使用者可能正在模擬器或手機上玩 (`AGENTS.md` 的 Driving the game), 有疑慮就問
 - 每個 `ai_coc` 指令都帶 `--agent`、`--session`、`--mission` (`AGENTS.md` 的 Say who is driving), `look.py` 不用
 
@@ -54,7 +55,7 @@ description: >-
 - ADB: `look.py` 截得到圖就是通的
 - 設定檔是安裝目錄的 `vms\config\leidian0.config`, **只讀不改** (理由見第 3 種). 看 `advancedSettings.resolution` 跟 `resolutionDpi`, `basicSettings.adbDebug` (沒有這一行就是 ADB 關著), `statusSettings.isNewPlayer`
 
-## 五種壞法
+## 六種壞法
 
 ### 1. 還在開機: 閃退之後雷電在修復
 
@@ -88,13 +89,15 @@ description: >-
 
 **關雷電用右上角的 X 或 `ldconsole quit`, 不要用工作管理員.** 那天兩種都在 8 秒內把視窗程式跟 VM 乾淨關掉, 沒有一次洗掉設定. X 的行為看設定畫面的「關閉設定」, 設定檔的 `statusSettings.closeOption` 是 1 的時候就是「直接關閉」; 設定檔被重寫之後這一欄會不見, 按 X 變成先跳一個提示.
 
-**乾淨的 `quit` 也擋不住.** 2026-09-26 22:21, 當時的排程重開 (`ldconsole quit`, 等 10 秒, `launch`) 開回來當下設定檔就被重寫: 1920x1080、DPI 280、ADB 關著, 同一次開機就壞, 不是晚一輪. 那一次前後沒有 crash 紀錄; 同一天下午雷電閃退過兩次, 另一個 session 也重開過它好幾次, 是不是那時埋下的查不出來. 所以任何重開都可能洗掉設定, 不必要就不要重開 (排程重開因此拿掉了). 那次使用者在設定畫面打開 ADB 之後不用重開就通了; 解析度那次沒有跟著改到, 要不要重開才生效還沒量過.
+**乾淨的 `quit` 也擋不住.** 2026-09-26 22:21, 當時的排程重開 (`ldconsole quit`, 等 10 秒, `launch`) 開回來當下設定檔就被重寫: 1920x1080、DPI 280、ADB 關著, 同一次開機就壞, 不是晚一輪. 那一次前後沒有 crash 紀錄; 同一天下午雷電閃退過兩次, 另一個 session 也重開過它好幾次, 是不是那時埋下的查不出來. 所以任何重開都可能洗掉設定, 不必要就不要重開 (排程重開因此拿掉了), 重開完照「改完確認」那一段看設定還在不在. 那次使用者在設定畫面打開 ADB 之後不用重開就通了; 解析度那次沒有跟著改到, 要不要重開才生效還沒量過.
 
 處理: **請使用者在雷電的設定畫面改回來, 你不要自己修**: ADB 偵錯開本地連接, 解析度 1600x900, DPI 240. 他在設定畫面改完, 設定檔的 `basicSettings.adbDebug` 那天看過 1 跟 2, 兩次 ADB 都通.
 
 為什麼不自己修: 那天用 `ldconsole modify` 加手改設定檔的步驟修了三次, 三次都失敗, 還把雷電弄成每次開機都把自己當成新機器重寫設定檔 (`isNewPlayer` 變 `true`, 手機型號每開一次就換一個), 又把 ADB 關了一次. 其中一次是 Git Bash 的 `sed -i` 把設定檔的 CRLF 悄悄換成 LF. `ldconsole modify` 改得了解析度, 但沒有 ADB 的選項.
 
 改完確認: `list2` 最後三欄 `1600,900,240`, `look.py` 截得到 1600x900 的圖, `isNewPlayer` 是 `false`. 那天他改完解析度之後實例重開過 (`list2` 的 pid 換了), 還是舊解析度的話請他重開一次模擬器. `isNewPlayer` 還是 `true` 那天沒遇過, 請人. 手機識別碼那天換了好幾次, 遊戲帳號一直登著, 這個不用擔心.
+
+上面的紀錄都是 2026 年的舊版雷電. 2027-01-01 使用者更新到 14.0.42.0, 他覺得洗設定是舊版才有的毛病; 新版乾淨重開過一次, 設定都在, 強制結束還沒試過, 照樣先問.
 
 ### 4. 遊戲程序在, 畫面卻是桌面
 
@@ -113,6 +116,12 @@ description: >-
 症狀: 打到一半 `ai_coc` 報 `adb read timeout`, 之後每一輪都是 `ADB 連線失敗 127.0.0.1:5555：device offline`, 連三輪 `emulator_silent` 迴圈就自己收掉; `look.py` 也報同一句. `list2` 卻一切正常: Android 欄 1, 有 pid, `1600,900,240`.
 
 處理: 照「乾淨的重開」做. 2026-11-06 這樣修好過一次: `quit` 10 秒內程序都收掉, `launch` 14 秒後 Android 欄變 1, 但 ADB 又過了半分多鐘才從 `offline` 變回 `device`, 這段時間 `look.py` 照樣報 `device offline`, 等它就好, 不算沒修好. 開遊戲時跳出第 4 種的儲值廣告.
+
+### 6. 雷電說在跑, ADB 卻是 `device not found`: 對外連線的程序沒在
+
+症狀: 雷電剛重開完, 或開著開著, `list2` 一切正常 (Android 欄 1, 有 pid, `1600,900,240`), 設定檔也還有 `basicSettings.adbDebug` (沒有的是第 3 種), 過了幾分鐘 `look.py` 還是報 `ADB 連線失敗 127.0.0.1:5555：device '127.0.0.1:5555' not found`. 兩件事對得上就是這一種: 沒有 `VBoxNetNAT.exe` 這個程序, 也沒有程序在聽 5555 (`Get-NetTCPConnection -LocalPort 5555 -State Listen` 是空的). `VBoxNetNAT.exe` 是雷電的 VM 對外連線用的, ADB 跟遊戲的網路都走它, 所以遊戲這時也連不上.
+
+處理: 照「乾淨的重開」做, 不要等它自己好. 2027-01-01 使用者自己重開一次之後碰到, 六分鐘後還是這樣, 再乾淨重開一次, 23 秒就有 `VBoxNetNAT.exe` 在聽 5555.
 
 ## 乾淨的重開
 
