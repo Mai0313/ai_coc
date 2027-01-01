@@ -116,7 +116,7 @@ description: >-
 
 ### 6. 雷電說在跑, ADB 卻是 `device not found`: 對外連線的程序沒在
 
-症狀: 雷電剛開起來, `list2` 一切正常 (Android 欄 1, 有 pid, `1600,900,240`), 設定檔也還有 `basicSettings.adbDebug` (沒有的是第 3 種), 過了幾分鐘 `look.py` 還是報 `ADB 連線失敗 127.0.0.1:5555：device '127.0.0.1:5555' not found`. 兩件事對得上就是這一種: 沒有 `VBoxNetNAT.exe` 這個程序, 也沒有程序在聽 5555 (`Get-NetTCPConnection -LocalPort 5555 -State Listen` 是空的). `VBoxNetNAT.exe` 是雷電的 VM 對外連線用的, ADB 跟遊戲的網路都走它, 所以遊戲這時也連不上.
+症狀: 雷電剛重開完, 或開著開著, `list2` 一切正常 (Android 欄 1, 有 pid, `1600,900,240`), 設定檔也還有 `basicSettings.adbDebug` (沒有的是第 3 種), 過了幾分鐘 `look.py` 還是報 `ADB 連線失敗 127.0.0.1:5555：device '127.0.0.1:5555' not found`. 兩件事對得上就是這一種: 沒有 `VBoxNetNAT.exe` 這個程序, 也沒有程序在聽 5555 (`Get-NetTCPConnection -LocalPort 5555 -State Listen` 是空的). `VBoxNetNAT.exe` 是雷電的 VM 對外連線用的, ADB 跟遊戲的網路都走它, 所以遊戲這時也連不上.
 
 處理: 照「乾淨的重開」做, 不要等它自己好. 2027-01-01 使用者自己重開一次之後碰到, 六分鐘後還是這樣, 再乾淨重開一次, 23 秒就有 `VBoxNetNAT.exe` 在聽 5555.
 
