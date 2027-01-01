@@ -599,12 +599,7 @@ def reward_chest(png: bytes) -> int:
     The unused tools where the strip holds hammers, rolling pins or swords, and 1
     for an untouched chest holding some other tool (`chest_skip`) or a chest's reward.
     """
-    return (
-        _hammers(png)
-        or _pins(png)
-        or _swords(png)
-        or int(chest_skip(png) or chest_reward(png))
-    )
+    return _hammers(png) or _pins(png) or _swords(png) or int(chest_skip(png) or chest_reward(png))
 
 
 def _swords(png: bytes) -> int:
