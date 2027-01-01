@@ -111,7 +111,7 @@ user-invocable: false
 
 會操作畫面的指令都經過 `_controller()` 的 `ensure_coc`, 正常情況**不用自己開模擬器或遊戲** (只看的 `capture`、不帶 `--frame` 的 `detect`、不帶 `--day`、`--night` 的 `world`, 跟點面板的 `tap`、`swipe`、`confirm`、`boost` 例外, 模擬器沒開就報錯). 但它只處理得了「沒開」, 處理不了「開著但不理人」: 模擬器在跑、adb 也回話, 只有看畫面的人分得出來.
 
-那種時候 `ai_coc launch --restart game` 重開遊戲而不動模擬器, `--restart emulator` 連模擬器一起重開 (它要先問他, 見 `repair-emulator`).
+那種時候 `ai_coc launch --restart game` 重開遊戲而不動模擬器, `--restart emulator` 連模擬器一起重開 (雷電上不要用它, 照 `repair-emulator` 的「乾淨的重開」做).
 
 **`launch` 三種 scope 都會等村莊畫出來再把鏡頭放好**: 輪詢到村莊畫出來 (最久三分鐘, 等不到就放棄), pinch 回最遠, 再用 `park_camera` 滑到地圖角落, 從那裡把村莊拖到畫面中間停好 (花錢買的場景拖好後會以畫面中間為準再拉近一次, 回到免費場景的大小). `LaunchReport.at_village` 說村莊有沒有出現, `outcome` 說沒出現是等到放棄 (`no_village`) 還是等的時候收到 `ai_coc stop` (`stopped`). 其他指令等得短得多, 會等村莊的最多半分鐘上下, `capture`、`detect` 跟不帶 `--day`、`--night` 的 `world` 不等, `world --day` / `--night` 不等村莊 (它自己重開遊戲的那一次, 開跑時停在斷線對話框而登入回來的那一次, 跟開跑時還在黑畫面或 Supercell 啟動畫面的那一次例外, 跟 `launch` 等得一樣久). 所以遊戲剛開而村莊還沒出來, 修法是 `launch` 而不是重跑原本的指令.
 
