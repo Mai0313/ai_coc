@@ -228,8 +228,8 @@ CHEST_HANDLE_FILL = 0.12
 CHEST_HANDLE_REACH = 8
 # **The tools on the strip are the event's, not the game's**: on 2026-11-17 a
 # chest came with four gold rolling pins, of which the hammers' white and orange
-# read nothing, and an attack series ended `no_attack_menu` under it. What every
-# chest carries until its first tap is 跳過 in the bottom right corner, the same
+# read nothing, and an attack series ended `no_attack_menu` under it. What both
+# those chests carry until the first tap is 跳過 in the bottom right corner, the same
 # pixels on the hammer chest of 2026-10-16 and on that one: 249 white pixels
 # spanning x 1472-1510, y 806-823, on a plate whose other pixels are dark at
 # 0.965. Swept over the committed frames and those the run logs held, the other
